@@ -49,20 +49,24 @@ data class Msg(val text:String,val isMe:Boolean)
 class MainActivity:ComponentActivity(){override fun onCreate(s:Bundle?){super.onCreate(s);setContent{MaterialTheme{IsaacApp()}}}}
 fun getOfflineAnswer(cmd:String):String{val l=cmd.lowercase();return when{
 l.contains("who are you")||l.contains("your name")->"I am ISAAC AI, your assistant from The House, made by Mutebi Isaac. I am here to help you 24/7."
-l.contains("how are you")->"I am doing great! Ready to help you. Trading, Marketing, or Chat?"
-l.contains("what can you do")||l.contains("help")->"I can: Open WhatsApp, Camera, YouTube, TradingView, Search Google, History, Marketing, and Chat."
-l.contains("trading")||l.contains("bitcoin")||l.contains("btc")||l.contains("forex")->"For trading: Check TradingView first, use small risk, never trade money you cannot lose."
-l.contains("marketing")||l.contains("advert")||l.contains("sell")->"For marketing: Tell me what you sell. Example: 'Write advert for my shoes'."
-l.contains("write advert")||l.contains("write ad")->"🔥 BEST QUALITY, BEST PRICE! 🔥 Order now from Mutebi Isaac - The House. Fast delivery, trusted service. Message us on WhatsApp!"
+l.contains("how are you")->"I am doing great! Ready to help you. What do you want to do today? Trading, Marketing, or Chat?"
+l.contains("what can you do")||l.contains("help")->"I can do this: Open WhatsApp, Camera, YouTube, TradingView, Search Google, Show History, Marketing workspace, and Chat with you. Just type or say it!"
+l.contains("trading")||l.contains("bitcoin")||l.contains("btc")||l.contains("forex")||l.contains("gold price")->"For trading: Always check TradingView first, use small risk, never trade with money you cannot lose. Do you want me to open TradingView charts?"
+l.contains("marketing")||l.contains("advert")||l.contains("sell")||l.contains("business")->"For marketing: Tell me what you sell. Example: 'Write advert for my shoes'. I will write a good advert for you. What do you sell?"
+l.contains("write advert")||l.contains("write ad")->"Here is an advert for you: 🔥 BEST QUALITY, BEST PRICE! 🔥 Order now from Mutebi Isaac - The House. Fast delivery, trusted service. Message us today on WhatsApp! Tell me your product name and I will make it specific for you."
 l.contains("thank")->"You are welcome! Anytime, Boss. What next?"
-l.contains("bye")||l.contains("good night")->"Goodbye Boss! I will be here in The House waiting for you."
-l.contains("joke")->"Why did the trader bring a ladder? Because the market was going UP! 😄"
-l.contains("uganda")||l.contains("kampala")->"Uganda is home! Kampala is the capital. The House is in Kampala."
-l.contains("isaac")->"Yes Boss? Mutebi Isaac is my creator. I am his AI. How can I help?"
-l.contains("money")->"To make money: 1. Sell what people need. 2. Learn a skill. 3. Be consistent."
-l.contains("morning")->"Good morning Boss! Welcome back to The House."
-l.contains("weather")->"Type 'search weather Kampala' and I will open Google for you."
-else->"I hear you Boss: $cmd. I am ISAAC offline AI. Try: 'What can you do?' or 'Write advert'."}}@Composable fun IsaacApp(){val context=LocalContext.current;val prefs=remember{context.getSharedPreferences("isaac_preferences",0)}
+l.contains("bye")||l.contains("good night")->"Goodbye Boss! I will be here in The House waiting for you. Come back anytime."
+l.contains("joke")->"Why did the trader bring a ladder to the market? Because he heard the market was going UP! 😄"
+l.contains("uganda")||l.contains("kampala")->"Uganda is home! Kampala is the capital. The House is in Kampala. Proudly Ugandan!"
+l.contains("isaac")->"Yes Boss? Mutebi Isaac is my creator. I am his AI assistant. How can I help you?"
+l.contains("love")->"I appreciate you Boss! I am your loyal assistant, always here for you."
+l.contains("money")||l.contains("make money")->"To make money: 1. Sell something people need. 2. Learn a skill. 3. Be consistent every day. Want me to write a marketing advert for your business?"
+l.contains("morning")->"Good morning Boss! Welcome back to The House. What shall we do today?"
+l.contains("afternoon")->"Good afternoon Boss! How is your day going?"
+l.contains("evening")->"Good evening Boss! Ready to finish the day strong?"
+l.contains("weather")->"For weather, type 'search weather Kampala' and I will open Google for you."
+l.contains("time")||l.contains("date")->"Check your phone clock at the top. I am always on time for you, 24/7!"
+else->"I hear you Boss: $cmd. I am ISAAC offline AI. If you add your API key, I will become even smarter. For now, try asking me: 'What can you do?' or 'Write advert' or 'Trading advice'."}}@Composable fun IsaacApp(){val context=LocalContext.current;val prefs=remember{context.getSharedPreferences("isaac_preferences",0)}
 var page by remember{mutableStateOf("HOME")};var input by remember{mutableStateOf("")};var webTitle by remember{mutableStateOf("")};var webUrl by remember{mutableStateOf("")}
 var voiceEnabled by remember{mutableStateOf(prefs.getBoolean("voice",true))};var noti by remember{mutableStateOf(prefs.getBoolean("notifications",true))};var confirm by remember{mutableStateOf(prefs.getBoolean("confirm",true))}
 var tts by remember{mutableStateOf<TextToSpeech?>(null)};DisposableEffect(context){val e=TextToSpeech(context){if(it==TextToSpeech.SUCCESS)e.language=Locale.ENGLISH};tts=e;onDispose{e.shutdown()}}
