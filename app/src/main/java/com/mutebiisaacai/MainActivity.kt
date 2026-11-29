@@ -1,11 +1,9 @@
-
 package com.mutebi.isaacai
 
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
-import android.provider.Settings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 
@@ -60,7 +58,6 @@ class MainActivity : ComponentActivity() {
 
 // =====================================================
 // ISAAC LIVING ROOM IMAGE
-// The photograph fills the entire available box.
 // =====================================================
 
 @Composable
@@ -124,11 +121,19 @@ fun IsaacApp() {
         }
     }
 
+    // =================================================
+    // CHAT REPLY
+    // =================================================
+
     fun reply(message: String) {
         messages.add(
             Msg(message, false)
         )
     }
+
+    // =================================================
+    // WORKSPACE FUNCTIONS
+    // =================================================
 
     fun showWorkspace(
         title: String,
@@ -148,10 +153,15 @@ fun IsaacApp() {
         workspaceUrl = url
     }
 
+    // =================================================
+    // OPEN INSTALLED ANDROID APPLICATIONS
+    // =================================================
+
     fun openExternalApp(
         packageName: String,
         appName: String
     ) {
+
         try {
 
             val launchIntent =
@@ -159,6 +169,10 @@ fun IsaacApp() {
                     .getLaunchIntentForPackage(packageName)
 
             if (launchIntent != null) {
+
+                launchIntent.addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+                )
 
                 context.startActivity(launchIntent)
 
@@ -185,7 +199,7 @@ fun IsaacApp() {
 
             showWorkspace(
                 appName,
-                "Unable to open $appName."
+                "Unable to open $appName. Please check that it is installed."
             )
 
             reply(
@@ -194,26 +208,23 @@ fun IsaacApp() {
         }
     }
 
+    // =================================================
+    // INTERNAL MUTEBI ISAAC AI SETTINGS
+    // This does NOT open Android phone Settings.
+    // =================================================
+
     fun openSettings() {
 
-        try {
+        workspace = "SETTINGS"
 
-            context.startActivity(
-                Intent(Settings.ACTION_SETTINGS)
-            )
-
-            showWorkspace(
-                "PHONE SETTINGS",
-                "Phone Settings opened. Return here to continue."
-            )
-
-            reply("Opening phone Settings.")
-
-        } catch (e: Exception) {
-
-            reply("Unable to open phone Settings.")
-        }
+        reply(
+            "Your MUTEBI ISAAC AI application settings are open."
+        )
     }
+
+    // =================================================
+    // CAMERA
+    // =================================================
 
     fun openCamera() {
 
@@ -255,6 +266,10 @@ fun IsaacApp() {
         }
     }
 
+    // =================================================
+    // INTERNET SEARCH
+    // =================================================
+
     fun openSearch(query: String) {
 
         val search = query
@@ -288,6 +303,10 @@ fun IsaacApp() {
         )
     }
 
+    // =================================================
+    // WHATSAPP
+    // =================================================
+
     fun openWhatsApp() {
 
         openExternalApp(
@@ -296,6 +315,11 @@ fun IsaacApp() {
         )
     }
 
+    // =================================================
+    // METATRADER 5
+    // Opens the actual installed MetaTrader 5 app.
+    // =================================================
+
     fun openMetaTrader() {
 
         openExternalApp(
@@ -303,6 +327,10 @@ fun IsaacApp() {
             "METATRADER 5"
         )
     }
+
+    // =================================================
+    // TRADINGVIEW
+    // =================================================
 
     fun openTradingView() {
 
@@ -314,6 +342,10 @@ fun IsaacApp() {
         reply("Opening TradingView charts.")
     }
 
+    // =================================================
+    // MARKETING
+    // =================================================
+
     fun openMarketing() {
 
         showWorkspace(
@@ -324,6 +356,24 @@ fun IsaacApp() {
         )
 
         reply("Your marketing workspace is ready.")
+    }
+
+    // =================================================
+    // CLEAR CHAT HISTORY
+    // =================================================
+
+    fun clearChatHistory() {
+
+        messages.clear()
+
+        messages.add(
+            Msg(
+                "Your conversation has been cleared. How can I help you?",
+                false
+            )
+        )
+
+        reply("Conversation history cleared.")
     }
 
     // =================================================
@@ -344,6 +394,10 @@ fun IsaacApp() {
 
         when {
 
+            // -----------------------------------------
+            // METATRADER 5 COMMANDS
+            // -----------------------------------------
+
             lower.contains("metatrader") ||
             lower.contains("meta trader") ||
             lower.contains("mt5") -> {
@@ -351,20 +405,37 @@ fun IsaacApp() {
                 openMetaTrader()
             }
 
+            // -----------------------------------------
+            // WHATSAPP
+            // -----------------------------------------
+
             lower.contains("whatsapp") -> {
 
                 openWhatsApp()
             }
+
+            // -----------------------------------------
+            // CAMERA
+            // -----------------------------------------
 
             lower.contains("camera") -> {
 
                 openCamera()
             }
 
+            // -----------------------------------------
+            // APP SETTINGS
+            // -----------------------------------------
+
+            lower.contains("settings") ||
             lower.contains("setting") -> {
 
                 openSettings()
             }
+
+            // -----------------------------------------
+            // TRADINGVIEW
+            // -----------------------------------------
 
             lower.contains("tradingview") ||
             lower.contains("trading view") ||
@@ -373,11 +444,19 @@ fun IsaacApp() {
                 openTradingView()
             }
 
+            // -----------------------------------------
+            // MARKETING
+            // -----------------------------------------
+
             lower.contains("market") ||
             lower.contains("advert") -> {
 
                 openMarketing()
             }
+
+            // -----------------------------------------
+            // YOUTUBE
+            // -----------------------------------------
 
             lower.contains("youtube") -> {
 
@@ -391,12 +470,20 @@ fun IsaacApp() {
                 )
             }
 
+            // -----------------------------------------
+            // INTERNET SEARCH
+            // -----------------------------------------
+
             lower.contains("search") ||
             lower.contains("google") ||
             lower.contains("internet") -> {
 
                 openSearch(cmd)
             }
+
+            // -----------------------------------------
+            // GREETINGS
+            // -----------------------------------------
 
             lower.contains("hello") ||
             lower.contains("hi") -> {
@@ -407,6 +494,38 @@ fun IsaacApp() {
                     "Hello! Welcome back. How can I help you today?"
                 )
             }
+
+            // -----------------------------------------
+            // HOME
+            // -----------------------------------------
+
+            lower == "home" ||
+            lower.contains("go home") ||
+            lower.contains("open home") -> {
+
+                workspace = "HOME"
+
+                reply(
+                    "Welcome to your home workspace."
+                )
+            }
+
+            // -----------------------------------------
+            // HISTORY
+            // -----------------------------------------
+
+            lower.contains("history") -> {
+
+                workspace = "HISTORY"
+
+                reply(
+                    "Your conversation history is displayed."
+                )
+            }
+
+            // -----------------------------------------
+            // DEFAULT RESPONSE
+            // -----------------------------------------
 
             else -> {
 
@@ -456,6 +575,10 @@ fun IsaacApp() {
         ) {
 
             when (workspace) {
+
+                // =====================================
+                // HOME SCREEN
+                // =====================================
 
                 "HOME" -> {
 
@@ -550,6 +673,10 @@ fun IsaacApp() {
                     }
                 }
 
+                // =====================================
+                // WEBSITE WORKSPACE
+                // =====================================
+
                 "WEB" -> {
 
                     Column(
@@ -595,6 +722,10 @@ fun IsaacApp() {
                     }
                 }
 
+                // =====================================
+                // INFORMATION WORKSPACE
+                // =====================================
+
                 "INFO" -> {
 
                     Column(
@@ -619,8 +750,22 @@ fun IsaacApp() {
                             color = Color.White,
                             fontSize = 16.sp
                         )
+
+                        Spacer(
+                            Modifier.height(20.dp)
+                        )
+
+                        Text(
+                            "Return to Home using the navigation below.",
+                            color = Gold,
+                            fontSize = 12.sp
+                        )
                     }
                 }
+
+                // =====================================
+                // CHAT WORKSPACE
+                // =====================================
 
                 "CHAT" -> {
 
@@ -648,32 +793,245 @@ fun IsaacApp() {
                     }
                 }
 
+                // =====================================
+                // HISTORY WORKSPACE
+                // =====================================
+
                 "HISTORY" -> {
 
-                    LazyColumn(
+                    Column(
                         Modifier.fillMaxSize()
                     ) {
 
-                        items(messages) { message ->
+                        Text(
+                            "CONVERSATION HISTORY",
+                            color = Gold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        )
+
+                        Spacer(
+                            Modifier.height(8.dp)
+                        )
+
+                        LazyColumn(
+                            Modifier.fillMaxSize()
+                        ) {
+
+                            items(messages) { message ->
+
+                                Text(
+                                    (
+                                        if (message.isMe)
+                                            "YOU: "
+                                        else
+                                            "ISAAC: "
+                                    ) + message.text,
+
+                                    color =
+                                        if (message.isMe)
+                                            Color.White
+                                        else
+                                            Gold,
+
+                                    modifier =
+                                        Modifier.padding(6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // =====================================
+                // INTERNAL APP SETTINGS SCREEN
+                // =====================================
+
+                "SETTINGS" -> {
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp),
+
+                        horizontalAlignment =
+                            Alignment.Start
+                    ) {
+
+                        Text(
+                            "MUTEBI ISAAC AI",
+                            color = Gold,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Text(
+                            "APPLICATION SETTINGS",
+                            color = Color.White,
+                            fontSize = 14.sp
+                        )
+
+                        Spacer(
+                            Modifier.height(18.dp)
+                        )
+
+                        HorizontalDivider(
+                            color = GoldDark
+                        )
+
+                        Spacer(
+                            Modifier.height(15.dp)
+                        )
+
+                        Text(
+                            "Application",
+                            color = Gold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+
+                        Spacer(
+                            Modifier.height(10.dp)
+                        )
+
+                        Text(
+                            "Name: MUTEBI ISAAC AI",
+                            color = Color.White,
+                            fontSize = 14.sp
+                        )
+
+                        Spacer(
+                            Modifier.height(7.dp)
+                        )
+
+                        Text(
+                            "Owner: Mutebi Isaac",
+                            color = Color.White,
+                            fontSize = 14.sp
+                        )
+
+                        Spacer(
+                            Modifier.height(7.dp)
+                        )
+
+                        Text(
+                            "Design: Black and Gold",
+                            color = Color.White,
+                            fontSize = 14.sp
+                        )
+
+                        Spacer(
+                            Modifier.height(18.dp)
+                        )
+
+                        HorizontalDivider(
+                            color = GoldDark
+                        )
+
+                        Spacer(
+                            Modifier.height(15.dp)
+                        )
+
+                        Text(
+                            "Conversation",
+                            color = Gold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+
+                        Spacer(
+                            Modifier.height(8.dp)
+                        )
+
+                        Text(
+                            "You can clear the messages displayed in your current conversation.",
+                            color = Color.White,
+                            fontSize = 13.sp
+                        )
+
+                        Spacer(
+                            Modifier.height(12.dp)
+                        )
+
+                        Button(
+                            onClick = {
+                                clearChatHistory()
+                            },
+
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Gold,
+                                contentColor = Black
+                            ),
+
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
 
                             Text(
-                                (
-                                    if (message.isMe)
-                                        "YOU: "
-                                    else
-                                        "ISAAC: "
-                                ) + message.text,
-
-                                color =
-                                    if (message.isMe)
-                                        Color.White
-                                    else
-                                        Gold,
-
-                                modifier =
-                                    Modifier.padding(6.dp)
+                                "CLEAR CHAT HISTORY",
+                                fontWeight = FontWeight.Bold
                             )
                         }
+
+                        Spacer(
+                            Modifier.height(18.dp)
+                        )
+
+                        HorizontalDivider(
+                            color = GoldDark
+                        )
+
+                        Spacer(
+                            Modifier.height(15.dp)
+                        )
+
+                        Text(
+                            "Trading",
+                            color = Gold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+
+                        Spacer(
+                            Modifier.height(8.dp)
+                        )
+
+                        Text(
+                            "MetaTrader 5 opens the actual trading application installed on your phone.",
+                            color = Color.White,
+                            fontSize = 13.sp
+                        )
+
+                        Spacer(
+                            Modifier.height(12.dp)
+                        )
+
+                        Button(
+                            onClick = {
+                                openMetaTrader()
+                            },
+
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Gold,
+                                contentColor = Black
+                            ),
+
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+
+                            Text(
+                                "OPEN METATRADER 5",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Spacer(
+                            Modifier.height(15.dp)
+                        )
+
+                        Text(
+                            "Use the Home button below to return to your main screen.",
+                            color = Gold,
+                            fontSize = 12.sp
+                        )
                     }
                 }
             }
@@ -799,7 +1157,7 @@ fun IsaacApp() {
             }
 
             // =========================================
-            // RIGHT: FULL IMAGE LIVING ROOM
+            // RIGHT: LIVING ROOM IMAGE
             // =========================================
 
             Box(
@@ -817,11 +1175,7 @@ fun IsaacApp() {
                     )
             ) {
 
-                // PHOTOGRAPH COVERS THE ENTIRE BOX.
-
                 IsaacLivingRoomImage()
-
-                // TOP TITLE OVER THE PHOTOGRAPH.
 
                 Text(
                     "MUTEBI ISAAC",
@@ -833,8 +1187,6 @@ fun IsaacApp() {
                         .align(Alignment.TopCenter)
                         .padding(top = 12.dp)
                 )
-
-                // BOTTOM LABEL OVER THE PHOTOGRAPH.
 
                 Column(
                     modifier = Modifier
@@ -889,13 +1241,19 @@ fun IsaacApp() {
                 Alignment.CenterVertically
         ) {
 
+            // APP SETTINGS
+
             ToolBtn("⚙") {
                 openSettings()
             }
 
+            // CAMERA
+
             ToolBtn("📷") {
                 openCamera()
             }
+
+            // SEARCH
 
             ToolBtn("🔍") {
                 openSearch(
@@ -905,16 +1263,28 @@ fun IsaacApp() {
                 )
             }
 
+            // WHATSAPP
+
             ToolBtn("💬") {
                 openWhatsApp()
             }
+
+            // MARKETING
 
             ToolBtn("📢") {
                 openMarketing()
             }
 
+            // TRADINGVIEW
+
             ToolBtn("📈") {
                 openTradingView()
+            }
+
+            // METATRADER 5
+
+            ToolBtn("MT5") {
+                openMetaTrader()
             }
         }
 
@@ -1087,8 +1457,10 @@ fun ToolBtn(
     ) {
 
         Text(
-            icon,
-            fontSize = 19.sp
+            text = icon,
+            color = Gold,
+            fontSize = if (icon == "MT5") 11.sp else 19.sp,
+            fontWeight = FontWeight.Bold
         )
     }
 }
