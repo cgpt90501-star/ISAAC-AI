@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "443191902566",
+    "project_id": "mutebi-isaac-ai",
+    "storage_bucket": "mutebi-isaac-ai.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:443191902566:android:1e7aec7473ee9de17248a7",
+        "android_client_info": {
+          "package_name": "com.mutebi.isaacai"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA2hrGxoOvw7KCDo4lTYuKb6GQT1e4bBQE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
