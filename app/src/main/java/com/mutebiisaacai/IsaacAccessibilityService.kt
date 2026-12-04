@@ -28,7 +28,7 @@ class IsaacAccessibilityService : AccessibilityService() {
     }
 
     // 1. EYES: Reads all visible text on the current phone screen
-    fun readScreenText(): String {
+    fun getScreenText(): String {
         val rootNode = rootInActiveWindow ?: return "Cannot see screen right now."
         val textList = mutableListOf<String>()
         collectText(rootNode, textList)
@@ -47,7 +47,7 @@ class IsaacAccessibilityService : AccessibilityService() {
     }
 
     // 2. HANDS: Finds a button or link matching the given word and clicks it
-    fun clickButtonByText(targetText: String): Boolean {
+    fun clickByText(targetText: String): Boolean {
         val rootNode = rootInActiveWindow ?: return false
         return findAndClick(rootNode, targetText)
     }
