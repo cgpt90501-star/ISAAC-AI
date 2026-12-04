@@ -34,9 +34,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 
+// FIREBASE IMPORTS
 import com.google.firebase.Firebase
-import com.google.firebase.ai.GenerativeBackend
+import com.google.firebase.initialize
+import com.google.firebase.appcheck.appCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.GenerativeBackend
 
 import kotlinx.coroutines.launch
 
@@ -67,14 +71,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Initialize Firebase and App Check before using AI.
+        // Initialize Firebase first.
         Firebase.initialize(context = this)
 
-        // DEBUG BUILD ONLY.
-        // This allows testing Firebase AI on your phone.
-        Firebase.appCheck.installAppCheckProviderFactory(
-            DebugAppCheckProviderFactory.getInstance()
-        )
+        // DEBUG APP CHECK.
+        // Only use this provider in debug builds.
+        if (BuildConfig.DEBUG) {
+            Firebase.appCheck.installAppCheckProviderFactory(
+                DebugAppCheckProviderFactory.getInstance()
+            )
+        }
 
         setContent {
             MaterialTheme {
@@ -109,13 +115,16 @@ fun IsaacLivingRoomImage() {
 fun IsaacApp() {
 
     val context = LocalContext.current
-
     val coroutineScope = rememberCoroutineScope()
 
-    // Firebase Gemini AI model.
+    // =================================================
+    // FIREBASE GEMINI MODEL
+    // =================================================
+
     val aiModel = remember {
         Firebase.ai(
-            backend = GenerativeBackend.googleAI()
+            backend = GenerativeBackend.googleAI(),
+            useLimitedUseAppCheckTokens = true
         ).generativeModel("gemini-4-hydrogen")
     }
 
@@ -155,10 +164,12 @@ fun IsaacApp() {
     val chatState = rememberLazyListState()
 
     LaunchedEffect(messages.size, isThinking) {
-        val lastIndex = (
-            messages.size - 1 +
-                if (isThinking) 1 else 0
-            ).coerceAtLeast(0)
+
+        val lastIndex = if (isThinking) {
+            messages.size
+        } else {
+            (messages.size - 1).coerceAtLeast(0)
+        }
 
         chatState.animateScrollToItem(lastIndex)
     }
@@ -435,14 +446,13 @@ fun IsaacApp() {
         }
 
         isThinking = true
-
         workspace = "CHAT"
 
         coroutineScope.launch {
 
             try {
 
-                // Keep recent conversation context.
+                // Recent conversation context.
                 val conversationContext =
                     messages
                         .takeLast(12)
@@ -455,7 +465,7 @@ fun IsaacApp() {
                             }
                         }
 
-                // Isaac's personality and instructions.
+                // ISAAC PERSONALITY.
                 val prompt = """
                     You are MUTEBI ISAAC AI.
 
@@ -465,16 +475,15 @@ fun IsaacApp() {
 
                     Your home is called THE HOUSE.
 
-                    YOUR PERSONALITY:
+                    PERSONALITY:
                     - Be friendly and respectful.
                     - Be intelligent and helpful.
                     - Speak in simple English.
-                    - You can understand and respond in Luganda.
+                    - Understand and respond in Luganda.
                     - Explain difficult things in easy words.
                     - Be honest when you do not know something.
-                    - Do not invent facts.
-                    - Do not pretend to have performed actions
-                      on the phone that you have not performed.
+                    - Never invent facts.
+                    - Never pretend to perform actions you have not performed.
 
                     YOUR ABILITIES:
                     - Answer general questions.
@@ -489,12 +498,11 @@ fun IsaacApp() {
 
                     TRADING RULES:
                     - Never invent live forex prices.
-                    - You do not automatically see the user's MT5 chart.
-                    - Ask for a screenshot or market information
-                      when necessary.
+                    - You cannot automatically see the user's MT5 chart.
+                    - Ask for a screenshot or market information when necessary.
                     - Explain risks and uncertainty.
                     - Never promise guaranteed profits.
-                    - Do not claim to have placed a trade.
+                    - Never claim to have placed a trade.
 
                     CONVERSATION HISTORY:
                     $conversationContext
@@ -507,7 +515,7 @@ fun IsaacApp() {
                     Use simple English.
                 """.trimIndent()
 
-                // Send the request to Gemini through Firebase.
+                // SEND REQUEST TO FIREBASE GEMINI.
                 val response =
                     aiModel.generateContent(prompt)
 
@@ -534,8 +542,8 @@ fun IsaacApp() {
 
                 messages.add(
                     Msg(
-                        "I am having trouble connecting to my AI brain. " +
-                            "Please check your internet connection and Firebase setup, then try again.\n\n" +
+                        "I am having trouble connecting to my AI brain.\n\n" +
+                            "Please check your internet connection and Firebase setup.\n\n" +
                             "Error: ${e.localizedMessage ?: "Unknown error"}",
                         false
                     )
@@ -725,7 +733,7 @@ fun IsaacApp() {
 
             when (workspace) {
 
-                // HOME
+                // HOME SCREEN
 
                 "HOME" -> {
 
@@ -989,7 +997,7 @@ fun IsaacApp() {
                     }
                 }
 
-                // INTERNAL SETTINGS
+                // INTERNAL APP SETTINGS
 
                 "SETTINGS" -> {
 
@@ -1533,7 +1541,7 @@ fun IsaacApp() {
 
             Text(
                 "Home",
-                color = Black,
+                color = Gold,
 
                 modifier = Modifier.clickable {
                     workspace = "HOME"
@@ -1542,7 +1550,7 @@ fun IsaacApp() {
 
             Text(
                 "Chart",
-                color = Orange ,
+                color = Gold,
 
                 modifier = Modifier.clickable {
                     openTradingView()
@@ -1560,7 +1568,7 @@ fun IsaacApp() {
 
             Text(
                 "Settings",
-                color = pink,
+                color = Gold,
 
                 modifier = Modifier.clickable {
                     openSettings()
@@ -1599,7 +1607,7 @@ fun ToolBtn(
 
         Text(
             text = icon,
-            color = Green,
+            color = Gold,
             fontSize = if (icon == "MT5") 11.sp else 19.sp,
             fontWeight = FontWeight.Bold
         )
