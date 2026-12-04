@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -71,11 +73,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Initialize Firebase first.
         Firebase.initialize(context = this)
 
-        // DEBUG APP CHECK.
-        // Only use this provider in debug builds.
         if (BuildConfig.DEBUG) {
             Firebase.appCheck.installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
@@ -96,7 +95,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun IsaacLivingRoomImage() {
-
     Image(
         painter = painterResource(
             id = R.drawable.isaac_living_room
@@ -117,15 +115,14 @@ fun IsaacApp() {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    // =================================================
     // FIREBASE GEMINI MODEL
-    // =================================================
+    // Using the supported Gemini 3.8 Flash model.
 
     val aiModel = remember {
         Firebase.ai(
             backend = GenerativeBackend.googleAI(),
             useLimitedUseAppCheckTokens = true
-        ).generativeModel("gemini-4-hydrogen")
+        ).generativeModel("gemini-3.8-flash")
     }
 
     var input by remember {
@@ -164,7 +161,6 @@ fun IsaacApp() {
     val chatState = rememberLazyListState()
 
     LaunchedEffect(messages.size, isThinking) {
-
         val lastIndex = if (isThinking) {
             messages.size
         } else {
@@ -179,7 +175,6 @@ fun IsaacApp() {
     // =================================================
 
     fun reply(message: String) {
-
         messages.add(
             Msg(message, false)
         )
@@ -193,7 +188,6 @@ fun IsaacApp() {
         title: String,
         description: String
     ) {
-
         workspace = "INFO"
         workspaceTitle = title
         workspaceInfo = description
@@ -203,7 +197,6 @@ fun IsaacApp() {
         title: String,
         url: String
     ) {
-
         workspace = "WEB"
         workspaceTitle = title
         workspaceUrl = url
@@ -328,21 +321,9 @@ fun IsaacApp() {
     fun openSearch(query: String) {
 
         val search = query
-            .replace(
-                "search for",
-                "",
-                ignoreCase = true
-            )
-            .replace(
-                "search",
-                "",
-                ignoreCase = true
-            )
-            .replace(
-                "google",
-                "",
-                ignoreCase = true
-            )
+            .replace("search for", "", ignoreCase = true)
+            .replace("search", "", ignoreCase = true)
+            .replace("google", "", ignoreCase = true)
             .trim()
             .ifBlank {
                 "ISAAC AI"
@@ -363,7 +344,6 @@ fun IsaacApp() {
     // =================================================
 
     fun openWhatsApp() {
-
         openExternalApp(
             "com.whatsapp",
             "WHATSAPP"
@@ -375,7 +355,6 @@ fun IsaacApp() {
     // =================================================
 
     fun openMetaTrader() {
-
         openExternalApp(
             "net.metaquotes.metatrader5",
             "METATRADER 5"
@@ -452,7 +431,6 @@ fun IsaacApp() {
 
             try {
 
-                // Recent conversation context.
                 val conversationContext =
                     messages
                         .takeLast(12)
@@ -465,7 +443,6 @@ fun IsaacApp() {
                             }
                         }
 
-                // ISAAC PERSONALITY.
                 val prompt = """
                     You are MUTEBI ISAAC AI.
 
@@ -515,7 +492,6 @@ fun IsaacApp() {
                     Use simple English.
                 """.trimIndent()
 
-                // SEND REQUEST TO FIREBASE GEMINI.
                 val response =
                     aiModel.generateContent(prompt)
 
@@ -543,7 +519,7 @@ fun IsaacApp() {
                 messages.add(
                     Msg(
                         "I am having trouble connecting to my AI brain.\n\n" +
-                            "Please check your internet connection and Firebase setup.\n\n" +
+                            "Please check your internet connection and Firebase App Check setup.\n\n" +
                             "Error: ${e.localizedMessage ?: "Unknown error"}",
                         false
                     )
@@ -584,8 +560,6 @@ fun IsaacApp() {
 
         when {
 
-            // METATRADER 5
-
             lower.contains("metatrader") ||
             lower.contains("meta trader") ||
             lower == "mt5" ||
@@ -594,21 +568,13 @@ fun IsaacApp() {
                 openMetaTrader()
             }
 
-            // WHATSAPP
-
             lower.contains("whatsapp") -> {
-
                 openWhatsApp()
             }
 
-            // CAMERA
-
             lower.contains("camera") -> {
-
                 openCamera()
             }
-
-            // SETTINGS
 
             lower == "settings" ||
             lower == "setting" ||
@@ -616,8 +582,6 @@ fun IsaacApp() {
 
                 openSettings()
             }
-
-            // TRADINGVIEW
 
             lower.contains("tradingview") ||
             lower.contains("trading view") ||
@@ -627,8 +591,6 @@ fun IsaacApp() {
                 openTradingView()
             }
 
-            // MARKETING
-
             lower.contains("marketing") ||
             lower.contains("advertisement") ||
             lower.contains("create an advert") -> {
@@ -636,11 +598,9 @@ fun IsaacApp() {
                 openMarketing()
             }
 
-            // YOUTUBE
-
             lower.contains("youtube") &&
-                (lower.contains("open") ||
-                 lower.contains("go to")) -> {
+            (lower.contains("open") ||
+             lower.contains("go to")) -> {
 
                 openWebsite(
                     "YOUTUBE",
@@ -652,16 +612,12 @@ fun IsaacApp() {
                 )
             }
 
-            // INTERNET SEARCH
-
             lower.startsWith("search for ") ||
             lower.startsWith("search ") ||
             lower.startsWith("google ") -> {
 
                 openSearch(cmd)
             }
-
-            // HOME
 
             lower == "home" ||
             lower.contains("go home") ||
@@ -674,8 +630,6 @@ fun IsaacApp() {
                 )
             }
 
-            // HISTORY
-
             lower == "history" ||
             lower.contains("open history") ||
             lower.contains("show history") -> {
@@ -687,10 +641,7 @@ fun IsaacApp() {
                 )
             }
 
-            // NORMAL CONVERSATION GOES TO GEMINI
-
             else -> {
-
                 askIsaacAI(cmd)
             }
         }
@@ -719,9 +670,7 @@ fun IsaacApp() {
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1.35f)
-                .clip(
-                    RoundedCornerShape(16.dp)
-                )
+                .clip(RoundedCornerShape(16.dp))
                 .background(DarkBox)
                 .border(
                     1.dp,
@@ -732,8 +681,6 @@ fun IsaacApp() {
         ) {
 
             when (workspace) {
-
-                // HOME SCREEN
 
                 "HOME" -> {
 
@@ -747,10 +694,7 @@ fun IsaacApp() {
                             Arrangement.Center
                     ) {
 
-                        Text(
-                            "🎙",
-                            fontSize = 45.sp
-                        )
+                        Text("🎙", fontSize = 45.sp)
 
                         Text(
                             "Welcome",
@@ -765,21 +709,14 @@ fun IsaacApp() {
                             fontSize = 15.sp
                         )
 
-                        Spacer(
-                            Modifier.height(22.dp)
-                        )
+                        Spacer(Modifier.height(22.dp))
 
                         Box(
                             modifier = Modifier
                                 .size(100.dp)
-                                .border(
-                                    1.dp,
-                                    Gold,
-                                    CircleShape
-                                ),
+                                .border(1.dp, Gold, CircleShape),
 
-                            contentAlignment =
-                                Alignment.Center
+                            contentAlignment = Alignment.Center
                         ) {
 
                             Text(
@@ -789,9 +726,7 @@ fun IsaacApp() {
                             )
                         }
 
-                        Spacer(
-                            Modifier.height(15.dp)
-                        )
+                        Spacer(Modifier.height(15.dp))
 
                         Text(
                             "Ready to assist you anytime, 24/7",
@@ -799,17 +734,14 @@ fun IsaacApp() {
                             fontSize = 13.sp
                         )
 
-                        Spacer(
-                            Modifier.height(35.dp)
-                        )
+                        Spacer(Modifier.height(35.dp))
 
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(start = 35.dp),
 
-                            contentAlignment =
-                                Alignment.CenterEnd
+                            contentAlignment = Alignment.CenterEnd
                         ) {
 
                             Text(
@@ -818,9 +750,7 @@ fun IsaacApp() {
                                 fontWeight = FontWeight.Bold,
 
                                 modifier = Modifier
-                                    .clip(
-                                        RoundedCornerShape(16.dp)
-                                    )
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(GoldDark)
                                     .padding(15.dp)
                             )
@@ -832,9 +762,7 @@ fun IsaacApp() {
 
                 "WEB" -> {
 
-                    Column(
-                        Modifier.fillMaxSize()
-                    ) {
+                    Column(Modifier.fillMaxSize()) {
 
                         Text(
                             workspaceTitle,
@@ -843,18 +771,14 @@ fun IsaacApp() {
                             fontSize = 15.sp
                         )
 
-                        Spacer(
-                            Modifier.height(8.dp)
-                        )
+                        Spacer(Modifier.height(8.dp))
 
                         key(workspaceUrl) {
 
                             AndroidView(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(
-                                        RoundedCornerShape(10.dp)
-                                    ),
+                                    .clip(RoundedCornerShape(10.dp)),
 
                                 factory = { ctx ->
 
@@ -863,8 +787,7 @@ fun IsaacApp() {
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
 
-                                        webViewClient =
-                                            WebViewClient()
+                                        webViewClient = WebViewClient()
 
                                         loadUrl(workspaceUrl)
                                     }
@@ -891,9 +814,7 @@ fun IsaacApp() {
                             fontSize = 21.sp
                         )
 
-                        Spacer(
-                            Modifier.height(15.dp)
-                        )
+                        Spacer(Modifier.height(15.dp))
 
                         Text(
                             workspaceInfo,
@@ -901,9 +822,7 @@ fun IsaacApp() {
                             fontSize = 16.sp
                         )
 
-                        Spacer(
-                            Modifier.height(20.dp)
-                        )
+                        Spacer(Modifier.height(20.dp))
 
                         Text(
                             "Return to Home using the navigation below.",
@@ -920,11 +839,9 @@ fun IsaacApp() {
                     Column(
                         Modifier.fillMaxSize(),
 
-                        verticalArrangement =
-                            Arrangement.Center,
+                        verticalArrangement = Arrangement.Center,
 
-                        horizontalAlignment =
-                            Alignment.CenterHorizontally
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
 
                         Text(
@@ -934,9 +851,7 @@ fun IsaacApp() {
                             fontWeight = FontWeight.Bold
                         )
 
-                        Spacer(
-                            Modifier.height(10.dp)
-                        )
+                        Spacer(Modifier.height(10.dp))
 
                         Text(
                             if (isThinking)
@@ -954,9 +869,7 @@ fun IsaacApp() {
 
                 "HISTORY" -> {
 
-                    Column(
-                        Modifier.fillMaxSize()
-                    ) {
+                    Column(Modifier.fillMaxSize()) {
 
                         Text(
                             "CONVERSATION HISTORY",
@@ -965,13 +878,9 @@ fun IsaacApp() {
                             fontSize = 18.sp
                         )
 
-                        Spacer(
-                            Modifier.height(8.dp)
-                        )
+                        Spacer(Modifier.height(8.dp))
 
-                        LazyColumn(
-                            Modifier.fillMaxSize()
-                        ) {
+                        LazyColumn(Modifier.fillMaxSize()) {
 
                             items(messages) { message ->
 
@@ -983,14 +892,12 @@ fun IsaacApp() {
                                             "ISAAC: "
                                     ) + message.text,
 
-                                    color =
-                                        if (message.isMe)
-                                            Color.White
-                                        else
-                                            Gold,
+                                    color = if (message.isMe)
+                                        Color.White
+                                    else
+                                        Gold,
 
-                                    modifier =
-                                        Modifier.padding(6.dp)
+                                    modifier = Modifier.padding(6.dp)
                                 )
                             }
                         }
@@ -1004,10 +911,10 @@ fun IsaacApp() {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
                             .padding(12.dp),
 
-                        horizontalAlignment =
-                            Alignment.Start
+                        horizontalAlignment = Alignment.Start
                     ) {
 
                         Text(
@@ -1023,17 +930,11 @@ fun IsaacApp() {
                             fontSize = 14.sp
                         )
 
-                        Spacer(
-                            Modifier.height(18.dp)
-                        )
+                        Spacer(Modifier.height(18.dp))
 
-                        HorizontalDivider(
-                            color = GoldDark
-                        )
+                        HorizontalDivider(color = GoldDark)
 
-                        Spacer(
-                            Modifier.height(15.dp)
-                        )
+                        Spacer(Modifier.height(15.dp))
 
                         Text(
                             "Application",
@@ -1042,9 +943,7 @@ fun IsaacApp() {
                             fontSize = 16.sp
                         )
 
-                        Spacer(
-                            Modifier.height(10.dp)
-                        )
+                        Spacer(Modifier.height(10.dp))
 
                         Text(
                             "Name: MUTEBI ISAAC AI",
@@ -1052,9 +951,7 @@ fun IsaacApp() {
                             fontSize = 14.sp
                         )
 
-                        Spacer(
-                            Modifier.height(7.dp)
-                        )
+                        Spacer(Modifier.height(7.dp))
 
                         Text(
                             "Owner: Mutebi Isaac",
@@ -1062,9 +959,7 @@ fun IsaacApp() {
                             fontSize = 14.sp
                         )
 
-                        Spacer(
-                            Modifier.height(7.dp)
-                        )
+                        Spacer(Modifier.height(7.dp))
 
                         Text(
                             "Design: Black and Gold",
@@ -1072,17 +967,11 @@ fun IsaacApp() {
                             fontSize = 14.sp
                         )
 
-                        Spacer(
-                            Modifier.height(18.dp)
-                        )
+                        Spacer(Modifier.height(18.dp))
 
-                        HorizontalDivider(
-                            color = GoldDark
-                        )
+                        HorizontalDivider(color = GoldDark)
 
-                        Spacer(
-                            Modifier.height(15.dp)
-                        )
+                        Spacer(Modifier.height(15.dp))
 
                         Text(
                             "Conversation",
@@ -1091,9 +980,7 @@ fun IsaacApp() {
                             fontSize = 16.sp
                         )
 
-                        Spacer(
-                            Modifier.height(8.dp)
-                        )
+                        Spacer(Modifier.height(8.dp))
 
                         Text(
                             "You can clear the messages displayed in your current conversation.",
@@ -1101,9 +988,7 @@ fun IsaacApp() {
                             fontSize = 13.sp
                         )
 
-                        Spacer(
-                            Modifier.height(12.dp)
-                        )
+                        Spacer(Modifier.height(12.dp))
 
                         Button(
                             onClick = {
@@ -1124,17 +1009,11 @@ fun IsaacApp() {
                             )
                         }
 
-                        Spacer(
-                            Modifier.height(18.dp)
-                        )
+                        Spacer(Modifier.height(18.dp))
 
-                        HorizontalDivider(
-                            color = GoldDark
-                        )
+                        HorizontalDivider(color = GoldDark)
 
-                        Spacer(
-                            Modifier.height(15.dp)
-                        )
+                        Spacer(Modifier.height(15.dp))
 
                         Text(
                             "Trading",
@@ -1143,9 +1022,7 @@ fun IsaacApp() {
                             fontSize = 16.sp
                         )
 
-                        Spacer(
-                            Modifier.height(8.dp)
-                        )
+                        Spacer(Modifier.height(8.dp))
 
                         Text(
                             "MetaTrader 5 opens the actual trading application installed on your phone.",
@@ -1153,9 +1030,7 @@ fun IsaacApp() {
                             fontSize = 13.sp
                         )
 
-                        Spacer(
-                            Modifier.height(12.dp)
-                        )
+                        Spacer(Modifier.height(12.dp))
 
                         Button(
                             onClick = {
@@ -1176,9 +1051,51 @@ fun IsaacApp() {
                             )
                         }
 
-                        Spacer(
-                            Modifier.height(15.dp)
+                        Spacer(Modifier.height(18.dp))
+
+                        HorizontalDivider(color = GoldDark)
+
+                        Spacer(Modifier.height(15.dp))
+
+                        // APP CHECK TROUBLESHOOTING
+
+                        Text(
+                            "Firebase App Check",
+                            color = Gold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp
                         )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        Text(
+                            "To fix UNREGISTERED:\n\n" +
+                                "Go to Firebase Console > App Check > Manage debug tokens. " +
+                                "Add your Debug Secret from Logcat.\n\n" +
+                                "If you cannot register the Debug Secret yet, temporarily " +
+                                "turn OFF App Check enforcement for the Gemini API service " +
+                                "your app uses while testing.\n\n" +
+                                "Important: The Debug Secret is different from an App Check JWT. " +
+                                "Do not register an ordinary JWT as a debug token.",
+
+                            color = Color.White,
+                            fontSize = 13.sp
+                        )
+
+                        Spacer(Modifier.height(18.dp))
+
+                        HorizontalDivider(color = GoldDark)
+
+                        Spacer(Modifier.height(15.dp))
+
+                        Text(
+                            "AI Model: Gemini 3.8 Flash",
+                            color = Gold,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(Modifier.height(18.dp))
 
                         Text(
                             "Use the Home button below to return to your main screen.",
@@ -1190,9 +1107,7 @@ fun IsaacApp() {
             }
         }
 
-        Spacer(
-            Modifier.height(8.dp)
-        )
+        Spacer(Modifier.height(8.dp))
 
         // =============================================
         // 2. PERMANENT LOWER PANELS
@@ -1203,8 +1118,7 @@ fun IsaacApp() {
                 .fillMaxWidth()
                 .weight(0.88f),
 
-            horizontalArrangement =
-                Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
 
             // LEFT: AI CONVERSATION
@@ -1213,9 +1127,7 @@ fun IsaacApp() {
                 modifier = Modifier
                     .weight(1.25f)
                     .fillMaxHeight()
-                    .clip(
-                        RoundedCornerShape(18.dp)
-                    )
+                    .clip(RoundedCornerShape(18.dp))
                     .background(DarkBox)
                     .border(
                         3.dp,
@@ -1232,38 +1144,31 @@ fun IsaacApp() {
                     fontWeight = FontWeight.Bold
                 )
 
-                Spacer(
-                    Modifier.height(5.dp)
-                )
+                Spacer(Modifier.height(5.dp))
 
                 LazyColumn(
                     modifier = Modifier.weight(1f),
 
                     state = chatState,
 
-                    verticalArrangement =
-                        Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
 
                     items(messages) { message ->
 
                         Row(
-                            modifier =
-                                Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth(),
 
-                            horizontalArrangement =
-                                if (message.isMe)
-                                    Arrangement.End
-                                else
-                                    Arrangement.Start
+                            horizontalArrangement = if (message.isMe)
+                                Arrangement.End
+                            else
+                                Arrangement.Start
                         ) {
 
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(0.94f)
-                                    .clip(
-                                        RoundedCornerShape(12.dp)
-                                    )
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(
                                         if (message.isMe)
                                             GoldDark
@@ -1291,9 +1196,7 @@ fun IsaacApp() {
                                         fontSize = 12.sp
                                     )
 
-                                    Spacer(
-                                        Modifier.height(5.dp)
-                                    )
+                                    Spacer(Modifier.height(5.dp))
 
                                     Text(
                                         message.text,
@@ -1327,9 +1230,7 @@ fun IsaacApp() {
                 modifier = Modifier
                     .weight(0.95f)
                     .fillMaxHeight()
-                    .clip(
-                        RoundedCornerShape(16.dp)
-                    )
+                    .clip(RoundedCornerShape(16.dp))
                     .background(Black)
                     .border(
                         4.dp,
@@ -1356,14 +1257,11 @@ fun IsaacApp() {
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .background(
-                            Color.Black.copy(
-                                alpha = 0.70f
-                            )
+                            Color.Black.copy(alpha = 0.70f)
                         )
                         .padding(8.dp),
 
-                    horizontalAlignment =
-                        Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
 
                     Text(
@@ -1372,9 +1270,7 @@ fun IsaacApp() {
                         fontSize = 11.sp
                     )
 
-                    Spacer(
-                        Modifier.height(3.dp)
-                    )
+                    Spacer(Modifier.height(3.dp))
 
                     Text(
                         "Living Room",
@@ -1386,9 +1282,7 @@ fun IsaacApp() {
             }
         }
 
-        Spacer(
-            Modifier.height(8.dp)
-        )
+        Spacer(Modifier.height(8.dp))
 
         // =============================================
         // 3. APP SHORTCUTS
@@ -1397,11 +1291,9 @@ fun IsaacApp() {
         Row(
             modifier = Modifier.fillMaxWidth(),
 
-            horizontalArrangement =
-                Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.SpaceBetween,
 
-            verticalAlignment =
-                Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically
         ) {
 
             ToolBtn("⚙") {
@@ -1437,9 +1329,7 @@ fun IsaacApp() {
             }
         }
 
-        Spacer(
-            Modifier.height(8.dp)
-        )
+        Spacer(Modifier.height(8.dp))
 
         // =============================================
         // 4. MESSAGE INPUT AND SEND BUTTON
@@ -1448,8 +1338,7 @@ fun IsaacApp() {
         Row(
             modifier = Modifier.fillMaxWidth(),
 
-            verticalAlignment =
-                Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically
         ) {
 
             TextField(
@@ -1469,9 +1358,7 @@ fun IsaacApp() {
 
                 modifier = Modifier
                     .weight(1f)
-                    .clip(
-                        RoundedCornerShape(30.dp)
-                    )
+                    .clip(RoundedCornerShape(30.dp))
                     .border(
                         1.dp,
                         Gold,
@@ -1479,24 +1366,17 @@ fun IsaacApp() {
                     ),
 
                 colors = TextFieldDefaults.colors(
-
                     focusedContainerColor = Black,
-
                     unfocusedContainerColor = Black,
-
                     focusedTextColor = Color.White,
-
                     unfocusedTextColor = Color.White,
-
                     cursorColor = Gold
                 ),
 
                 singleLine = true
             )
 
-            Spacer(
-                Modifier.width(8.dp)
-            )
+            Spacer(Modifier.width(8.dp))
 
             Box(
                 modifier = Modifier
@@ -1507,8 +1387,7 @@ fun IsaacApp() {
                         sendCommand(input)
                     },
 
-                contentAlignment =
-                    Alignment.Center
+                contentAlignment = Alignment.Center
             ) {
 
                 Text(
@@ -1519,9 +1398,7 @@ fun IsaacApp() {
             }
         }
 
-        Spacer(
-            Modifier.height(10.dp)
-        )
+        Spacer(Modifier.height(10.dp))
 
         // =============================================
         // 5. BOTTOM NAVIGATION
@@ -1532,17 +1409,14 @@ fun IsaacApp() {
                 .fillMaxWidth()
                 .height(35.dp),
 
-            horizontalArrangement =
-                Arrangement.SpaceAround,
+            horizontalArrangement = Arrangement.SpaceAround,
 
-            verticalAlignment =
-                Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically
         ) {
 
             Text(
                 "Home",
                 color = Gold,
-
                 modifier = Modifier.clickable {
                     workspace = "HOME"
                 }
@@ -1551,7 +1425,6 @@ fun IsaacApp() {
             Text(
                 "Chart",
                 color = Gold,
-
                 modifier = Modifier.clickable {
                     openTradingView()
                 }
@@ -1560,7 +1433,6 @@ fun IsaacApp() {
             Text(
                 "History",
                 color = Gold,
-
                 modifier = Modifier.clickable {
                     workspace = "HISTORY"
                 }
@@ -1569,7 +1441,6 @@ fun IsaacApp() {
             Text(
                 "Settings",
                 color = Gold,
-
                 modifier = Modifier.clickable {
                     openSettings()
                 }
@@ -1601,8 +1472,7 @@ fun ToolBtn(
                 onClick()
             },
 
-        contentAlignment =
-            Alignment.Center
+        contentAlignment = Alignment.Center
     ) {
 
         Text(
