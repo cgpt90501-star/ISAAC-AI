@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.Settings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 
@@ -116,7 +117,6 @@ fun IsaacApp() {
     val coroutineScope = rememberCoroutineScope()
 
     // FIREBASE GEMINI MODEL
-    // Using the supported Gemini 3.8 Flash model.
 
     val aiModel = remember {
         Firebase.ai(
@@ -175,9 +175,7 @@ fun IsaacApp() {
     // =================================================
 
     fun reply(message: String) {
-        messages.add(
-            Msg(message, false)
-        )
+        messages.add(Msg(message, false))
     }
 
     // =================================================
@@ -210,9 +208,7 @@ fun IsaacApp() {
         packageName: String,
         appName: String
     ) {
-
         try {
-
             val launchIntent =
                 context.packageManager
                     .getLaunchIntentForPackage(packageName)
@@ -262,12 +258,127 @@ fun IsaacApp() {
     // =================================================
 
     fun openSettings() {
-
         workspace = "SETTINGS"
 
         reply(
             "Your MUTEBI ISAAC AI application settings are open."
         )
+    }
+
+    // =================================================
+    // NEW: ACCESSIBILITY SETTINGS (ISAAC EYES + HANDS)
+    // =================================================
+
+    fun openAccessibilitySettings() {
+
+        try {
+
+            val intent = Intent(
+                Settings.ACTION_ACCESSIBILITY_SETTINGS
+            )
+
+            intent.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
+            )
+
+            context.startActivity(intent)
+
+            reply(
+                "Opening Accessibility Settings. " +
+                    "Turn ON ISAAC-AI to give me Eyes and Hands."
+            )
+
+        } catch (e: Exception) {
+
+            reply(
+                "Could not open Accessibility Settings."
+            )
+        }
+    }
+
+    // =================================================
+    // NEW: CHECK ISAAC ACCESSIBILITY STATUS
+    // =================================================
+
+    fun isIsaacControlOn(): Boolean {
+
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+
+        return enabled.contains(
+            "com.mutebi.isaacai/.IsaacAccessibilityService",
+            ignoreCase = true
+        )
+    }
+
+    // =================================================
+    // NEW: READ PHONE SCREEN
+    // =================================================
+
+    fun readPhoneScreen() {
+
+        if (isIsaacControlOn()) {
+
+            val screenText =
+                IsaacAccessibilityService.instance
+                    ?.getScreenText()
+                    ?: "My Eyes are OFF."
+
+            reply(
+                "I can see:\n$screenText"
+            )
+
+        } else {
+
+            reply(
+                "My Eyes are OFF. Type 'enable control' " +
+                    "and turn ON ISAAC-AI."
+            )
+        }
+    }
+
+    // =================================================
+    // NEW: CLICK PHONE SCREEN BUTTONS
+    // =================================================
+
+    fun clickPhoneButton(target: String) {
+
+        if (!isIsaacControlOn()) {
+
+            reply(
+                "My Hands are OFF. Type 'enable control' " +
+                    "and turn ON ISAAC-AI first."
+            )
+
+            return
+        }
+
+        if (target.isBlank()) {
+
+            reply(
+                "Please tell me which button to click."
+            )
+
+            return
+        }
+
+        val ok =
+            IsaacAccessibilityService.instance
+                ?.clickByText(target)
+                ?: false
+
+        if (ok) {
+
+            reply("Clicked $target.")
+
+        } else {
+
+            reply(
+                "Could not find or click $target on screen."
+            )
+        }
     }
 
     // =================================================
@@ -560,6 +671,32 @@ fun IsaacApp() {
 
         when {
 
+            // NEW: ACCESSIBILITY COMMANDS
+
+            lower.contains("enable control") ||
+            lower.contains("give you control") ||
+            lower.contains("eyes and hands") -> {
+
+                openAccessibilitySettings()
+            }
+
+            lower.contains("what do you see") ||
+            lower.contains("what is on screen") -> {
+
+                readPhoneScreen()
+            }
+
+            lower.startsWith("click ") -> {
+
+                val target = cmd
+                    .substringAfter("click ", "")
+                    .trim()
+
+                clickPhoneButton(target)
+            }
+
+            // EXISTING: METATRADER 5
+
             lower.contains("metatrader") ||
             lower.contains("meta trader") ||
             lower == "mt5" ||
@@ -568,13 +705,19 @@ fun IsaacApp() {
                 openMetaTrader()
             }
 
+            // EXISTING: WHATSAPP
+
             lower.contains("whatsapp") -> {
                 openWhatsApp()
             }
 
+            // EXISTING: CAMERA
+
             lower.contains("camera") -> {
                 openCamera()
             }
+
+            // EXISTING: SETTINGS
 
             lower == "settings" ||
             lower == "setting" ||
@@ -582,6 +725,8 @@ fun IsaacApp() {
 
                 openSettings()
             }
+
+            // EXISTING: TRADINGVIEW
 
             lower.contains("tradingview") ||
             lower.contains("trading view") ||
@@ -591,12 +736,16 @@ fun IsaacApp() {
                 openTradingView()
             }
 
+            // EXISTING: MARKETING
+
             lower.contains("marketing") ||
             lower.contains("advertisement") ||
             lower.contains("create an advert") -> {
 
                 openMarketing()
             }
+
+            // EXISTING: YOUTUBE
 
             lower.contains("youtube") &&
             (lower.contains("open") ||
@@ -612,12 +761,16 @@ fun IsaacApp() {
                 )
             }
 
+            // EXISTING: SEARCH
+
             lower.startsWith("search for ") ||
             lower.startsWith("search ") ||
             lower.startsWith("google ") -> {
 
                 openSearch(cmd)
             }
+
+            // EXISTING: HOME
 
             lower == "home" ||
             lower.contains("go home") ||
@@ -630,6 +783,8 @@ fun IsaacApp() {
                 )
             }
 
+            // EXISTING: HISTORY
+
             lower == "history" ||
             lower.contains("open history") ||
             lower.contains("show history") -> {
@@ -640,6 +795,8 @@ fun IsaacApp() {
                     "Your conversation history is displayed."
                 )
             }
+
+            // EXISTING: GEMINI AI
 
             else -> {
                 askIsaacAI(cmd)
@@ -1057,7 +1214,7 @@ fun IsaacApp() {
 
                         Spacer(Modifier.height(15.dp))
 
-                        // APP CHECK TROUBLESHOOTING
+                        // FIREBASE APP CHECK TROUBLESHOOTING
 
                         Text(
                             "Firebase App Check",
@@ -1094,6 +1251,84 @@ fun IsaacApp() {
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
+
+                        // NEW ACCESSIBILITY SETTINGS
+
+                        Spacer(Modifier.height(18.dp))
+
+                        HorizontalDivider(color = GoldDark)
+
+                        Spacer(Modifier.height(15.dp))
+
+                        Text(
+                            "ISAAC EYES + HANDS",
+                            color = Gold,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        Text(
+                            if (isIsaacControlOn())
+                                "Accessibility: ENABLED"
+                            else
+                                "Accessibility: DISABLED",
+
+                            color = if (isIsaacControlOn())
+                                Gold
+                            else
+                                Color.White,
+
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        Text(
+                            "Allow Isaac to read visible screen text and tap buttons when you request it.",
+
+                            color = Color.White,
+                            fontSize = 13.sp
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        Button(
+                            onClick = {
+                                openAccessibilitySettings()
+                            },
+
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Gold,
+                                contentColor = Black
+                            ),
+
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+
+                            Text(
+                                "ENABLE ISAAC EYES + HANDS",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        Button(
+                            onClick = {
+                                readPhoneScreen()
+                            },
+
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GoldDark,
+                                contentColor = Gold
+                            )
+                        ) {
+
+                            Text("TEST ISAAC EYES")
+                        }
 
                         Spacer(Modifier.height(18.dp))
 
