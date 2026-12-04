@@ -152,7 +152,24 @@ fun IsaacApp() {
 
     val chatState = rememberLazyListState()
 
+    // =================================================
+    // GENERAL LONG TASK MODE
+    // =================================================
+
+    val taskSteps = remember {
+        mutableListOf<String>()
+    }
+
+    var currentTaskStep by remember {
+        mutableStateOf(0)
+    }
+
+    // =================================================
+    // AUTO SCROLL CHAT
+    // =================================================
+
     LaunchedEffect(messages.size, isThinking) {
+
         val lastIndex = if (isThinking) {
             messages.size
         } else {
@@ -200,7 +217,9 @@ fun IsaacApp() {
         packageName: String,
         appName: String
     ) {
+
         try {
+
             val launchIntent =
                 context.packageManager
                     .getLaunchIntentForPackage(packageName)
@@ -250,6 +269,7 @@ fun IsaacApp() {
     // =================================================
 
     fun openSettings() {
+
         workspace = "SETTINGS"
 
         reply(
@@ -258,7 +278,7 @@ fun IsaacApp() {
     }
 
     // =================================================
-    // NEW: ACCESSIBILITY SETTINGS (ISAAC EYES + HANDS)
+    // ACCESSIBILITY SETTINGS
     // =================================================
 
     fun openAccessibilitySettings() {
@@ -289,7 +309,7 @@ fun IsaacApp() {
     }
 
     // =================================================
-    // NEW: CHECK ISAAC ACCESSIBILITY STATUS
+    // CHECK ISAAC ACCESSIBILITY STATUS
     // =================================================
 
     fun isIsaacControlOn(): Boolean {
@@ -306,7 +326,7 @@ fun IsaacApp() {
     }
 
     // =================================================
-    // NEW: READ PHONE SCREEN
+    // READ PHONE SCREEN
     // =================================================
 
     fun readPhoneScreen() {
@@ -332,7 +352,7 @@ fun IsaacApp() {
     }
 
     // =================================================
-    // NEW: CLICK PHONE SCREEN BUTTONS
+    // CLICK PHONE SCREEN BUTTONS
     // =================================================
 
     fun clickPhoneButton(target: String) {
@@ -447,6 +467,7 @@ fun IsaacApp() {
     // =================================================
 
     fun openWhatsApp() {
+
         openExternalApp(
             "com.whatsapp",
             "WHATSAPP"
@@ -458,6 +479,7 @@ fun IsaacApp() {
     // =================================================
 
     fun openMetaTrader() {
+
         openExternalApp(
             "net.metaquotes.metatrader5",
             "METATRADER 5"
@@ -636,6 +658,268 @@ fun IsaacApp() {
     }
 
     // =================================================
+    // GENERAL LONG TASK MODE: NEXT STEP
+    // =================================================
+
+    fun doNextTaskStep() {
+
+        if (taskSteps.isEmpty()) {
+
+            reply(
+                "There is no saved task. Give me a task first."
+            )
+
+            return
+        }
+
+        if (currentTaskStep >= taskSteps.size) {
+
+            reply(
+                "TASK FINISHED BRO! All steps done."
+            )
+
+            return
+        }
+
+        val step = taskSteps[currentTaskStep].trim()
+
+        val lowerStep = step.lowercase()
+
+        // SECURITY: NEVER HANDLE PASSWORDS OR LOGIN DETAILS
+
+        if (
+            lowerStep.contains("login") ||
+            lowerStep.contains("password") ||
+            lowerStep.contains("sign in")
+        ) {
+
+            // Skip the login step so CONTINUE moves to
+            // the next task after the user logs in manually.
+
+            currentTaskStep++
+
+            reply(
+                "PAUSED AT LOGIN: Please login yourself, then say CONTINUE and I will continue the rest of the task."
+            )
+
+            return
+        }
+
+        // Move the task pointer forward.
+
+        currentTaskStep++
+
+        // =================================================
+        // EXECUTE THE CURRENT TASK STEP
+        // =================================================
+
+        when {
+
+            // ACCESSIBILITY: CLICK A SCREEN BUTTON
+
+            lowerStep.startsWith("click ") -> {
+
+                val target = step
+                    .substringAfter("click ")
+                    .trim()
+
+                clickPhoneButton(target)
+            }
+
+            // ACCESSIBILITY: READ PHONE SCREEN
+
+            lowerStep.contains("read screen") ||
+            lowerStep.contains("what do you see") ||
+            lowerStep.contains("what is on screen") -> {
+
+                readPhoneScreen()
+            }
+
+            // OPEN WHATSAPP
+
+            lowerStep.contains("whatsapp") -> {
+
+                openWhatsApp()
+            }
+
+            // OPEN CAMERA
+
+            lowerStep.contains("camera") -> {
+
+                openCamera()
+            }
+
+            // OPEN METATRADER 5
+
+            lowerStep.contains("metatrader") ||
+            lowerStep.contains("meta trader") ||
+            lowerStep == "mt5" ||
+            lowerStep.contains("open mt5") -> {
+
+                openMetaTrader()
+            }
+
+            // OPEN TRADINGVIEW
+
+            lowerStep.contains("tradingview") ||
+            lowerStep.contains("trading view") -> {
+
+                openTradingView()
+            }
+
+            // OPEN SETTINGS
+
+            lowerStep == "settings" ||
+            lowerStep == "open settings" -> {
+
+                openSettings()
+            }
+
+            // OPEN MARKETING
+
+            lowerStep.contains("marketing") -> {
+
+                openMarketing()
+            }
+
+            // OPEN YOUTUBE
+
+            lowerStep.contains("youtube") -> {
+
+                openWebsite(
+                    "YOUTUBE",
+                    "https://www.youtube.com"
+                )
+
+                reply("Opening YouTube.")
+            }
+
+            // OPEN A WEBSITE USING A URL
+
+            Regex("https?://\\S+", RegexOption.IGNORE_CASE)
+                .find(step) != null -> {
+
+                val url = Regex(
+                    "https?://\\S+",
+                    RegexOption.IGNORE_CASE
+                ).find(step)?.value ?: ""
+
+                openWebsite(
+                    "TASK WEBSITE",
+                    url
+                )
+
+                reply("Opening the requested website.")
+            }
+
+            // SEARCH THE INTERNET
+
+            lowerStep.startsWith("search ") ||
+            lowerStep.startsWith("google ") ||
+            lowerStep.startsWith("find ") ||
+            lowerStep.startsWith("look for ") -> {
+
+                openSearch(step)
+            }
+
+            // OPEN A GENERAL WEBSITE OR SEARCH FOR INFORMATION
+
+            lowerStep.startsWith("open ") ||
+            lowerStep.startsWith("go to ") -> {
+
+                openSearch(step)
+            }
+
+            // GENERAL TASK STEP
+
+            else -> {
+
+                openSearch(step)
+            }
+        }
+
+        reply(
+            "Step $currentTaskStep DONE: $step. Say CONTINUE for next step."
+        )
+    }
+
+    // =================================================
+    // GENERAL LONG TASK MODE: SAVE TASK
+    // =================================================
+
+    fun runLongTask(task: String) {
+
+        // Remove the task command at the beginning.
+
+        val cleanTask = task
+            .replace(
+                Regex(
+                    "^(do this task|do these steps|long task|task:)\\s*",
+                    RegexOption.IGNORE_CASE
+                ),
+                ""
+            )
+            .trim()
+
+        if (cleanTask.isBlank()) {
+
+            reply(
+                "Please tell me the task you want me to perform."
+            )
+
+            return
+        }
+
+        // Split the task into individual steps.
+
+        val parts = cleanTask.split(
+            Regex(
+                "\\s*(?:,|\\band\\s+then\\b|\\bthen\\b|\\bafter\\s+that\\b)\\s*",
+                RegexOption.IGNORE_CASE
+            )
+        )
+
+        taskSteps.clear()
+
+        taskSteps.addAll(
+            parts.map { it.trim() }
+                .filter { it.isNotBlank() }
+        )
+
+        currentTaskStep = 0
+
+        if (taskSteps.isEmpty()) {
+
+            reply(
+                "I could not identify the task steps. Please try again."
+            )
+
+            return
+        }
+
+        reply(
+            "TASK SAVED: I have ${taskSteps.size} steps. I will do them one by one. Say CONTINUE to start."
+        )
+
+        // Automatically start the first step.
+
+        doNextTaskStep()
+    }
+
+    // =================================================
+    // GENERAL LONG TASK MODE: STOP TASK
+    // =================================================
+
+    fun stopLongTask() {
+
+        taskSteps.clear()
+
+        currentTaskStep = 0
+
+        reply("Task stopped.")
+    }
+
+    // =================================================
     // COMMAND PROCESSING
     // =================================================
 
@@ -663,7 +947,39 @@ fun IsaacApp() {
 
         when {
 
-            // NEW: ACCESSIBILITY COMMANDS
+            // =========================================
+            // GENERAL LONG TASK MODE
+            // =========================================
+
+            lower.startsWith("do this task") ||
+            lower.startsWith("do these steps") ||
+            lower.startsWith("long task") ||
+            lower.startsWith("task:") -> {
+
+                runLongTask(cmd)
+            }
+
+            // CONTINUE TO NEXT TASK STEP
+
+            lower == "continue" ||
+            lower == "next" ||
+            lower == "next step" ||
+            lower == "go on" -> {
+
+                doNextTaskStep()
+            }
+
+            // STOP OR CANCEL TASK
+
+            lower == "stop task" ||
+            lower == "cancel task" -> {
+
+                stopLongTask()
+            }
+
+            // =========================================
+            // ACCESSIBILITY COMMANDS
+            // =========================================
 
             lower.contains("enable control") ||
             lower.contains("give you control") ||
@@ -687,7 +1003,9 @@ fun IsaacApp() {
                 clickPhoneButton(target)
             }
 
-            // EXISTING: METATRADER 5
+            // =========================================
+            // METATRADER 5
+            // =========================================
 
             lower.contains("metatrader") ||
             lower.contains("meta trader") ||
@@ -697,19 +1015,27 @@ fun IsaacApp() {
                 openMetaTrader()
             }
 
-            // EXISTING: WHATSAPP
+            // =========================================
+            // WHATSAPP
+            // =========================================
 
             lower.contains("whatsapp") -> {
+
                 openWhatsApp()
             }
 
-            // EXISTING: CAMERA
+            // =========================================
+            // CAMERA
+            // =========================================
 
             lower.contains("camera") -> {
+
                 openCamera()
             }
 
-            // EXISTING: SETTINGS
+            // =========================================
+            // SETTINGS
+            // =========================================
 
             lower == "settings" ||
             lower == "setting" ||
@@ -718,7 +1044,9 @@ fun IsaacApp() {
                 openSettings()
             }
 
-            // EXISTING: TRADINGVIEW
+            // =========================================
+            // TRADINGVIEW
+            // =========================================
 
             lower.contains("tradingview") ||
             lower.contains("trading view") ||
@@ -728,7 +1056,9 @@ fun IsaacApp() {
                 openTradingView()
             }
 
-            // EXISTING: MARKETING
+            // =========================================
+            // MARKETING
+            // =========================================
 
             lower.contains("marketing") ||
             lower.contains("advertisement") ||
@@ -737,11 +1067,15 @@ fun IsaacApp() {
                 openMarketing()
             }
 
-            // EXISTING: YOUTUBE
+            // =========================================
+            // YOUTUBE
+            // =========================================
 
             lower.contains("youtube") &&
-            (lower.contains("open") ||
-             lower.contains("go to")) -> {
+            (
+                lower.contains("open") ||
+                lower.contains("go to")
+            ) -> {
 
                 openWebsite(
                     "YOUTUBE",
@@ -753,7 +1087,9 @@ fun IsaacApp() {
                 )
             }
 
-            // EXISTING: SEARCH
+            // =========================================
+            // INTERNET SEARCH
+            // =========================================
 
             lower.startsWith("search for ") ||
             lower.startsWith("search ") ||
@@ -762,7 +1098,9 @@ fun IsaacApp() {
                 openSearch(cmd)
             }
 
-            // EXISTING: HOME
+            // =========================================
+            // HOME
+            // =========================================
 
             lower == "home" ||
             lower.contains("go home") ||
@@ -775,7 +1113,9 @@ fun IsaacApp() {
                 )
             }
 
-            // EXISTING: HISTORY
+            // =========================================
+            // HISTORY
+            // =========================================
 
             lower == "history" ||
             lower.contains("open history") ||
@@ -788,9 +1128,12 @@ fun IsaacApp() {
                 )
             }
 
-            // EXISTING: GEMINI AI
+            // =========================================
+            // GEMINI AI
+            // =========================================
 
             else -> {
+
                 askIsaacAI(cmd)
             }
         }
@@ -830,6 +1173,8 @@ fun IsaacApp() {
         ) {
 
             when (workspace) {
+
+                // HOME WORKSPACE
 
                 "HOME" -> {
 
@@ -1244,7 +1589,7 @@ fun IsaacApp() {
                             fontWeight = FontWeight.Bold
                         )
 
-                        // NEW ACCESSIBILITY SETTINGS
+                        // ACCESSIBILITY SETTINGS
 
                         Spacer(Modifier.height(18.dp))
 
