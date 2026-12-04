@@ -40,8 +40,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 // FIREBASE IMPORTS
 import com.google.firebase.Firebase
 import com.google.firebase.initialize
-import com.google.firebase.appcheck.appCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
 
@@ -75,12 +73,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         Firebase.initialize(context = this)
-
-        if (BuildConfig.DEBUG) {
-            Firebase.appCheck.installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
-        }
 
         setContent {
             MaterialTheme {
@@ -121,7 +113,7 @@ fun IsaacApp() {
     val aiModel = remember {
         Firebase.ai(
             backend = GenerativeBackend.googleAI(),
-            useLimitedUseAppCheckTokens = true
+            useLimitedUseAppCheckTokens = false
         ).generativeModel("gemini-3.8-flash")
     }
 
@@ -630,7 +622,7 @@ fun IsaacApp() {
                 messages.add(
                     Msg(
                         "I am having trouble connecting to my AI brain.\n\n" +
-                            "Please check your internet connection and Firebase App Check setup.\n\n" +
+                            "Please check your internet connection.\n\n" +
                             "Error: ${e.localizedMessage ?: "Unknown error"}",
                         false
                     )
