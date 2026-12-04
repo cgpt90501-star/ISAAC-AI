@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">ISAAC-AI</string>
+    <string name="accessibility_service_description">Allows Isaac AI to read your screen and tap buttons to help you.</string>
+</resources>
