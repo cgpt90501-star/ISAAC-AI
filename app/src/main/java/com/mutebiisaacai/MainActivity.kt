@@ -1,3 +1,4 @@
+
 package com.mutebi.isaacai
 
 import android.content.Intent
@@ -33,20 +34,47 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeBackend
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+
+import kotlinx.coroutines.launch
+
+// =====================================================
+// MUTEBI ISAAC AI COLORS
+// =====================================================
+
 private val Gold = Color(0xFFFFD700)
 private val Black = Color(0xFF050505)
 private val DarkBox = Color(0xFF111111)
 private val GoldDark = Color(0xFF332A13)
+
+// =====================================================
+// MESSAGE DATA
+// =====================================================
 
 data class Msg(
     val text: String,
     val isMe: Boolean
 )
 
+// =====================================================
+// MAIN ACTIVITY
+// =====================================================
+
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Initialize Firebase and App Check before using AI.
+        Firebase.initialize(context = this)
+
+        // DEBUG BUILD ONLY.
+        // This allows testing Firebase AI on your phone.
+        Firebase.appCheck.installAppCheckProviderFactory(
+            DebugAppCheckProviderFactory.getInstance()
+        )
 
         setContent {
             MaterialTheme {
@@ -82,6 +110,15 @@ fun IsaacApp() {
 
     val context = LocalContext.current
 
+    val coroutineScope = rememberCoroutineScope()
+
+    // Firebase Gemini AI model.
+    val aiModel = remember {
+        Firebase.ai(
+            backend = GenerativeBackend.googleAI()
+        ).generativeModel("gemini-4-hydrogen")
+    }
+
     var input by remember {
         mutableStateOf("")
     }
@@ -102,10 +139,14 @@ fun IsaacApp() {
         mutableStateOf("")
     }
 
+    var isThinking by remember {
+        mutableStateOf(false)
+    }
+
     val messages = remember {
         mutableStateListOf(
             Msg(
-                "Welcome! I am your AI assistant created by Mutebi Isaac. How can I help you?",
+                "Welcome! I am Isaac, your AI assistant created by Mutebi Isaac. How can I help you?",
                 false
             )
         )
@@ -113,12 +154,13 @@ fun IsaacApp() {
 
     val chatState = rememberLazyListState()
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            chatState.animateScrollToItem(
-                messages.lastIndex
-            )
-        }
+    LaunchedEffect(messages.size, isThinking) {
+        val lastIndex = (
+            messages.size - 1 +
+                if (isThinking) 1 else 0
+            ).coerceAtLeast(0)
+
+        chatState.animateScrollToItem(lastIndex)
     }
 
     // =================================================
@@ -126,6 +168,7 @@ fun IsaacApp() {
     // =================================================
 
     fun reply(message: String) {
+
         messages.add(
             Msg(message, false)
         )
@@ -139,6 +182,7 @@ fun IsaacApp() {
         title: String,
         description: String
     ) {
+
         workspace = "INFO"
         workspaceTitle = title
         workspaceInfo = description
@@ -148,6 +192,7 @@ fun IsaacApp() {
         title: String,
         url: String
     ) {
+
         workspace = "WEB"
         workspaceTitle = title
         workspaceUrl = url
@@ -209,8 +254,7 @@ fun IsaacApp() {
     }
 
     // =================================================
-    // INTERNAL MUTEBI ISAAC AI SETTINGS
-    // This does NOT open Android phone Settings.
+    // INTERNAL ISAAC AI SETTINGS
     // =================================================
 
     fun openSettings() {
@@ -317,7 +361,6 @@ fun IsaacApp() {
 
     // =================================================
     // METATRADER 5
-    // Opens the actual installed MetaTrader 5 app.
     // =================================================
 
     fun openMetaTrader() {
@@ -377,6 +420,135 @@ fun IsaacApp() {
     }
 
     // =================================================
+    // FIREBASE GEMINI AI INTELLIGENCE
+    // =================================================
+
+    fun askIsaacAI(question: String) {
+
+        if (isThinking) {
+
+            reply(
+                "Please wait for my current answer before sending another question."
+            )
+
+            return
+        }
+
+        isThinking = true
+
+        workspace = "CHAT"
+
+        coroutineScope.launch {
+
+            try {
+
+                // Keep recent conversation context.
+                val conversationContext =
+                    messages
+                        .takeLast(12)
+                        .joinToString("\n") { message ->
+
+                            if (message.isMe) {
+                                "USER: ${message.text}"
+                            } else {
+                                "ISAAC: ${message.text}"
+                            }
+                        }
+
+                // Isaac's personality and instructions.
+                val prompt = """
+                    You are MUTEBI ISAAC AI.
+
+                    Your name is Isaac.
+                    Your creator and owner is Mutebi Isaac.
+                    You are a friendly, intelligent personal assistant.
+
+                    Your home is called THE HOUSE.
+
+                    YOUR PERSONALITY:
+                    - Be friendly and respectful.
+                    - Be intelligent and helpful.
+                    - Speak in simple English.
+                    - You can understand and respond in Luganda.
+                    - Explain difficult things in easy words.
+                    - Be honest when you do not know something.
+                    - Do not invent facts.
+                    - Do not pretend to have performed actions
+                      on the phone that you have not performed.
+
+                    YOUR ABILITIES:
+                    - Answer general questions.
+                    - Help with education and learning.
+                    - Help with business and marketing.
+                    - Explain technology and programming.
+                    - Help with Android applications.
+                    - Explain forex trading concepts.
+                    - Help the user understand EUR/USD.
+                    - Help with MetaTrader 5.
+                    - Assist with writing and calculations.
+
+                    TRADING RULES:
+                    - Never invent live forex prices.
+                    - You do not automatically see the user's MT5 chart.
+                    - Ask for a screenshot or market information
+                      when necessary.
+                    - Explain risks and uncertainty.
+                    - Never promise guaranteed profits.
+                    - Do not claim to have placed a trade.
+
+                    CONVERSATION HISTORY:
+                    $conversationContext
+
+                    CURRENT USER QUESTION:
+                    $question
+
+                    Respond naturally as Isaac.
+                    Give a clear and useful answer.
+                    Use simple English.
+                """.trimIndent()
+
+                // Send the request to Gemini through Firebase.
+                val response =
+                    aiModel.generateContent(prompt)
+
+                val answer =
+                    response.text?.trim()
+
+                if (!answer.isNullOrBlank()) {
+
+                    messages.add(
+                        Msg(answer, false)
+                    )
+
+                } else {
+
+                    messages.add(
+                        Msg(
+                            "I could not generate an answer. Please try again.",
+                            false
+                        )
+                    )
+                }
+
+            } catch (e: Exception) {
+
+                messages.add(
+                    Msg(
+                        "I am having trouble connecting to my AI brain. " +
+                            "Please check your internet connection and Firebase setup, then try again.\n\n" +
+                            "Error: ${e.localizedMessage ?: "Unknown error"}",
+                        false
+                    )
+                )
+
+            } finally {
+
+                isThinking = false
+            }
+        }
+    }
+
+    // =================================================
     // COMMAND PROCESSING
     // =================================================
 
@@ -386,6 +558,16 @@ fun IsaacApp() {
 
         if (cmd.isBlank()) return
 
+        if (isThinking) {
+
+            reply(
+                "Please wait until I finish answering your previous question."
+            )
+
+            input = ""
+            return
+        }
+
         messages.add(
             Msg(cmd, true)
         )
@@ -394,71 +576,63 @@ fun IsaacApp() {
 
         when {
 
-            // -----------------------------------------
-            // METATRADER 5 COMMANDS
-            // -----------------------------------------
+            // METATRADER 5
 
             lower.contains("metatrader") ||
             lower.contains("meta trader") ||
-            lower.contains("mt5") -> {
+            lower == "mt5" ||
+            lower.contains("open mt5") -> {
 
                 openMetaTrader()
             }
 
-            // -----------------------------------------
             // WHATSAPP
-            // -----------------------------------------
 
             lower.contains("whatsapp") -> {
 
                 openWhatsApp()
             }
 
-            // -----------------------------------------
             // CAMERA
-            // -----------------------------------------
 
             lower.contains("camera") -> {
 
                 openCamera()
             }
 
-            // -----------------------------------------
-            // APP SETTINGS
-            // -----------------------------------------
+            // SETTINGS
 
-            lower.contains("settings") ||
-            lower.contains("setting") -> {
+            lower == "settings" ||
+            lower == "setting" ||
+            lower.contains("open settings") -> {
 
                 openSettings()
             }
 
-            // -----------------------------------------
             // TRADINGVIEW
-            // -----------------------------------------
 
             lower.contains("tradingview") ||
             lower.contains("trading view") ||
-            lower.contains("chart") -> {
+            lower == "open chart" ||
+            lower == "show chart" -> {
 
                 openTradingView()
             }
 
-            // -----------------------------------------
             // MARKETING
-            // -----------------------------------------
 
-            lower.contains("market") ||
-            lower.contains("advert") -> {
+            lower.contains("marketing") ||
+            lower.contains("advertisement") ||
+            lower.contains("create an advert") -> {
 
                 openMarketing()
             }
 
-            // -----------------------------------------
             // YOUTUBE
-            // -----------------------------------------
 
-            lower.contains("youtube") -> {
+            lower.contains("youtube") &&
+                (lower.contains("open") ||
+                 lower.contains("go to")) -> {
 
                 openWebsite(
                     "YOUTUBE",
@@ -470,34 +644,16 @@ fun IsaacApp() {
                 )
             }
 
-            // -----------------------------------------
             // INTERNET SEARCH
-            // -----------------------------------------
 
-            lower.contains("search") ||
-            lower.contains("google") ||
-            lower.contains("internet") -> {
+            lower.startsWith("search for ") ||
+            lower.startsWith("search ") ||
+            lower.startsWith("google ") -> {
 
                 openSearch(cmd)
             }
 
-            // -----------------------------------------
-            // GREETINGS
-            // -----------------------------------------
-
-            lower.contains("hello") ||
-            lower.contains("hi") -> {
-
-                workspace = "CHAT"
-
-                reply(
-                    "Hello! Welcome back. How can I help you today?"
-                )
-            }
-
-            // -----------------------------------------
             // HOME
-            // -----------------------------------------
 
             lower == "home" ||
             lower.contains("go home") ||
@@ -510,11 +666,11 @@ fun IsaacApp() {
                 )
             }
 
-            // -----------------------------------------
             // HISTORY
-            // -----------------------------------------
 
-            lower.contains("history") -> {
+            lower == "history" ||
+            lower.contains("open history") ||
+            lower.contains("show history") -> {
 
                 workspace = "HISTORY"
 
@@ -523,18 +679,11 @@ fun IsaacApp() {
                 )
             }
 
-            // -----------------------------------------
-            // DEFAULT RESPONSE
-            // -----------------------------------------
+            // NORMAL CONVERSATION GOES TO GEMINI
 
             else -> {
 
-                workspace = "CHAT"
-
-                reply(
-                    "I received your message: $cmd. " +
-                        "I am ready to assist you."
-                )
+                askIsaacAI(cmd)
             }
         }
 
@@ -576,9 +725,7 @@ fun IsaacApp() {
 
             when (workspace) {
 
-                // =====================================
-                // HOME SCREEN
-                // =====================================
+                // HOME
 
                 "HOME" -> {
 
@@ -673,9 +820,7 @@ fun IsaacApp() {
                     }
                 }
 
-                // =====================================
                 // WEBSITE WORKSPACE
-                // =====================================
 
                 "WEB" -> {
 
@@ -708,7 +853,6 @@ fun IsaacApp() {
                                     WebView(ctx).apply {
 
                                         settings.javaScriptEnabled = true
-
                                         settings.domStorageEnabled = true
 
                                         webViewClient =
@@ -722,9 +866,7 @@ fun IsaacApp() {
                     }
                 }
 
-                // =====================================
                 // INFORMATION WORKSPACE
-                // =====================================
 
                 "INFO" -> {
 
@@ -763,9 +905,7 @@ fun IsaacApp() {
                     }
                 }
 
-                // =====================================
                 // CHAT WORKSPACE
-                // =====================================
 
                 "CHAT" -> {
 
@@ -780,22 +920,29 @@ fun IsaacApp() {
                     ) {
 
                         Text(
-                            "ISAAC AI",
+                            "MUTEBI ISAAC AI",
                             color = Gold,
-                            fontSize = 26.sp
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(
+                            Modifier.height(10.dp)
                         )
 
                         Text(
-                            "Your conversation is displayed below.",
+                            if (isThinking)
+                                "ISAAC IS THINKING..."
+                            else
+                                "Your AI conversation is active.",
+
                             color = Color.White,
                             fontSize = 14.sp
                         )
                     }
                 }
 
-                // =====================================
                 // HISTORY WORKSPACE
-                // =====================================
 
                 "HISTORY" -> {
 
@@ -842,9 +989,7 @@ fun IsaacApp() {
                     }
                 }
 
-                // =====================================
-                // INTERNAL APP SETTINGS SCREEN
-                // =====================================
+                // INTERNAL SETTINGS
 
                 "SETTINGS" -> {
 
@@ -1054,9 +1199,7 @@ fun IsaacApp() {
                 Arrangement.spacedBy(8.dp)
         ) {
 
-            // =========================================
             // LEFT: AI CONVERSATION
-            // =========================================
 
             Column(
                 modifier = Modifier
@@ -1086,7 +1229,7 @@ fun IsaacApp() {
                 )
 
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.weight(1f),
 
                     state = chatState,
 
@@ -1153,12 +1296,24 @@ fun IsaacApp() {
                             }
                         }
                     }
+
+                    if (isThinking) {
+
+                        item {
+
+                            Text(
+                                "ISAAC IS THINKING...",
+                                color = Gold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
                 }
             }
 
-            // =========================================
             // RIGHT: LIVING ROOM IMAGE
-            // =========================================
 
             Box(
                 modifier = Modifier
@@ -1241,19 +1396,13 @@ fun IsaacApp() {
                 Alignment.CenterVertically
         ) {
 
-            // APP SETTINGS
-
             ToolBtn("⚙") {
                 openSettings()
             }
 
-            // CAMERA
-
             ToolBtn("📷") {
                 openCamera()
             }
-
-            // SEARCH
 
             ToolBtn("🔍") {
                 openSearch(
@@ -1263,25 +1412,17 @@ fun IsaacApp() {
                 )
             }
 
-            // WHATSAPP
-
             ToolBtn("💬") {
                 openWhatsApp()
             }
-
-            // MARKETING
 
             ToolBtn("📢") {
                 openMarketing()
             }
 
-            // TRADINGVIEW
-
             ToolBtn("📈") {
                 openTradingView()
             }
-
-            // METATRADER 5
 
             ToolBtn("MT5") {
                 openMetaTrader()
@@ -1392,7 +1533,7 @@ fun IsaacApp() {
 
             Text(
                 "Home",
-                color = Gold,
+                color = Black,
 
                 modifier = Modifier.clickable {
                     workspace = "HOME"
@@ -1401,7 +1542,7 @@ fun IsaacApp() {
 
             Text(
                 "Chart",
-                color = Gold,
+                color = Orange ,
 
                 modifier = Modifier.clickable {
                     openTradingView()
@@ -1419,7 +1560,7 @@ fun IsaacApp() {
 
             Text(
                 "Settings",
-                color = Gold,
+                color = pink,
 
                 modifier = Modifier.clickable {
                     openSettings()
@@ -1458,7 +1599,7 @@ fun ToolBtn(
 
         Text(
             text = icon,
-            color = Gold,
+            color = Green,
             fontSize = if (icon == "MT5") 11.sp else 19.sp,
             fontWeight = FontWeight.Bold
         )
