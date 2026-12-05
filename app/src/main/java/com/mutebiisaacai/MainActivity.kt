@@ -3,6 +3,8 @@ package com.mutebi.isaacai
 import android.Manifest
 import android.app.Activity
 import android.app.role.RoleManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Path
@@ -79,6 +81,49 @@ private data class DockShortcut(
 )
 
 // ---------------------------------------------------------
+// RELIABLE ISAAC ACCESSIBILITY STATUS CHECK
+// ---------------------------------------------------------
+
+/**
+ * Android may store enabled accessibility services using either
+ * a shortened component name or a fully qualified component name.
+ *
+ * Comparing parsed ComponentName objects handles both formats.
+ */
+private fun isIsaacAccessibilityEnabled(
+    context: Context
+): Boolean {
+
+    return try {
+
+        val enabledServices = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+
+        val expectedComponent = ComponentName(
+            context,
+            IsaacAccessibilityService::class.java
+        )
+
+        enabledServices
+            .split(':')
+            .mapNotNull { componentString ->
+                ComponentName.unflattenFromString(
+                    componentString.trim()
+                )
+            }
+            .any { component ->
+                component == expectedComponent
+            }
+
+    } catch (_: Exception) {
+
+        false
+    }
+}
+
+// ---------------------------------------------------------
 // ISAAC ACCESSIBILITY GESTURE HELPERS
 // ---------------------------------------------------------
 
@@ -89,7 +134,9 @@ private fun IsaacAccessibilityService.performIsaacGesture(
     endY: Float,
     duration: Long = 450L
 ): Boolean {
+
     return try {
+
         val path = Path().apply {
             moveTo(startX, startY)
             lineTo(endX, endY)
@@ -107,7 +154,9 @@ private fun IsaacAccessibilityService.performIsaacGesture(
                 .build()
 
         dispatchGesture(gesture, null, null)
+
     } catch (_: Exception) {
+
         false
     }
 }
@@ -115,6 +164,7 @@ private fun IsaacAccessibilityService.performIsaacGesture(
 private fun IsaacAccessibilityService.scrollIsaacScreen(
     down: Boolean
 ): Boolean {
+
     val width = resources.displayMetrics.widthPixels.toFloat()
     val height = resources.displayMetrics.heightPixels.toFloat()
 
@@ -134,6 +184,7 @@ private fun IsaacAccessibilityService.scrollIsaacScreen(
 private fun IsaacAccessibilityService.swipeIsaacScreen(
     left: Boolean
 ): Boolean {
+
     val width = resources.displayMetrics.widthPixels.toFloat()
     val height = resources.displayMetrics.heightPixels.toFloat()
 
@@ -151,7 +202,9 @@ private fun IsaacAccessibilityService.swipeIsaacScreen(
 }
 
 private fun IsaacAccessibilityService.longPressIsaacScreen(): Boolean {
+
     return try {
+
         val width = resources.displayMetrics.widthPixels.toFloat()
         val height = resources.displayMetrics.heightPixels.toFloat()
 
@@ -171,7 +224,9 @@ private fun IsaacAccessibilityService.longPressIsaacScreen(): Boolean {
                 .build()
 
         dispatchGesture(gesture, null, null)
+
     } catch (_: Exception) {
+
         false
     }
 }
@@ -182,6 +237,7 @@ private fun IsaacAccessibilityService.dragIsaacScreen(
     x2Percent: Float,
     y2Percent: Float
 ): Boolean {
+
     val width = resources.displayMetrics.widthPixels.toFloat()
     val height = resources.displayMetrics.heightPixels.toFloat()
 
@@ -201,11 +257,13 @@ private fun IsaacAccessibilityService.dragIsaacScreen(
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+
         super.onCreate(savedInstanceState)
 
         Firebase.initialize(context = this)
 
         if (BuildConfig.DEBUG) {
+
             Firebase.appCheck.installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
@@ -216,6 +274,7 @@ class MainActivity : ComponentActivity() {
         ).generativeModel("gemini-3.8-flash")
 
         setContent {
+
             MaterialTheme {
                 IsaacApp()
             }
@@ -229,6 +288,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun IsaacLivingRoomImage() {
+
     Image(
         painter = painterResource(
             id = R.drawable.isaac_living_room
@@ -250,13 +310,16 @@ fun IsaacApp() {
     val coroutineScope = rememberCoroutineScope()
 
     val aiModel = remember {
+
         Firebase.ai(
             backend = GenerativeBackend.googleAI(),
             useLimitedUseAppCheckTokens = false
         ).generativeModel("gemini-3.8-flash")
     }
 
-    var input by remember { mutableStateOf("") }
+    var input by remember {
+        mutableStateOf("")
+    }
 
     var workspace by remember {
         mutableStateOf("HOME")
@@ -328,11 +391,48 @@ fun IsaacApp() {
     var installedAppOpener: ((String) -> Boolean)? = null
 
     // -----------------------------------------------------
+    // ACCESSIBILITY STATUS MONITOR
+    // -----------------------------------------------------
+
+    var accessibilityEnabled by remember {
+        mutableStateOf(
+            isIsaacAccessibilityEnabled(context)
+        )
+    }
+
+    var accessibilityConnected by remember {
+        mutableStateOf(
+            IsaacAccessibilityService.instance != null
+        )
+    }
+
+    /*
+     * Android can take a short time to connect an enabled
+     * AccessibilityService. Refresh both states periodically
+     * so the interface does not display an outdated status.
+     */
+    LaunchedEffect(Unit) {
+
+        while (true) {
+
+            accessibilityEnabled =
+                isIsaacAccessibilityEnabled(context)
+
+            accessibilityConnected =
+                IsaacAccessibilityService.instance != null
+
+            delay(750L)
+        }
+    }
+
+    // -----------------------------------------------------
     // CLOCK AND DATE
     // -----------------------------------------------------
 
     LaunchedEffect(Unit) {
+
         while (true) {
+
             val now = Date()
 
             currentTime = SimpleDateFormat(
@@ -354,6 +454,7 @@ fun IsaacApp() {
         isThinking,
         taskRunning
     ) {
+
         val lastIndex = if (isThinking || taskRunning) {
             messages.size
         } else {
@@ -370,6 +471,7 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     fun reply(message: String) {
+
         messages.add(
             Msg(message, false)
         )
@@ -379,6 +481,7 @@ fun IsaacApp() {
         title: String,
         description: String
     ) {
+
         workspace = "INFO"
         workspaceTitle = title
         workspaceInfo = description
@@ -388,6 +491,7 @@ fun IsaacApp() {
         title: String,
         url: String
     ) {
+
         workspace = "WEB"
         workspaceTitle = title
         workspaceUrl = url
@@ -398,23 +502,39 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     fun isIsaacControlOn(): Boolean {
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
 
-        return enabled.contains(
-            "com.mutebi.isaacai/.IsaacAccessibilityService",
-            ignoreCase = true
-        )
+        return isIsaacAccessibilityEnabled(context)
     }
 
+    /*
+     * The live service instance is the best indication that
+     * Android has actually connected Isaac's service.
+     *
+     * Do not reject a connected service just because the
+     * Settings string uses a different component format.
+     */
     fun accessibilityService(): IsaacAccessibilityService? {
-        if (!isIsaacControlOn()) {
-            return null
-        }
 
         return IsaacAccessibilityService.instance
+    }
+
+    /*
+     * Give the user the correct explanation:
+     * disabled, or enabled but not yet connected.
+     */
+    fun accessibilityUnavailableMessage(): String {
+
+        return if (isIsaacControlOn()) {
+
+            "ISAAC Eyes + Hands are enabled in Android Settings, " +
+                "but Android has not connected the service yet. " +
+                "Please wait a moment and say CONTINUE."
+
+        } else {
+
+            "ISAAC Eyes + Hands are disabled. " +
+                "Open Accessibility Settings and enable ISAAC-AI."
+        }
     }
 
     // -----------------------------------------------------
@@ -425,13 +545,16 @@ fun IsaacApp() {
         packageName: String,
         appName: String
     ): Boolean {
+
         return try {
+
             val launchIntent =
                 context.packageManager.getLaunchIntentForPackage(
                     packageName
                 )
 
             if (launchIntent == null) {
+
                 showWorkspace(
                     appName,
                     "$appName could not be found on this phone. Please install it first."
@@ -442,7 +565,9 @@ fun IsaacApp() {
                 )
 
                 false
+
             } else {
+
                 launchIntent.addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK
                 )
@@ -453,7 +578,9 @@ fun IsaacApp() {
 
                 true
             }
+
         } catch (e: Exception) {
+
             reply(
                 "There was a problem opening $appName: " +
                     (e.localizedMessage ?: "Unknown error")
@@ -470,7 +597,9 @@ fun IsaacApp() {
     fun openChrome(
         url: String = "https://www.google.com"
     ): Boolean {
+
         return try {
+
             openWebsite(
                 "CHROME BROWSER",
                 url
@@ -481,7 +610,9 @@ fun IsaacApp() {
             )
 
             true
+
         } catch (_: Exception) {
+
             reply(
                 "I could not open the browser workspace."
             )
@@ -491,6 +622,7 @@ fun IsaacApp() {
     }
 
     fun openGoogle() {
+
         openWebsite(
             "GOOGLE SEARCH",
             "https://www.google.com"
@@ -506,6 +638,7 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     fun openSettings() {
+
         workspace = "SETTINGS"
 
         reply(
@@ -514,7 +647,9 @@ fun IsaacApp() {
     }
 
     fun openAccessibilitySettings() {
+
         try {
+
             context.startActivity(
                 Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             )
@@ -522,7 +657,9 @@ fun IsaacApp() {
             reply(
                 "Opening Accessibility Settings. Enable ISAAC-AI to give me Eyes and Hands."
             )
+
         } catch (_: Exception) {
+
             reply(
                 "Could not open Accessibility Settings."
             )
@@ -534,11 +671,13 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     fun readPhoneScreen(): String {
+
         val service = accessibilityService()
 
         if (service == null) {
+
             val message =
-                "My Eyes are OFF. Enable Isaac Accessibility first."
+                accessibilityUnavailableMessage()
 
             reply(message)
 
@@ -548,6 +687,7 @@ fun IsaacApp() {
         val screenText = service.getScreenText()
 
         if (screenText.isBlank()) {
+
             reply(
                 "I cannot read visible text on the current screen."
             )
@@ -569,17 +709,20 @@ fun IsaacApp() {
     fun clickPhoneButton(
         target: String
     ): Boolean {
+
         val service = accessibilityService()
 
         if (service == null) {
+
             reply(
-                "My Hands are OFF. Enable Isaac Accessibility first."
+                accessibilityUnavailableMessage()
             )
 
             return false
         }
 
         if (target.isBlank()) {
+
             reply(
                 "Please tell me which button to click."
             )
@@ -607,11 +750,13 @@ fun IsaacApp() {
     fun performPhoneGesture(
         action: String
     ): Boolean {
+
         val service = accessibilityService()
 
         if (service == null) {
+
             reply(
-                "Isaac Eyes + Hands are OFF. Enable Accessibility first."
+                accessibilityUnavailableMessage()
             )
 
             return false
@@ -658,7 +803,9 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     fun openCamera(): Boolean {
+
         return try {
+
             val intent = Intent(
                 MediaStore.ACTION_IMAGE_CAPTURE
             )
@@ -668,12 +815,15 @@ fun IsaacApp() {
                     context.packageManager
                 ) == null
             ) {
+
                 reply(
                     "No camera application is available."
                 )
 
                 false
+
             } else {
+
                 context.startActivity(
                     Intent.createChooser(
                         intent,
@@ -685,7 +835,9 @@ fun IsaacApp() {
 
                 true
             }
+
         } catch (_: Exception) {
+
             reply(
                 "Unable to open camera."
             )
@@ -699,6 +851,7 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     fun openSearch(query: String) {
+
         val search = query
             .replace(
                 "search for",
@@ -747,6 +900,7 @@ fun IsaacApp() {
         )
 
     fun openTradingView() {
+
         openWebsite(
             "TRADING CHARTS",
             "https://www.tradingview.com/chart/"
@@ -758,6 +912,7 @@ fun IsaacApp() {
     }
 
     fun openMarketing() {
+
         showWorkspace(
             "MARKETING WORKSPACE",
             "Welcome to your marketing workspace.\n\n" +
@@ -774,6 +929,7 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     fun clearChatHistory() {
+
         messages.clear()
 
         messages.add(
@@ -791,6 +947,7 @@ fun IsaacApp() {
     fun askIsaacAI(question: String) {
 
         if (isThinking) {
+
             reply(
                 "Please wait for my current answer before sending another question."
             )
@@ -802,10 +959,13 @@ fun IsaacApp() {
         workspace = "CHAT"
 
         coroutineScope.launch {
+
             try {
+
                 val conversationContext = messages
                     .takeLast(4)
                     .joinToString("\n") {
+
                         if (it.isMe) {
                             "USER: ${it.text}"
                         } else {
@@ -834,22 +994,28 @@ Answer short and clear.
                     response.text?.trim()
 
                 if (!answer.isNullOrBlank()) {
+
                     messages.add(
                         Msg(answer, false)
                     )
+
                 } else {
+
                     reply(
                         "I could not generate an answer. Please try again."
                     )
                 }
 
             } catch (e: Exception) {
+
                 reply(
                     "I am having trouble connecting to my AI brain.\n\n" +
                         "Please check your internet connection and Firebase App Check configuration.\n\n" +
                         "Error: ${e.localizedMessage ?: "Unknown error"}"
                 )
+
             } finally {
+
                 isThinking = false
             }
         }
@@ -862,6 +1028,7 @@ Answer short and clear.
     fun isSensitiveTaskStep(
         step: String
     ): Boolean {
+
         val lower = step.lowercase()
 
         val sensitiveWords = listOf(
@@ -900,9 +1067,11 @@ Answer short and clear.
 
     // Also check the actual target of a CLICK action.
     // This catches button names such as Send, Confirm and Delete.
+
     fun isSensitiveClickTarget(
         target: String
     ): Boolean {
+
         val value = target.trim().lowercase()
 
         val sensitiveTargets = listOf(
@@ -928,6 +1097,7 @@ Answer short and clear.
         )
 
         return sensitiveTargets.any { sensitive ->
+
             value == sensitive ||
                 value.contains(sensitive)
         }
@@ -991,11 +1161,14 @@ Answer short and clear.
             }
 
             if (appName.contains("google", true)) {
+
                 openGoogle()
+
                 return true
             }
 
             if (appName.contains("chatgpt", true)) {
+
                 return openExternalApp(
                     "com.openai.chatgpt",
                     "CHATGPT"
@@ -1019,18 +1192,23 @@ Answer short and clear.
             }
 
             if (appName.contains("tradingview", true)) {
+
                 openTradingView()
+
                 return true
             }
 
             if (appName.contains("youtube", true)) {
+
                 return openChrome(
                     "https://www.youtube.com"
                 )
             }
 
             if (appName.contains("settings", true)) {
+
                 openSettings()
+
                 return true
             }
 
@@ -1060,6 +1238,7 @@ Answer short and clear.
                 !url.startsWith("https://", true) &&
                 !url.startsWith("http://", true)
             ) {
+
                 reply(
                     "That does not look like a valid web address."
                 )
@@ -1080,6 +1259,7 @@ Answer short and clear.
                 action.substringAfter(":").trim()
 
             if (query.isBlank()) {
+
                 reply(
                     "The search words are missing."
                 )
@@ -1102,6 +1282,7 @@ Answer short and clear.
                 action.substringAfter(":").trim()
 
             if (target.isBlank()) {
+
                 reply(
                     "The button or link name is missing."
                 )
@@ -1131,7 +1312,7 @@ Answer short and clear.
                 taskPaused = true
 
                 reply(
-                    "Enable ISAAC Eyes + Hands, then say CONTINUE."
+                    accessibilityUnavailableMessage()
                 )
 
                 return false
@@ -1143,6 +1324,7 @@ Answer short and clear.
                 service.clickByText(target)
 
             if (!clicked) {
+
                 reply(
                     "I could not find a clickable item matching '$target'."
                 )
@@ -1160,6 +1342,7 @@ Answer short and clear.
                 service.getScreenText()
 
             if (after.isBlank()) {
+
                 reply(
                     "The click was sent, but I cannot verify the new screen."
                 )
@@ -1168,6 +1351,7 @@ Answer short and clear.
             }
 
             if (before == after) {
+
                 reply(
                     "The screen did not visibly change. I cannot confirm success."
                 )
@@ -1195,7 +1379,7 @@ Answer short and clear.
                 taskPaused = true
 
                 reply(
-                    "Enable ISAAC Eyes + Hands, then say CONTINUE."
+                    accessibilityUnavailableMessage()
                 )
 
                 return false
@@ -1205,6 +1389,7 @@ Answer short and clear.
                 service.getScreenText()
 
             if (text.isBlank()) {
+
                 reply(
                     "I cannot read visible text on the current screen."
                 )
@@ -1241,7 +1426,7 @@ Answer short and clear.
                 taskPaused = true
 
                 reply(
-                    "Enable ISAAC Eyes + Hands, then say CONTINUE."
+                    accessibilityUnavailableMessage()
                 )
 
                 return false
@@ -1304,6 +1489,7 @@ Answer short and clear.
                 }
 
             if (values.size != 4) {
+
                 reply(
                     "Drag coordinates are invalid."
                 )
@@ -1318,7 +1504,7 @@ Answer short and clear.
                 taskPaused = true
 
                 reply(
-                    "Enable ISAAC Eyes + Hands, then say CONTINUE."
+                    accessibilityUnavailableMessage()
                 )
 
                 return false
@@ -1534,14 +1720,26 @@ Answer short and clear.
 
             try {
 
-                val visibleScreen =
-                    if (isIsaacControlOn()) {
-                        IsaacAccessibilityService.instance
-                            ?.getScreenText()
-                            ?: "Screen text is unavailable."
-                    } else {
+                /*
+                 * Use the live connected service to read the screen.
+                 * The enabled setting and live connection are checked
+                 * separately so an enabled-but-connecting service
+                 * is not incorrectly reported as disabled.
+                 */
+
+                val service = accessibilityService()
+
+                val visibleScreen = when {
+
+                    service != null ->
+                        service.getScreenText()
+
+                    isIsaacControlOn() ->
+                        "Accessibility is enabled, but the Isaac service is still connecting. Screen text is temporarily unavailable."
+
+                    else ->
                         "Accessibility is not enabled."
-                    }
+                }
 
                 val plannerPrompt = """
 You are the safe task planner for MUTEBI ISAAC AI.
@@ -2015,8 +2213,11 @@ RULES:
                 }
 
                 try {
+
                     speechLauncher.launch(speechIntent)
+
                 } catch (_: Exception) {
+
                     reply(
                         "No speech recognition service is available."
                     )
@@ -2160,9 +2361,11 @@ RULES:
     }
 
     // Assign the installed-app opener after the app list exists.
+
     installedAppOpener = { appName ->
 
         val match = installedApps.firstOrNull {
+
             it.label.equals(
                 appName,
                 ignoreCase = true
@@ -2196,6 +2399,7 @@ RULES:
     BackHandler(
         enabled = workspace != "HOME"
     ) {
+
         workspace = "HOME"
     }
 
@@ -2771,12 +2975,17 @@ RULES:
                         )
 
                         Text(
-                            if (isIsaacControlOn()) {
-                                "Accessibility: ENABLED"
-                            } else {
-                                "Accessibility: DISABLED"
+                            when {
+                                accessibilityConnected ->
+                                    "Accessibility: ENABLED AND CONNECTED"
+
+                                accessibilityEnabled ->
+                                    "Accessibility: ENABLED — CONNECTING"
+
+                                else ->
+                                    "Accessibility: DISABLED"
                             },
-                            color = if (isIsaacControlOn()) {
+                            color = if (accessibilityEnabled) {
                                 Gold
                             } else {
                                 Color.White
@@ -3339,6 +3548,7 @@ private fun InstalledAppButton(
     app: InstalledApp,
     onClick: () -> Unit
 ) {
+
     Box(
         modifier = Modifier
             .size(43.dp)
@@ -3387,6 +3597,7 @@ fun ToolBtn(
     icon: String,
     onClick: () -> Unit
 ) {
+
     Box(
         modifier = Modifier
             .size(43.dp)
