@@ -1,3 +1,4 @@
+
 package com.mutebi.isaacai
 
 import android.accessibilityservice.AccessibilityService
@@ -21,12 +22,11 @@ class IsaacAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Android sends screen-change events here.
-        // Isaac reads the screen when the AI requests it.
+        // Screen information is read when Isaac requests it.
     }
 
     override fun onInterrupt() {
-        // Android may interrupt the service temporarily.
+        // Android temporarily interrupted the service.
     }
 
     override fun onDestroy() {
@@ -36,10 +36,28 @@ class IsaacAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    // READ: collect text currently exposed by the accessibility tree.
+    // Safely release accessibility nodes on older Android versions.
+    @Suppress("DEPRECATION")
+    private fun releaseNode(node: AccessibilityNodeInfo?) {
+        if (node != null && Build.VERSION.SDK_INT < 33) {
+            try {
+                node.recycle()
+            } catch (_: Exception) {
+                // Ignore already released nodes.
+            }
+        }
+    }
+
+    // =========================================================
+    // ISAAC EYES: READ THE CURRENT PHONE SCREEN
+    // =========================================================
+
     fun getScreenText(): String {
-        val root = rootInActiveWindow
-            ?: return "I cannot read the screen right now. Make sure Isaac's Accessibility Service is enabled."
+        val root = try {
+            rootInActiveWindow
+        } catch (_: Exception) {
+            null
+        } ?: return "I cannot access the current screen."
 
         val collected = linkedSetOf<String>()
 
@@ -48,13 +66,15 @@ class IsaacAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {
             return "I had trouble reading this screen."
         } finally {
-            recycleIfNeeded(root)
+            releaseNode(root)
         }
 
         return collected
             .joinToString("\n")
             .take(12000)
-            .ifBlank { "No readable text was found on this screen." }
+            .ifBlank {
+                "No readable text was found on this screen."
+            }
     }
 
     private fun collectText(
@@ -65,112 +85,142 @@ class IsaacAccessibilityService : AccessibilityService() {
 
         try {
             if (node.isVisibleToUser) {
-                val visibleText = node.text?.toString()?.trim()
-                val description = node.contentDescription?.toString()?.trim()
+                val text = node.text?.toString()?.trim()
+                val description =
+                    node.contentDescription?.toString()?.trim()
 
-                if (!visibleText.isNullOrBlank()) {
-                    collected.add(visibleText)
-                } else if (!description.isNullOrBlank()) {
+                if (!text.isNullOrBlank()) {
+                    collected.add(text)
+                }
+
+                if (!description.isNullOrBlank()) {
                     collected.add(description)
                 }
             }
 
             for (index in 0 until node.childCount) {
                 val child = node.getChild(index) ?: continue
+
                 try {
                     collectText(child, collected)
                 } finally {
-                    recycleIfNeeded(child)
+                    releaseNode(child)
                 }
             }
         } catch (_: Exception) {
-            // A screen can change while Android is providing its nodes.
+            // The screen may change while being inspected.
         }
     }
 
-    // CLICK: try exact text first, then a partial text match.
-    fun clickByText(targetText: String): Boolean {
-        if (targetText.isBlank()) return false
+    // =========================================================
+    // ISAAC HANDS: FIND AND CLICK SCREEN ELEMENTS
+    // =========================================================
 
-        val root = rootInActiveWindow ?: return false
+    fun clickByText(targetText: String): Boolean {
+        val target = targetText.trim()
+
+        if (target.isBlank()) return false
+
+        val root = try {
+            rootInActiveWindow
+        } catch (_: Exception) {
+            null
+        } ?: return false
 
         try {
-            if (findAndClick(root, targetText, exactOnly = true)) {
+            if (findAndClick(root, target, true)) {
                 return true
             }
 
-            return findAndClick(root, targetText, exactOnly = false)
+            return findAndClick(root, target, false)
+
         } catch (_: Exception) {
             return false
         } finally {
-            recycleIfNeeded(root)
+            releaseNode(root)
         }
     }
 
     private fun findAndClick(
         node: AccessibilityNodeInfo?,
-        targetText: String,
+        target: String,
         exactOnly: Boolean
     ): Boolean {
         if (node == null) return false
 
         try {
-            if (!node.isVisibleToUser || !node.isEnabled) {
-                return false
-            }
+            if (node.isVisibleToUser) {
 
-            val nodeText = node.text?.toString()?.trim().orEmpty()
-            val description = node.contentDescription?.toString()?.trim().orEmpty()
-            val target = targetText.trim()
+                val nodeText =
+                    node.text?.toString()?.trim().orEmpty()
 
-            val matches = if (exactOnly) {
-                nodeText.equals(target, ignoreCase = true) ||
-                    description.equals(target, ignoreCase = true)
-            } else {
-                nodeText.contains(target, ignoreCase = true) ||
-                    description.contains(target, ignoreCase = true)
-            }
+                val description =
+                    node.contentDescription?.toString()
+                        ?.trim().orEmpty()
 
-            if (matches) {
-                // Prefer clicking the matching node or its nearest clickable parent.
-                var candidate: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
-
-                repeat(6) {
-                    val current = candidate ?: return@repeat
-
-                    if (current.isVisibleToUser &&
-                        current.isEnabled &&
-                        current.isClickable
-                    ) {
-                        val clicked = current.performAction(
-                            AccessibilityNodeInfo.ACTION_CLICK
-                        )
-                        recycleIfNeeded(current)
-                        candidate = null
-
-                        if (clicked) return true
-                        return@repeat
-                    }
-
-                    val parent = current.parent
-                    recycleIfNeeded(current)
-                    candidate = parent
+                val matches = if (exactOnly) {
+                    nodeText.equals(target, true) ||
+                        description.equals(target, true)
+                } else {
+                    nodeText.contains(target, true) ||
+                        description.contains(target, true)
                 }
 
-                candidate?.let { recycleIfNeeded(it) }
+                if (matches && node.isEnabled) {
+
+                    var candidate =
+                        AccessibilityNodeInfo.obtain(node)
+
+                    for (depth in 0..8) {
+                        val current = candidate ?: break
+
+                        if (current.isVisibleToUser &&
+                            current.isEnabled &&
+                            current.isClickable
+                        ) {
+                            val clicked = try {
+                                current.performAction(
+                                    AccessibilityNodeInfo.ACTION_CLICK
+                                )
+                            } catch (_: Exception) {
+                                false
+                            }
+
+                            releaseNode(current)
+                            candidate = null
+
+                            if (clicked) return true
+
+                            break
+                        }
+
+                        val parent = try {
+                            current.parent
+                        } catch (_: Exception) {
+                            null
+                        }
+
+                        releaseNode(current)
+                        candidate = parent
+                    }
+
+                    candidate?.let { releaseNode(it) }
+                }
             }
 
+            // Continue searching even when a parent is disabled.
             for (index in 0 until node.childCount) {
                 val child = node.getChild(index) ?: continue
 
                 val clicked = try {
-                    findAndClick(child, targetText, exactOnly)
+                    findAndClick(child, target, exactOnly)
                 } finally {
-                    recycleIfNeeded(child)
+                    releaseNode(child)
                 }
 
                 if (clicked) return true
             }
+
         } catch (_: Exception) {
             return false
         }
@@ -178,24 +228,35 @@ class IsaacAccessibilityService : AccessibilityService() {
         return false
     }
 
-    // SCROLL: use the first visible scrollable area.
+    // =========================================================
+    // ISAAC HANDS: ACCESSIBILITY SCROLLING
+    // =========================================================
+
     fun scrollScreenForward(): Boolean {
-        return performScroll(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+        return performScroll(
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        )
     }
 
     fun scrollScreenBackward(): Boolean {
-        return performScroll(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+        return performScroll(
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        )
     }
 
     private fun performScroll(action: Int): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = try {
+            rootInActiveWindow
+        } catch (_: Exception) {
+            null
+        } ?: return false
 
         try {
             return scrollNode(root, action)
         } catch (_: Exception) {
             return false
         } finally {
-            recycleIfNeeded(root)
+            releaseNode(root)
         }
     }
 
@@ -206,21 +267,27 @@ class IsaacAccessibilityService : AccessibilityService() {
         if (node == null) return false
 
         try {
-            if (node.isVisibleToUser && node.isScrollable && node.isEnabled) {
-                if (node.performAction(action)) return true
+            if (node.isVisibleToUser &&
+                node.isEnabled &&
+                node.isScrollable
+            ) {
+                if (node.performAction(action)) {
+                    return true
+                }
             }
 
             for (index in 0 until node.childCount) {
                 val child = node.getChild(index) ?: continue
 
-                val scrolled = try {
+                val success = try {
                     scrollNode(child, action)
                 } finally {
-                    recycleIfNeeded(child)
+                    releaseNode(child)
                 }
 
-                if (scrolled) return true
+                if (success) return true
             }
+
         } catch (_: Exception) {
             return false
         }
@@ -228,31 +295,119 @@ class IsaacAccessibilityService : AccessibilityService() {
         return false
     }
 
-    // NAVIGATION: go back or return to the Android home screen.
+    // =========================================================
+    // ISAAC HANDS: ANDROID NAVIGATION
+    // =========================================================
+
     fun pressBack(): Boolean {
-        return performGlobalAction(GLOBAL_ACTION_BACK)
+        return try {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun pressHome(): Boolean {
-        return performGlobalAction(GLOBAL_ACTION_HOME)
+        return try {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        } catch (_: Exception) {
+            false
+        }
     }
 
-    // GESTURES: swipe the screen when the accessibility tree cannot scroll it.
+    // =========================================================
+    // ISAAC HANDS: SCREEN GESTURES
+    // =========================================================
+
     fun swipeUp(): Boolean {
+        val height = resources.displayMetrics.heightPixels.toFloat()
+        val width = resources.displayMetrics.widthPixels.toFloat()
+
         return dispatchSwipe(
-            startX = 500f,
-            startY = 1500f,
-            endX = 500f,
-            endY = 500f
+            width * 0.50f,
+            height * 0.78f,
+            width * 0.50f,
+            height * 0.30f
         )
     }
 
     fun swipeDown(): Boolean {
+        val height = resources.displayMetrics.heightPixels.toFloat()
+        val width = resources.displayMetrics.widthPixels.toFloat()
+
         return dispatchSwipe(
-            startX = 500f,
-            startY = 500f,
-            endX = 500f,
-            endY = 1500f
+            width * 0.50f,
+            height * 0.30f,
+            width * 0.50f,
+            height * 0.78f
+        )
+    }
+
+    fun swipeLeft(): Boolean {
+        val height = resources.displayMetrics.heightPixels.toFloat()
+        val width = resources.displayMetrics.widthPixels.toFloat()
+
+        return dispatchSwipe(
+            width * 0.82f,
+            height * 0.50f,
+            width * 0.18f,
+            height * 0.50f
+        )
+    }
+
+    fun swipeRight(): Boolean {
+        val height = resources.displayMetrics.heightPixels.toFloat()
+        val width = resources.displayMetrics.widthPixels.toFloat()
+
+        return dispatchSwipe(
+            width * 0.18f,
+            height * 0.50f,
+            width * 0.82f,
+            height * 0.50f
+        )
+    }
+
+    fun longPressScreen(): Boolean {
+        val width = resources.displayMetrics.widthPixels.toFloat()
+        val height = resources.displayMetrics.heightPixels.toFloat()
+
+        return try {
+            val path = Path().apply {
+                moveTo(width * 0.50f, height * 0.50f)
+            }
+
+            val gesture = GestureDescription.Builder()
+                .addStroke(
+                    GestureDescription.StrokeDescription(
+                        path,
+                        0L,
+                        1000L
+                    )
+                )
+                .build()
+
+            dispatchGesture(gesture, null, null)
+
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun dragScreen(
+        x1Percent: Float,
+        y1Percent: Float,
+        x2Percent: Float,
+        y2Percent: Float
+    ): Boolean {
+        val width = resources.displayMetrics.widthPixels.toFloat()
+        val height = resources.displayMetrics.heightPixels.toFloat()
+
+        return dispatchSwipe(
+            width * x1Percent.coerceIn(0f, 1f),
+            height * y1Percent.coerceIn(0f, 1f),
+            width * x2Percent.coerceIn(0f, 1f),
+            height * y2Percent.coerceIn(0f, 1f),
+            900L
         )
     }
 
@@ -260,9 +415,12 @@ class IsaacAccessibilityService : AccessibilityService() {
         startX: Float,
         startY: Float,
         endX: Float,
-        endY: Float
+        endY: Float,
+        duration: Long = 450L
     ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            return false
+        }
 
         return try {
             val path = Path().apply {
@@ -274,25 +432,16 @@ class IsaacAccessibilityService : AccessibilityService() {
                 .addStroke(
                     GestureDescription.StrokeDescription(
                         path,
-                        0,
-                        350
+                        0L,
+                        duration.coerceIn(100L, 2000L)
                     )
                 )
                 .build()
 
             dispatchGesture(gesture, null, null)
+
         } catch (_: Exception) {
             false
-        }
-    }
-
-    private fun recycleIfNeeded(node: AccessibilityNodeInfo?) {
-        if (node != null && Build.VERSION.SDK_INT < 33) {
-            try {
-                node.recycle()
-            } catch (_: Exception) {
-                // Ignore nodes already released by Android.
-            }
         }
     }
 }
