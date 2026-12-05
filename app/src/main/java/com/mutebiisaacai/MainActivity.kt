@@ -43,6 +43,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.initialize
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.appcheck.appCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 
 import kotlinx.coroutines.delay
@@ -1116,80 +1117,16 @@ Answer short and clear.
         reply("I do not understand this action, so I stopped:\n$action")
         return false
     }
+// -------------------------------------------------
+Line 1121: // RUN TASK PLAN
+           fun startTaskExecution() { ... }
 
-    // -------------------------------------------------
-    // RUN TASK PLAN
-    // -------------------------------------------------
+           // PLAN LONG TASK
+           fun runLongTask(task: String) { ... }
+// PLAN LONG TASK
+// -------------------------------------------------
 
-    fun startTaskExecution() {
-        if (taskRunning) return
-
-        if (taskSteps.isEmpty()) {
-            reply("There is no saved task. Give me a task first.")
-            return
-        }
-
-        if (currentTaskStep >= taskSteps.size) {
-            reply("This task has already reached the end of its plan.")
-            return
-        }
-
-        taskPaused = false
-        taskStopRequested = false
-        taskRunning = true
-
-        coroutineScope.launch {
-            try {
-                while (
-                    currentTaskStep < taskSteps.size &&
-                    !taskStopRequested &&
-                    !taskPaused
-                ) {
-                    val step = taskSteps[currentTaskStep]
-
-                    reply(
-                        "TASK STEP ${currentTaskStep + 1} OF ${taskSteps.size}:\n$step"
-                    )
-
-                    val successful = executeTaskAction(step)
-
-                    if (taskStopRequested || taskPaused) break
-
-                    if (!successful) {
-                        taskPaused = true
-                        reply(
-                            "I stopped at step ${currentTaskStep + 1} because I could not verify the action."
-                        )
-                        break
-                    }
-
-                    currentTaskStep++
-
-                    if (currentTaskStep < taskSteps.size) {
-                        delay(300)
-                    }
-                }
-            } finally {
-                taskRunning = false
-            }
-
-            when {
-                taskStopRequested -> {
-                    reply("The task has been stopped.")
-                }
-
-                taskPaused -> {
-                    reply("The task is paused. Check the phone, then say CONTINUE.")
-                }
-
-                currentTaskStep >= taskSteps.size -> {
-                    reply(
-                        "I reached the end of the task plan. Please check the phone to confirm the final result."
-                    )
-                }
-            }
-        }
-    }
+fun runLongTask(task: String) {
 
     // -------------------------------------------------
     // CONTINUE TASK
