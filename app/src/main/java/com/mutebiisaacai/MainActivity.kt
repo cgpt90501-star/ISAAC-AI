@@ -1,3 +1,4 @@
+
 package com.mutebi.isaacai
 
 import android.Manifest
@@ -329,7 +330,6 @@ private fun IsaacLivingRoomScreen(
     ) {
         IsaacLivingRoomImage()
 
-        // Darken the image when the room light is switched off.
         if (!lampOn) {
             Box(
                 Modifier
@@ -365,7 +365,6 @@ private fun IsaacLivingRoomScreen(
 
             Spacer(Modifier.weight(1f))
 
-            // Room status and fan indicator.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceAround,
@@ -411,7 +410,6 @@ private fun IsaacLivingRoomScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // Physical actions.
             Text(
                 "ISAAC'S ACTIONS",
                 color = Gold,
@@ -516,14 +514,21 @@ fun IsaacApp() {
     var roomAction by remember { mutableStateOf("STANDING") }
     var roomEmotion by remember { mutableStateOf("NEUTRAL") }
 
-    // Android built-in text-to-speech.
+    // -----------------------------------------------------
+    // REPLACED ANDROID BUILT-IN TEXT-TO-SPEECH
+    // -----------------------------------------------------
+
     var ttsReady by remember { mutableStateOf(false) }
-    val tts = remember {
+
+    val tts = remember(context) {
         TextToSpeech(context) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
-            if (status == TextToSpeech.SUCCESS) {
-                tts.language = Locale.US
-            }
+        }
+    }
+
+    LaunchedEffect(tts, ttsReady) {
+        if (ttsReady) {
+            tts.language = Locale.US
         }
     }
 
@@ -544,6 +549,10 @@ fun IsaacApp() {
             )
         }
     }
+
+    // -----------------------------------------------------
+    // EMOTION DETECTION
+    // -----------------------------------------------------
 
     fun detectEmotion(text: String): String {
         val value = text.lowercase(Locale.getDefault())
@@ -2518,7 +2527,6 @@ RULES:
                             .padding(top = 12.dp)
                     )
 
-                    // Shared speaker setting.
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
