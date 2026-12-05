@@ -1,3 +1,4 @@
+
 package com.mutebi.isaacai
 
 import android.accessibilityservice.GestureDescription
@@ -69,7 +70,6 @@ data class Msg(
 
 // =====================================================
 // ACCESSIBILITY GESTURE HELPERS
-// These use your existing IsaacAccessibilityService.
 // =====================================================
 
 private fun IsaacAccessibilityService.performIsaacGesture(
@@ -179,21 +179,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Initialize Firebase before creating the AI model.
         Firebase.initialize(context = this)
 
-        // Connect the Gemini model immediately when the app opens.
-        Firebase.ai(
-            backend = GenerativeBackend.googleAI()
-        ).generativeModel("gemini-3.8-flash")
-
-        // Debug provider is for debug APKs only.
-        // Release builds must use the production App Check provider.
         if (BuildConfig.DEBUG) {
             Firebase.appCheck.installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
         }
+
+        Firebase.ai(
+            backend = GenerativeBackend.googleAI()
+        ).generativeModel("gemini-3.8-flash")
 
         setContent {
             MaterialTheme {
@@ -275,8 +271,6 @@ fun IsaacApp() {
     var taskStopRequested by remember { mutableStateOf(false) }
     var taskName by remember { mutableStateOf("") }
 
-    // When a sensitive action is stopped for the user,
-    // continue skips that action rather than repeating it.
     var skipCurrentStepOnContinue by remember {
         mutableStateOf(false)
     }
@@ -713,158 +707,6 @@ Answer short and clear.
     }
 
     // -------------------------------------------------
-    // PLAN LONG TASK
-    // -------------------------------------------------
-
-    fun runLongTask(task: String) {
-        if (taskRunning || isThinking) {
-            reply("I am already working on something. Finish or stop the current task first.")
-            return
-        }
-
-        val cleanTask = task
-            .replace(
-                Regex(
-                    "^(do this task|do these steps|long task|task:)\\s*",
-                    RegexOption.IGNORE_CASE
-                ),
-                ""
-            )
-            .trim()
-
-        if (cleanTask.isBlank()) {
-            reply("Please describe the task you want me to perform.")
-            return
-        }
-
-        taskName = cleanTask
-        taskSteps.clear()
-        currentTaskStep = 0
-        taskPaused = false
-        taskStopRequested = false
-        skipCurrentStepOnContinue = false
-        isThinking = true
-
-        reply("I am studying your request and preparing the task steps.")
-
-        coroutineScope.launch {
-            try {
-                val visibleScreen = if (isIsaacControlOn()) {
-                    IsaacAccessibilityService.instance
-                        ?.getScreenText()
-                        ?: "Screen text is unavailable."
-                } else {
-                    "Accessibility is not enabled."
-                }
-
-                val plannerPrompt = """
-                    You are the safe task planner for MUTEBI ISAAC AI.
-
-                    USER TASK:
-                    $cleanTask
-
-                    CURRENT PHONE SCREEN:
-                    $visibleScreen
-
-                    AVAILABLE ACTIONS:
-                    OPEN_APP: app name
-                    OPEN_URL: full web address
-                    SEARCH_WEB: words to search for
-                    CLICK: visible button or text
-                    READ_SCREEN
-                    SCROLL_DOWN
-                    SCROLL_UP
-                    SWIPE_LEFT
-                    SWIPE_RIGHT
-                    BACK
-                    LONG_PRESS
-                    DRAG: x1,y1,x2,y2
-                    WAIT: seconds
-                    PAUSE_USER: explanation
-
-                    DRAG COORDINATES:
-                    Use percentages from 0.0 to 1.0.
-                    Example:
-                    DRAG: 0.50,0.70,0.50,0.30
-
-                    RULES:
-                    - Make a practical plan for the user's actual task.
-                    - Use READ_SCREEN before clicking if the correct target is uncertain.
-                    - Do not invent buttons or screen contents.
-                    - Do not claim actions have already happened.
-                    - Use WAIT only when necessary, maximum 8 seconds.
-                    - Use PAUSE_USER for passwords, OTPs, payments, purchases,
-                      transfers, trading, deleting important data, posting,
-                      or sending messages and emails.
-                    - Never enter or store passwords or verification codes.
-                    - Never place or close a financial trade.
-                    - Do not plan an action that requires unsupported permissions.
-                    - Use short, clear action lines.
-                    - Return ONLY action lines, without Markdown or an introduction.
-
-                    Each line must start with one of the action names listed above.
-                """.trimIndent()
-
-                val response = aiModel.generateContent(plannerPrompt)
-                val planText = response.text?.trim().orEmpty()
-
-                val plannedSteps = planText
-                    .lines()
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .map {
-                        it.replace(Regex("^\\d+[.)]\\s*"), "").trim()
-                    }
-                    .filter { line ->
-                        val upper = line.uppercase()
-
-                        upper.startsWith("OPEN_APP:") ||
-                            upper.startsWith("OPEN_URL:") ||
-                            upper.startsWith("SEARCH_WEB:") ||
-                            upper.startsWith("CLICK:") ||
-                            upper == "READ_SCREEN" ||
-                            upper == "SCROLL_DOWN" ||
-                            upper == "SCROLL_UP" ||
-                            upper == "SWIPE_LEFT" ||
-                            upper == "SWIPE_RIGHT" ||
-                            upper == "BACK" ||
-                            upper == "LONG_PRESS" ||
-                            upper.startsWith("DRAG:") ||
-                            upper.startsWith("WAIT:") ||
-                            upper.startsWith("PAUSE_USER:")
-                    }
-
-                if (plannedSteps.isEmpty()) {
-                    reply("I could not create a safe action plan. Please explain the task differently.")
-                    return@launch
-                }
-
-                taskSteps.clear()
-                taskSteps.addAll(plannedSteps)
-
-                currentTaskStep = 0
-                taskPaused = false
-                taskStopRequested = false
-
-                reply(
-                    "TASK PLAN READY: I prepared ${taskSteps.size} steps for: $taskName"
-                )
-            } catch (e: Exception) {
-                reply(
-                    "I could not prepare the task because my AI connection failed.\n\n" +
-                        (e.localizedMessage ?: "Unknown error")
-                )
-            } finally {
-                isThinking = false
-            }
-
-            if (taskSteps.isNotEmpty()) {
-                startTaskExecution()
-            }
-        }
-    }
-
-    // -------------------------------------------------
     // EXECUTE ONE TASK ACTION
     // -------------------------------------------------
 
@@ -872,7 +714,6 @@ Answer short and clear.
         val action = step.trim()
         val upper = action.uppercase()
 
-        // A manual user step is never automatically performed.
         if (upper.startsWith("PAUSE_USER:")) {
             taskPaused = true
             reply(
@@ -882,7 +723,6 @@ Answer short and clear.
             return false
         }
 
-        // Local safety check: do not rely only on Gemini's plan.
         if (isSensitiveTaskStep(action)) {
             taskPaused = true
             skipCurrentStepOnContinue = true
@@ -1117,16 +957,235 @@ Answer short and clear.
         reply("I do not understand this action, so I stopped:\n$action")
         return false
     }
-// -------------------------------------------------
-Line 1121: // RUN TASK PLAN
-           fun startTaskExecution() { ... }
 
-           // PLAN LONG TASK
-           fun runLongTask(task: String) { ... }
-// PLAN LONG TASK
-// -------------------------------------------------
+    // -------------------------------------------------
+    // RUN TASK PLAN
+    // -------------------------------------------------
 
-fun runLongTask(task: String) {
+    fun startTaskExecution() {
+        if (taskRunning) return
+
+        if (taskSteps.isEmpty()) {
+            reply("There are no task steps to execute.")
+            return
+        }
+
+        if (taskPaused || taskStopRequested) return
+
+        taskRunning = true
+
+        coroutineScope.launch {
+            try {
+                while (
+                    currentTaskStep < taskSteps.size &&
+                    !taskStopRequested &&
+                    !taskPaused
+                ) {
+                    val step = taskSteps[currentTaskStep]
+
+                    reply(
+                        "TASK STEP ${currentTaskStep + 1}/${taskSteps.size}:\n$step"
+                    )
+
+                    val success = executeTaskAction(step)
+
+                    if (taskStopRequested || taskPaused) {
+                        break
+                    }
+
+                    if (!success) {
+                        taskPaused = true
+                        reply(
+                            "TASK PAUSED because this step " +
+                                "could not be completed. " +
+                                "Say CONTINUE to try again."
+                        )
+                        break
+                    }
+
+                    currentTaskStep++
+                }
+
+                if (taskStopRequested) {
+                    reply("The task has been stopped.")
+                } else if (
+                    !taskPaused &&
+                    currentTaskStep >= taskSteps.size
+                ) {
+                    reply("TASK COMPLETED: $taskName")
+                }
+            } catch (e: Exception) {
+                taskPaused = true
+
+                reply(
+                    "The task stopped because of an error:\n" +
+                        (e.localizedMessage ?: "Unknown error")
+                )
+            } finally {
+                taskRunning = false
+
+                if (taskStopRequested) {
+                    taskSteps.clear()
+                    currentTaskStep = 0
+                    skipCurrentStepOnContinue = false
+                    taskStopRequested = false
+                    taskPaused = false
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------
+    // PLAN LONG TASK
+    // -------------------------------------------------
+
+    fun runLongTask(task: String) {
+        if (taskRunning || isThinking) {
+            reply("I am already working on something. Finish or stop the current task first.")
+            return
+        }
+
+        val cleanTask = task
+            .replace(
+                Regex(
+                    "^(do this task|do these steps|long task|task:)\\s*",
+                    RegexOption.IGNORE_CASE
+                ),
+                ""
+            )
+            .trim()
+
+        if (cleanTask.isBlank()) {
+            reply("Please describe the task you want me to perform.")
+            return
+        }
+
+        taskName = cleanTask
+        taskSteps.clear()
+        currentTaskStep = 0
+        taskPaused = false
+        taskStopRequested = false
+        skipCurrentStepOnContinue = false
+        isThinking = true
+
+        reply("I am studying your request and preparing the task steps.")
+
+        coroutineScope.launch {
+            try {
+                val visibleScreen = if (isIsaacControlOn()) {
+                    IsaacAccessibilityService.instance
+                        ?.getScreenText()
+                        ?: "Screen text is unavailable."
+                } else {
+                    "Accessibility is not enabled."
+                }
+
+                val plannerPrompt = """
+                    You are the safe task planner for MUTEBI ISAAC AI.
+
+                    USER TASK:
+                    $cleanTask
+
+                    CURRENT PHONE SCREEN:
+                    $visibleScreen
+
+                    AVAILABLE ACTIONS:
+                    OPEN_APP: app name
+                    OPEN_URL: full web address
+                    SEARCH_WEB: words to search for
+                    CLICK: visible button or text
+                    READ_SCREEN
+                    SCROLL_DOWN
+                    SCROLL_UP
+                    SWIPE_LEFT
+                    SWIPE_RIGHT
+                    BACK
+                    LONG_PRESS
+                    DRAG: x1,y1,x2,y2
+                    WAIT: seconds
+                    PAUSE_USER: explanation
+
+                    DRAG COORDINATES:
+                    Use percentages from 0.0 to 1.0.
+                    Example:
+                    DRAG: 0.50,0.70,0.50,0.30
+
+                    RULES:
+                    - Make a practical plan for the user's actual task.
+                    - Use READ_SCREEN before clicking if the correct target is uncertain.
+                    - Do not invent buttons or screen contents.
+                    - Do not claim actions have already happened.
+                    - Use WAIT only when necessary, maximum 8 seconds.
+                    - Use PAUSE_USER for passwords, OTPs, payments, purchases,
+                      transfers, trading, deleting important data, posting,
+                      or sending messages and emails.
+                    - Never enter or store passwords or verification codes.
+                    - Never place or close a financial trade.
+                    - Do not plan an action that requires unsupported permissions.
+                    - Use short, clear action lines.
+                    - Return ONLY action lines, without Markdown or an introduction.
+
+                    Each line must start with one of the action names listed above.
+                """.trimIndent()
+
+                val response = aiModel.generateContent(plannerPrompt)
+                val planText = response.text?.trim().orEmpty()
+
+                val plannedSteps = planText
+                    .lines()
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .map {
+                        it.replace(Regex("^\\d+[.)]\\s*"), "").trim()
+                    }
+                    .filter { line ->
+                        val upper = line.uppercase()
+
+                        upper.startsWith("OPEN_APP:") ||
+                            upper.startsWith("OPEN_URL:") ||
+                            upper.startsWith("SEARCH_WEB:") ||
+                            upper.startsWith("CLICK:") ||
+                            upper == "READ_SCREEN" ||
+                            upper == "SCROLL_DOWN" ||
+                            upper == "SCROLL_UP" ||
+                            upper == "SWIPE_LEFT" ||
+                            upper == "SWIPE_RIGHT" ||
+                            upper == "BACK" ||
+                            upper == "LONG_PRESS" ||
+                            upper.startsWith("DRAG:") ||
+                            upper.startsWith("WAIT:") ||
+                            upper.startsWith("PAUSE_USER:")
+                    }
+
+                if (plannedSteps.isEmpty()) {
+                    reply("I could not create a safe action plan. Please explain the task differently.")
+                    return@launch
+                }
+
+                taskSteps.clear()
+                taskSteps.addAll(plannedSteps)
+
+                currentTaskStep = 0
+                taskPaused = false
+                taskStopRequested = false
+
+                reply(
+                    "TASK PLAN READY: I prepared ${taskSteps.size} steps for: $taskName"
+                )
+            } catch (e: Exception) {
+                reply(
+                    "I could not prepare the task because my AI connection failed.\n\n" +
+                        (e.localizedMessage ?: "Unknown error")
+                )
+            } finally {
+                isThinking = false
+            }
+
+            if (taskSteps.isNotEmpty()) {
+                startTaskExecution()
+            }
+        }
+    }
 
     // -------------------------------------------------
     // CONTINUE TASK
@@ -1173,6 +1232,7 @@ fun runLongTask(task: String) {
             taskSteps.clear()
             currentTaskStep = 0
             skipCurrentStepOnContinue = false
+            taskStopRequested = false
         }
 
         reply("Your task has been cancelled.")
