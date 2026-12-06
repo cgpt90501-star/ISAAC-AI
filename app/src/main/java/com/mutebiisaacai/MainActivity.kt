@@ -77,7 +77,7 @@ private val Black = Color(0xFF050505)
 private val DarkBox = Color(0xFF111111)
 private val GoldDark = Color(0xFF332A13)
 
-private const val GROQ_MODEL = "llama-3.3-70b-versatile"
+private const val GROQ_MODEL = "openai/gpt-oss-20b"
 private const val GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 data class Msg(val text: String, val isMe: Boolean)
@@ -819,9 +819,9 @@ fun IsaacApp() {
 
             message.contains("model_decommissioned", true) ||
                 message.contains("model_not_found", true) ||
-                message.contains("llama-3.3-70b-versatile", true) &&
-                message.contains("decommission", true) ->
-                "The requested Groq model is no longer available for this account. The application is still configured to use llama-3.3-70b-versatile."
+                message.contains("model does not exist", true) ||
+                message.contains("invalid model", true) ->
+                "The selected Groq AI model is unavailable. Please check the model ID in the application."
 
             message.contains("Unable to resolve host", true) ||
                 message.contains("No address associated with hostname", true) ->
@@ -2542,7 +2542,7 @@ fun IsaacApp() {
                             Spacer(Modifier.height(8.dp))
 
                             Text(
-                                "Connected to Groq using the llama-3.3-70b-versatile model.",
+                                "Connected to Groq using the OpenAI GPT-OSS 20B model.",
                                 color = Color.White,
                                 fontSize = 13.sp
                             )
