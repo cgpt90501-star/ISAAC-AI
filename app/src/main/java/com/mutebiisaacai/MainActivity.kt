@@ -3,6 +3,8 @@ package com.mutebi.isaacai
 import android.Manifest
 import android.app.Activity
 import android.app.role.RoleManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -13,12 +15,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ImageView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,6 +38,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -51,11 +56,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -96,7 +105,7 @@ private data class DockShortcut(
 )
 
 // ---------------------------------------------------------
-// ACCESSIBILITY STATUS
+// ACCESSIBILITY STATUS AND GESTURES
 // ---------------------------------------------------------
 
 private fun isIsaacAccessibilityEnabled(context: Context): Boolean {
@@ -112,18 +121,12 @@ private fun isIsaacAccessibilityEnabled(context: Context): Boolean {
         )
 
         enabledServices.split(':')
-            .mapNotNull {
-                ComponentName.unflattenFromString(it.trim())
-            }
+            .mapNotNull { ComponentName.unflattenFromString(it.trim()) }
             .any { it == expectedComponent }
     } catch (_: Exception) {
         false
     }
 }
-
-// ---------------------------------------------------------
-// ACCESSIBILITY GESTURES
-// ---------------------------------------------------------
 
 private fun IsaacAccessibilityService.performIsaacGesture(
     startX: Float,
@@ -142,9 +145,7 @@ private fun IsaacAccessibilityService.performIsaacGesture(
             android.accessibilityservice.GestureDescription.Builder()
                 .addStroke(
                     android.accessibilityservice.GestureDescription.StrokeDescription(
-                        path,
-                        0L,
-                        duration.coerceIn(100L, 2000L)
+                        path, 0L, duration.coerceIn(100L, 2000L)
                     )
                 )
                 .build()
@@ -155,27 +156,21 @@ private fun IsaacAccessibilityService.performIsaacGesture(
     }
 }
 
-private fun IsaacAccessibilityService.scrollIsaacScreen(
-    down: Boolean
-): Boolean {
+private fun IsaacAccessibilityService.scrollIsaacScreen(down: Boolean): Boolean {
     val width = resources.displayMetrics.widthPixels.toFloat()
     val height = resources.displayMetrics.heightPixels.toFloat()
     val x = width * 0.50f
     val startY = if (down) height * 0.78f else height * 0.30f
     val endY = if (down) height * 0.30f else height * 0.78f
-
     return performIsaacGesture(x, startY, x, endY, 500L)
 }
 
-private fun IsaacAccessibilityService.swipeIsaacScreen(
-    left: Boolean
-): Boolean {
+private fun IsaacAccessibilityService.swipeIsaacScreen(left: Boolean): Boolean {
     val width = resources.displayMetrics.widthPixels.toFloat()
     val height = resources.displayMetrics.heightPixels.toFloat()
     val y = height * 0.50f
     val startX = if (left) width * 0.82f else width * 0.18f
     val endX = if (left) width * 0.18f else width * 0.82f
-
     return performIsaacGesture(startX, y, endX, y, 450L)
 }
 
@@ -183,22 +178,17 @@ private fun IsaacAccessibilityService.longPressIsaacScreen(): Boolean {
     return try {
         val width = resources.displayMetrics.widthPixels.toFloat()
         val height = resources.displayMetrics.heightPixels.toFloat()
-
         val path = Path().apply {
             moveTo(width * 0.50f, height * 0.50f)
         }
-
         val gesture =
             android.accessibilityservice.GestureDescription.Builder()
                 .addStroke(
                     android.accessibilityservice.GestureDescription.StrokeDescription(
-                        path,
-                        0L,
-                        1000L
+                        path, 0L, 1000L
                     )
                 )
                 .build()
-
         dispatchGesture(gesture, null, null)
     } catch (_: Exception) {
         false
@@ -213,7 +203,6 @@ private fun IsaacAccessibilityService.dragIsaacScreen(
 ): Boolean {
     val width = resources.displayMetrics.widthPixels.toFloat()
     val height = resources.displayMetrics.heightPixels.toFloat()
-
     return performIsaacGesture(
         width * x1Percent.coerceIn(0f, 1f),
         height * y1Percent.coerceIn(0f, 1f),
@@ -230,7 +219,6 @@ private fun IsaacAccessibilityService.dragIsaacScreen(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContent {
             MaterialTheme {
                 IsaacApp()
@@ -240,7 +228,7 @@ class MainActivity : ComponentActivity() {
 }
 
 // ---------------------------------------------------------
-// LIVING ROOM IMAGE
+// LIVING ROOM
 // ---------------------------------------------------------
 
 @Composable
@@ -252,10 +240,6 @@ fun IsaacLivingRoomImage() {
         modifier = Modifier.fillMaxSize()
     )
 }
-
-// ---------------------------------------------------------
-// LIVING ROOM BUTTON
-// ---------------------------------------------------------
 
 @Composable
 private fun RoomButton(
@@ -271,22 +255,11 @@ private fun RoomButton(
             contentColor = Black
         ),
         shape = RoundedCornerShape(12.dp),
-        contentPadding = PaddingValues(
-            horizontal = 10.dp,
-            vertical = 7.dp
-        )
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
     ) {
-        Text(
-            label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
-        )
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }
-
-// ---------------------------------------------------------
-// FULL-SCREEN LIVING ROOM
-// ---------------------------------------------------------
 
 @Composable
 private fun IsaacLivingRoomScreen(
@@ -308,88 +281,57 @@ private fun IsaacLivingRoomScreen(
     fanOn: Boolean,
     action: String
 ) {
-    val infiniteTransition =
-        rememberInfiniteTransition(label = "room_animation")
-
-    val fanRotation by infiniteTransition.animateFloat(
+    val transition = rememberInfiniteTransition(label = "room_animation")
+    val fanRotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = 900,
-                easing = LinearEasing
-            ),
+            animation = tween(900, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "fan_rotation"
     )
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Black)
-    ) {
+    Box(Modifier.fillMaxSize().background(Black)) {
         IsaacLivingRoomImage()
 
         if (!lampOn) {
             Box(
-                Modifier
-                    .fillMaxSize()
+                Modifier.fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.48f))
             )
         }
 
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp)
+            Modifier.fillMaxSize().padding(12.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RoomButton("← HOME", onBack)
-
                 Text(
                     "MUTEBI ISAAC",
                     color = Gold,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
-
-                RoomButton(
-                    if (voiceEnabled) "🔊" else "🔇",
-                    onVoiceToggle
-                )
+                RoomButton(if (voiceEnabled) "🔊" else "🔇", onVoiceToggle)
             }
 
             Spacer(Modifier.weight(1f))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceAround,
-                verticalAlignment = Alignment.CenterVertically
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceAround
             ) {
-                Text(
-                    if (tvOn) "📺 TV ON" else "📺 TV OFF",
-                    color = Gold,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Text(
-                    if (lampOn) "💡 LIGHT ON" else "💡 LIGHT OFF",
-                    color = Gold,
-                    fontWeight = FontWeight.Bold
-                )
-
+                Text(if (tvOn) "📺 TV ON" else "📺 TV OFF", color = Gold)
+                Text(if (lampOn) "💡 LIGHT ON" else "💡 LIGHT OFF", color = Gold)
                 Text(
                     if (fanOn) "🌀 FAN ON" else "🌀 FAN OFF",
                     color = Gold,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.rotate(
-                        if (fanOn) fanRotation else 0f
-                    )
+                    modifier = Modifier.rotate(if (fanOn) fanRotation else 0f)
                 )
             }
 
@@ -400,28 +342,17 @@ private fun IsaacLivingRoomScreen(
                 color = Gold,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .background(
-                        Color.Black.copy(alpha = 0.75f),
-                        RoundedCornerShape(10.dp)
-                    )
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+                    .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             )
 
             Spacer(Modifier.height(12.dp))
-
-            Text(
-                "ISAAC'S ACTIONS",
-                color = Gold,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            )
-
+            Text("ISAAC'S ACTIONS", color = Gold, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(7.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 RoomButton("SIT", onSit, Modifier.weight(1f))
@@ -431,56 +362,260 @@ private fun IsaacLivingRoomScreen(
             }
 
             Spacer(Modifier.height(12.dp))
-
-            Text(
-                "ROOM CONTROLS",
-                color = Gold,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            )
-
+            Text("ROOM CONTROLS", color = Gold, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(7.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                RoomButton(
-                    if (tvOn) "TV OFF" else "TV ON",
-                    onTvToggle,
-                    Modifier.weight(1f)
-                )
-                RoomButton(
-                    if (lampOn) "LIGHT OFF" else "LIGHT ON",
-                    onLightToggle,
-                    Modifier.weight(1f)
-                )
-                RoomButton(
-                    if (fanOn) "FAN OFF" else "FAN ON",
-                    onFanToggle,
-                    Modifier.weight(1f)
-                )
+                RoomButton(if (tvOn) "TV OFF" else "TV ON", onTvToggle, Modifier.weight(1f))
+                RoomButton(if (lampOn) "LIGHT OFF" else "LIGHT ON", onLightToggle, Modifier.weight(1f))
+                RoomButton(if (fanOn) "FAN OFF" else "FAN ON", onFanToggle, Modifier.weight(1f))
                 RoomButton("SOFA", onSofa, Modifier.weight(1f))
             }
 
             Spacer(Modifier.height(8.dp))
-
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                RoomButton(
-                    "OPEN YOUTUBE",
-                    onYouTube,
-                    Modifier.weight(1f)
+                RoomButton("OPEN YOUTUBE", onYouTube, Modifier.weight(1f))
+                RoomButton("TRADINGVIEW", onTradingView, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------
+// WORKING SPACE SETTINGS POPUP
+// ---------------------------------------------------------
+
+@Composable
+private fun WorkingSpaceSettingsDialog(
+    size: Int,
+    onSizeChange: (Int) -> Unit,
+    backgroundName: String,
+    onBackgroundChange: (String) -> Unit,
+    textColorName: String,
+    onTextColorChange: (String) -> Unit,
+    textSize: Int,
+    onTextSizeChange: (Int) -> Unit,
+    textStyle: String,
+    onTextStyleChange: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f).heightIn(max = 650.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFF171717),
+            border = androidx.compose.foundation.BorderStroke(1.5.dp, Gold)
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(17.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "WORKING SPACE SETTINGS",
+                        color = Gold,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                    Text(
+                        "✕",
+                        color = Gold,
+                        fontSize = 22.sp,
+                        modifier = Modifier.clickable { onDismiss() }.padding(5.dp)
+                    )
+                }
+
+                Spacer(Modifier.height(15.dp))
+                HorizontalDivider(color = GoldDark)
+                Spacer(Modifier.height(13.dp))
+
+                Text("1. WORKING SPACE SIZE", color = Gold, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Current size: ${size}x${size}", color = Color.White)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = { onSizeChange((size - 1).coerceAtLeast(4)) },
+                            enabled = size > 4,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GoldDark,
+                                contentColor = Gold
+                            )
+                        ) { Text("−", fontSize = 20.sp) }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        Button(
+                            onClick = { onSizeChange((size + 1).coerceAtMost(8)) },
+                            enabled = size < 8,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Gold,
+                                contentColor = Black
+                            )
+                        ) { Text("+", fontSize = 20.sp) }
+                    }
+                }
+                Text(
+                    "Increase the size to give the Working Space more screen area.",
+                    color = Color.LightGray,
+                    fontSize = 12.sp
                 )
-                RoomButton(
-                    "TRADINGVIEW",
-                    onTradingView,
-                    Modifier.weight(1f)
+
+                Spacer(Modifier.height(15.dp))
+                HorizontalDivider(color = GoldDark)
+                Spacer(Modifier.height(13.dp))
+
+                Text("2. WORKING SPACE COLOUR", color = Gold, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                SettingsChoiceRow(
+                    listOf("Black", "White", "Black and Gold", "Orange"),
+                    backgroundName,
+                    onBackgroundChange
+                )
+
+                Spacer(Modifier.height(15.dp))
+                HorizontalDivider(color = GoldDark)
+                Spacer(Modifier.height(13.dp))
+
+                Text("3. TEXT COLOUR", color = Gold, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                SettingsChoiceRow(
+                    listOf("Black", "Green", "Orange", "White", "According to AI's responses"),
+                    textColorName,
+                    onTextColorChange
+                )
+
+                Spacer(Modifier.height(15.dp))
+                HorizontalDivider(color = GoldDark)
+                Spacer(Modifier.height(13.dp))
+
+                Text("4. TEXT SIZE", color = Gold, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Text("Current text size: ${textSize}sp", color = Color.White)
+                Spacer(Modifier.height(7.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    listOf(12, 14, 16, 18).forEach { value ->
+                        SettingsSmallChoice(
+                            value.toString(),
+                            textSize == value
+                        ) { onTextSizeChange(value) }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    listOf(20, 24, 28).forEach { value ->
+                        SettingsSmallChoice(
+                            value.toString(),
+                            textSize == value
+                        ) { onTextSizeChange(value) }
+                    }
+                }
+
+                Spacer(Modifier.height(15.dp))
+                HorizontalDivider(color = GoldDark)
+                Spacer(Modifier.height(13.dp))
+
+                Text("5. TEXT STYLE", color = Gold, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                SettingsChoiceRow(
+                    listOf("Bold", "Normal", "According to AI's responses"),
+                    textStyle,
+                    onTextStyleChange
+                )
+
+                Spacer(Modifier.height(18.dp))
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Gold,
+                        contentColor = Black
+                    )
+                ) {
+                    Text("SAVE AND CLOSE", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsChoiceRow(
+    choices: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        choices.forEach { choice ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (selected == choice) GoldDark else Color(0xFF242424))
+                    .clickable { onSelect(choice) }
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(
+                    selected = selected == choice,
+                    onClick = { onSelect(choice) },
+                    colors = RadioButtonDefaults.colors(
+                        selectedColor = Gold,
+                        unselectedColor = Color.LightGray
+                    )
+                )
+                Text(
+                    choice,
+                    color = if (selected == choice) Gold else Color.White,
+                    fontSize = 13.sp
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsSmallChoice(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier.weight(1f)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) Gold else GoldDark)
+            .clickable { onClick() }
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (selected) Black else Gold,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -488,10 +623,77 @@ private fun IsaacLivingRoomScreen(
 // MAIN ISAAC APPLICATION
 // ---------------------------------------------------------
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun IsaacApp() {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+
+    val preferences = remember {
+        context.getSharedPreferences("isaac_workspace_preferences", Context.MODE_PRIVATE)
+    }
+
+    // Persisted Working Space preferences.
+    var workspaceSize by remember {
+        mutableIntStateOf(preferences.getInt("workspace_size", 4).coerceIn(4, 8))
+    }
+    var workspaceBackground by remember {
+        mutableStateOf(preferences.getString("workspace_background", "Black and Gold") ?: "Black and Gold")
+    }
+    var workspaceTextColor by remember {
+        mutableStateOf(preferences.getString("workspace_text_color", "According to AI's responses") ?: "According to AI's responses")
+    }
+    var workspaceTextSize by remember {
+        mutableIntStateOf(preferences.getInt("workspace_text_size", 16).coerceIn(12, 28))
+    }
+    var workspaceTextStyle by remember {
+        mutableStateOf(preferences.getString("workspace_text_style", "According to AI's responses") ?: "According to AI's responses")
+    }
+    var showWorkspaceSettings by remember { mutableStateOf(false) }
+
+    LaunchedEffect(
+        workspaceSize,
+        workspaceBackground,
+        workspaceTextColor,
+        workspaceTextSize,
+        workspaceTextStyle
+    ) {
+        preferences.edit()
+            .putInt("workspace_size", workspaceSize)
+            .putString("workspace_background", workspaceBackground)
+            .putString("workspace_text_color", workspaceTextColor)
+            .putInt("workspace_text_size", workspaceTextSize)
+            .putString("workspace_text_style", workspaceTextStyle)
+            .apply()
+    }
+
+    fun selectedWorkspaceBackground(): Color {
+        return when (workspaceBackground) {
+            "White" -> Color.White
+            "Orange" -> Color(0xFFFF8C00)
+            "Black" -> Color.Black
+            else -> DarkBox
+        }
+    }
+
+    fun selectedWorkspaceTextColor(isAi: Boolean = false): Color {
+        return when (workspaceTextColor) {
+            "Black" -> Color.Black
+            "Green" -> Color(0xFF00C853)
+            "Orange" -> Color(0xFFFF8C00)
+            "White" -> Color.White
+            else -> if (isAi) Gold else Color.White
+        }
+    }
+
+    fun selectedWorkspaceFontWeight(): FontWeight {
+        return when (workspaceTextStyle) {
+            "Bold" -> FontWeight.Bold
+            "Normal" -> FontWeight.Normal
+            else -> FontWeight.Normal
+        }
+    }
 
     val groqClient = remember {
         OkHttpClient.Builder()
@@ -502,11 +704,35 @@ fun IsaacApp() {
     }
 
     var input by remember { mutableStateOf("") }
-    var workspace by remember { mutableStateOf("HOME") }
-    var workspaceTitle by remember { mutableStateOf("") }
-    var workspaceInfo by remember { mutableStateOf("") }
-    var workspaceUrl by remember { mutableStateOf("") }
+
+    var workspace by remember {
+        mutableStateOf(
+            preferences.getString("last_workspace", "HOME") ?: "HOME"
+        )
+    }
+    var workspaceTitle by remember {
+        mutableStateOf(preferences.getString("last_workspace_title", "") ?: "")
+    }
+    var workspaceInfo by remember {
+        mutableStateOf(preferences.getString("last_workspace_info", "") ?: "")
+    }
+    var workspaceUrl by remember {
+        mutableStateOf(preferences.getString("last_workspace_url", "") ?: "")
+    }
+
+    LaunchedEffect(workspace, workspaceTitle, workspaceInfo, workspaceUrl) {
+        if (workspace != "LIVING_ROOM") {
+            preferences.edit()
+                .putString("last_workspace", workspace)
+                .putString("last_workspace_title", workspaceTitle)
+                .putString("last_workspace_info", workspaceInfo)
+                .putString("last_workspace_url", workspaceUrl)
+                .apply()
+        }
+    }
+
     var isThinking by remember { mutableStateOf(false) }
+    var aiRequestCount by remember { mutableIntStateOf(0) }
 
     var voiceEnabled by remember { mutableStateOf(true) }
     var lampOn by remember { mutableStateOf(true) }
@@ -515,12 +741,11 @@ fun IsaacApp() {
     var roomAction by remember { mutableStateOf("STANDING") }
     var roomEmotion by remember { mutableStateOf("NEUTRAL") }
 
-    // -----------------------------------------------------
-    // ANDROID TEXT-TO-SPEECH
-    // -----------------------------------------------------
+    var uploadedFileName by remember { mutableStateOf("") }
+    var uploadedFileContext by remember { mutableStateOf("") }
 
+    // Text-to-speech.
     var ttsReady by remember { mutableStateOf(false) }
-
     val tts = remember(context) {
         TextToSpeech(context) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
@@ -528,9 +753,7 @@ fun IsaacApp() {
     }
 
     LaunchedEffect(tts, ttsReady) {
-        if (ttsReady) {
-            tts.language = Locale.US
-        }
+        if (ttsReady) tts.language = Locale.US
     }
 
     DisposableEffect(tts) {
@@ -542,57 +765,25 @@ fun IsaacApp() {
 
     fun speakIsaac(text: String) {
         if (voiceEnabled && ttsReady && text.isNotBlank()) {
-            tts.speak(
-                text,
-                TextToSpeech.QUEUE_FLUSH,
-                null,
-                "ISAAC_RESPONSE"
-            )
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ISAAC_RESPONSE")
         }
     }
 
-    // -----------------------------------------------------
-    // EMOTION DETECTION
-    // -----------------------------------------------------
-
     fun detectEmotion(text: String): String {
         val value = text.lowercase(Locale.getDefault())
-
         return when {
-            listOf(
-                "happy", "excited", "wonderful", "great news",
-                "i won", "i succeeded", "feeling good", "joyful"
-            ).any { value.contains(it) } -> "HAPPY"
-
-            listOf(
-                "sad", "crying", "lonely", "heartbroken",
-                "depressed", "hopeless", "feeling down"
-            ).any { value.contains(it) } -> "SAD"
-
-            listOf(
-                "angry", "furious", "stressed", "frustrated",
-                "annoyed", "fed up"
-            ).any { value.contains(it) } -> "STRESSED"
-
-            listOf(
-                "scared", "afraid", "frightened", "worried",
-                "terrified"
-            ).any { value.contains(it) } -> "SCARED"
-
-            listOf(
-                "tired", "exhausted", "sleepy", "burnt out"
-            ).any { value.contains(it) } -> "TIRED"
-
+            listOf("happy", "excited", "wonderful", "great news", "i won", "i succeeded", "feeling good", "joyful").any { value.contains(it) } -> "HAPPY"
+            listOf("sad", "crying", "lonely", "heartbroken", "depressed", "hopeless", "feeling down").any { value.contains(it) } -> "SAD"
+            listOf("angry", "furious", "stressed", "frustrated", "annoyed", "fed up").any { value.contains(it) } -> "STRESSED"
+            listOf("scared", "afraid", "frightened", "worried", "terrified").any { value.contains(it) } -> "SCARED"
+            listOf("tired", "exhausted", "sleepy", "burnt out").any { value.contains(it) } -> "TIRED"
             else -> "NEUTRAL"
         }
     }
 
     val messages = remember {
         mutableStateListOf(
-            Msg(
-                "Welcome! I am Isaac, your AI assistant created by Mutebi Isaac. How can I help you?",
-                false
-            )
+            Msg("Welcome! I am Isaac, your AI assistant created by Mutebi Isaac. How can I help you?", false)
         )
     }
 
@@ -613,7 +804,6 @@ fun IsaacApp() {
     var accessibilityEnabled by remember {
         mutableStateOf(isIsaacAccessibilityEnabled(context))
     }
-
     var accessibilityConnected by remember {
         mutableStateOf(IsaacAccessibilityService.instance != null)
     }
@@ -621,8 +811,7 @@ fun IsaacApp() {
     LaunchedEffect(Unit) {
         while (true) {
             accessibilityEnabled = isIsaacAccessibilityEnabled(context)
-            accessibilityConnected =
-                IsaacAccessibilityService.instance != null
+            accessibilityConnected = IsaacAccessibilityService.instance != null
             delay(750L)
         }
     }
@@ -630,36 +819,16 @@ fun IsaacApp() {
     LaunchedEffect(Unit) {
         while (true) {
             val now = Date()
-
-            currentTime = SimpleDateFormat(
-                "hh:mm:ss a",
-                Locale.getDefault()
-            ).format(now)
-
-            currentDate = SimpleDateFormat(
-                "EEEE, dd MMMM yyyy",
-                Locale.getDefault()
-            ).format(now)
-
+            currentTime = SimpleDateFormat("hh:mm:ss a", Locale.getDefault()).format(now)
+            currentDate = SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.getDefault()).format(now)
             delay(1000L)
         }
     }
 
     LaunchedEffect(messages.size, isThinking, taskRunning) {
-        val lastIndex = if (isThinking || taskRunning) {
-            messages.size
-        } else {
-            (messages.size - 1).coerceAtLeast(0)
-        }
-
-        if (lastIndex >= 0) {
-            chatState.animateScrollToItem(lastIndex)
-        }
+        val lastIndex = if (isThinking || taskRunning) messages.size else (messages.size - 1).coerceAtLeast(0)
+        if (lastIndex >= 0) chatState.animateScrollToItem(lastIndex)
     }
-
-    // -----------------------------------------------------
-    // BASIC MESSAGE FUNCTIONS
-    // -----------------------------------------------------
 
     fun reply(message: String) {
         messages.add(Msg(message, false))
@@ -677,8 +846,7 @@ fun IsaacApp() {
         workspaceUrl = url
     }
 
-    fun isIsaacControlOn(): Boolean =
-        isIsaacAccessibilityEnabled(context)
+    fun isIsaacControlOn(): Boolean = isIsaacAccessibilityEnabled(context)
 
     fun accessibilityService(): IsaacAccessibilityService? =
         IsaacAccessibilityService.instance
@@ -692,7 +860,7 @@ fun IsaacApp() {
     }
 
     // -----------------------------------------------------
-    // GROQ AI CONNECTION
+    // GROQ CONNECTION
     // -----------------------------------------------------
 
     suspend fun requestGroqResponse(
@@ -700,7 +868,6 @@ fun IsaacApp() {
         maxTokens: Int = 2048
     ): String {
         val apiKey = BuildConfig.GROQ_KEY.trim()
-
         if (apiKey.isBlank()) {
             throw IllegalStateException(
                 "GROQ_KEY is missing. Add GROQ_KEY to your GitHub repository secrets and rebuild the APK."
@@ -718,11 +885,7 @@ fun IsaacApp() {
             .url(GROQ_URL)
             .addHeader("Authorization", "Bearer $apiKey")
             .addHeader("Content-Type", "application/json")
-            .post(
-                payload.toRequestBody(
-                    "application/json; charset=utf-8".toMediaType()
-                )
-            )
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
         return withContext(Dispatchers.IO) {
@@ -738,10 +901,7 @@ fun IsaacApp() {
                     } catch (_: Exception) {
                         null
                     }
-
-                    throw IllegalStateException(
-                        errorMessage ?: "Groq returned HTTP ${response.code}."
-                    )
+                    throw IllegalStateException(errorMessage ?: "Groq returned HTTP ${response.code}.")
                 }
 
                 val content = JSONObject(responseBody)
@@ -752,11 +912,8 @@ fun IsaacApp() {
                     .trim()
 
                 if (content.isBlank()) {
-                    throw IllegalStateException(
-                        "Groq returned an empty answer."
-                    )
+                    throw IllegalStateException("Groq returned an empty answer.")
                 }
-
                 content
             }
         }
@@ -771,15 +928,19 @@ fun IsaacApp() {
                 .put(
                     "content",
                     """
-                    You are MUTEBI ISAAC AI, a helpful, intelligent Android assistant created by Mutebi Isaac.
+                    You are MUTEBI ISAAC AI, a helpful and intelligent Android assistant created by Mutebi Isaac.
 
-                    Speak naturally, clearly, respectfully and helpfully. Give useful explanations and practical answers. Remember the conversation context provided in the messages.
+                    Speak naturally, clearly, respectfully and helpfully. Give practical answers and remember the conversation context.
 
-                    You are running inside an Android application. You cannot directly see the phone screen unless the application provides screen text. Do not claim to have performed an action unless the application confirms it.
+                    You are running inside an Android application. You cannot directly see the phone screen unless the application provides screen text. Never claim that you have seen an image, read a PDF, opened a page, clicked something or completed an action unless the application actually provides that information or confirms the action.
 
-                    The application can execute task-planner commands only when the user explicitly requests a task that requires multiple phone actions. Never invent completed actions.
+                    Understand natural language, different ways of expressing the same request, common spelling mistakes and voice recognition mistakes. Understand words such as click, tap, press and select as possible ways of requesting a screen interaction.
 
-                    For normal questions, answer normally. Do not return task commands for ordinary conversation.
+                    If the user provides a file, use the supplied file information or extracted text when available. If the application cannot read the contents of a particular image, PDF or file, explain that limitation honestly. Do not pretend to have read it.
+
+                    You are currently using a model that may have limitations. Do the useful work that is possible. Explain when a task needs capabilities that are not currently available.
+
+                    The application can execute task-planner commands only when the user requests a task requiring multiple phone actions. Do not return task commands for ordinary conversation.
 
                     The user's emotional state may be described as: $roomEmotion. Respond with appropriate empathy without mentioning this internal label.
 
@@ -788,33 +949,37 @@ fun IsaacApp() {
                 )
         )
 
-        messages.toList()
-            .takeLast(24)
-            .forEach { message ->
-                conversation.put(
-                    JSONObject()
-                        .put(
-                            "role",
-                            if (message.isMe) "user" else "assistant"
-                        )
-                        .put("content", message.text)
-                )
-            }
+        if (uploadedFileName.isNotBlank()) {
+            conversation.put(
+                JSONObject()
+                    .put("role", "system")
+                    .put(
+                        "content",
+                        "User-selected file: $uploadedFileName\nAvailable file information:\n$uploadedFileContext"
+                    )
+            )
+        }
+
+        messages.toList().takeLast(24).forEach { message ->
+            conversation.put(
+                JSONObject()
+                    .put("role", if (message.isMe) "user" else "assistant")
+                    .put("content", message.text)
+            )
+        }
 
         return conversation
     }
 
     fun groqErrorMessage(error: Exception): String {
         val message = error.message.orEmpty()
-
         return when {
             message.contains("401") ||
                 message.contains("invalid_api_key", true) ||
                 message.contains("authentication", true) ->
                 "Groq rejected the API key. Please check the GROQ_KEY secret in GitHub and rebuild the APK."
 
-            message.contains("429") ||
-                message.contains("rate_limit", true) ->
+            message.contains("429") || message.contains("rate_limit", true) ->
                 "Groq is receiving too many requests or the account has reached its usage limit. Please wait and try again."
 
             message.contains("model_decommissioned", true) ||
@@ -830,31 +995,20 @@ fun IsaacApp() {
             message.contains("timeout", true) ->
                 "The connection to Groq timed out. Please try again."
 
-            message.contains("GROQ_KEY is missing", true) ->
-                message
-
-            else ->
-                "I encountered a Groq connection error: $message"
+            message.contains("GROQ_KEY is missing", true) -> message
+            else -> "I encountered a Groq connection error: $message"
         }
     }
 
     // -----------------------------------------------------
-    // EXTERNAL APPLICATIONS
+    // EXTERNAL APPLICATIONS AND PHONE ACTIONS
     // -----------------------------------------------------
 
-    fun openExternalApp(
-        packageName: String,
-        appName: String
-    ): Boolean {
+    fun openExternalApp(packageName: String, appName: String): Boolean {
         return try {
-            val launchIntent =
-                context.packageManager.getLaunchIntentForPackage(packageName)
-
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
             if (launchIntent == null) {
-                showWorkspace(
-                    appName,
-                    "$appName could not be found on this phone. Please install it first."
-                )
+                showWorkspace(appName, "$appName could not be found on this phone. Please install it first.")
                 reply("$appName is not installed or cannot be opened.")
                 false
             } else {
@@ -864,10 +1018,7 @@ fun IsaacApp() {
                 true
             }
         } catch (e: Exception) {
-            reply(
-                "There was a problem opening $appName: " +
-                    (e.localizedMessage ?: "Unknown error")
-            )
+            reply("There was a problem opening $appName: ${e.localizedMessage ?: "Unknown error"}")
             false
         }
     }
@@ -879,15 +1030,11 @@ fun IsaacApp() {
                 component = app.componentName
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-
             context.startActivity(launchIntent)
             reply("Opening ${app.label}.")
             true
         } catch (e: Exception) {
-            reply(
-                "There was a problem opening ${app.label}: " +
-                    (e.localizedMessage ?: "Unknown error")
-            )
+            reply("There was a problem opening ${app.label}: ${e.localizedMessage ?: "Unknown error"}")
             false
         }
     }
@@ -910,9 +1057,7 @@ fun IsaacApp() {
 
     fun openAccessibilitySettings() {
         try {
-            context.startActivity(
-                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            )
+            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             reply("Opening Accessibility Settings. Enable ISAAC-AI to give me Eyes and Hands.")
         } catch (_: Exception) {
             reply("Could not open Accessibility Settings.")
@@ -921,7 +1066,6 @@ fun IsaacApp() {
 
     fun readPhoneScreen(): String {
         val service = accessibilityService()
-
         if (service == null) {
             val message = accessibilityUnavailableMessage()
             reply(message)
@@ -929,7 +1073,6 @@ fun IsaacApp() {
         }
 
         val screenText = service.getScreenText()
-
         if (screenText.isBlank()) {
             reply("I cannot read visible text on the current screen.")
             return ""
@@ -941,33 +1084,25 @@ fun IsaacApp() {
 
     fun clickPhoneButton(target: String): Boolean {
         val service = accessibilityService()
-
         if (service == null) {
             reply(accessibilityUnavailableMessage())
             return false
         }
-
         if (target.isBlank()) {
             reply("Please tell me which button to click.")
             return false
         }
 
         val success = service.clickByText(target)
-
         reply(
-            if (success) {
-                "I sent a click action to: $target"
-            } else {
-                "I could not find or click '$target' on the visible screen."
-            }
+            if (success) "I sent a click action to: $target"
+            else "I could not find or click '$target' on the visible screen."
         )
-
         return success
     }
 
     fun performPhoneGesture(action: String): Boolean {
         val service = accessibilityService()
-
         if (service == null) {
             reply(accessibilityUnavailableMessage())
             return false
@@ -985,25 +1120,18 @@ fun IsaacApp() {
             else -> false
         }
 
-        reply(
-            if (success) "I performed the $action action."
-            else "I could not complete the $action action."
-        )
-
+        reply(if (success) "I performed the $action action." else "I could not complete the $action action.")
         return success
     }
 
     fun openCamera(): Boolean {
         return try {
             val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-
             if (intent.resolveActivity(context.packageManager) == null) {
                 reply("No camera application is available.")
                 false
             } else {
-                context.startActivity(
-                    Intent.createChooser(intent, "Open Camera")
-                )
+                context.startActivity(Intent.createChooser(intent, "Open Camera"))
                 reply("Opening camera.")
                 true
             }
@@ -1025,21 +1153,14 @@ fun IsaacApp() {
             "INTERNET SEARCH",
             "https://www.google.com/search?q=${Uri.encode(search)}"
         )
-
         reply("Searching the internet for: $search")
     }
 
-    fun openWhatsApp(): Boolean =
-        openExternalApp("com.whatsapp", "WHATSAPP")
-
-    fun openMetaTrader(): Boolean =
-        openExternalApp("net.metaquotes.metatrader5", "METATRADER 5")
+    fun openWhatsApp(): Boolean = openExternalApp("com.whatsapp", "WHATSAPP")
+    fun openMetaTrader(): Boolean = openExternalApp("net.metaquotes.metatrader5", "METATRADER 5")
 
     fun openTradingView() {
-        openWebsite(
-            "TRADING CHARTS",
-            "https://www.tradingview.com/chart/"
-        )
+        openWebsite("TRADING CHARTS", "https://www.tradingview.com/chart/")
         reply("Opening TradingView charts.")
     }
 
@@ -1053,9 +1174,7 @@ fun IsaacApp() {
 
     fun clearChatHistory() {
         messages.clear()
-        messages.add(
-            Msg("Your conversation has been cleared. How can I help you?", false)
-        )
+        messages.add(Msg("Your conversation has been cleared. How can I help you?", false))
     }
 
     // -----------------------------------------------------
@@ -1069,7 +1188,6 @@ fun IsaacApp() {
 
     fun toggleRoomVoice() {
         voiceEnabled = !voiceEnabled
-
         if (!voiceEnabled) {
             tts.stop()
             reply("Voice responses are now muted. I will reply with text.")
@@ -1084,17 +1202,14 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     fun askIsaacAI(question: String) {
-        if (isThinking) {
-            reply("Please wait for my current answer before sending another question.")
-            return
-        }
-
         if (question.isBlank()) return
 
         roomEmotion = detectEmotion(question)
-        workspace = "CHAT"
-        isThinking = true
+        // Important: Do not change workspace to CHAT here.
+        // The current website or Working Space must remain visible.
 
+        aiRequestCount++
+        isThinking = true
         val conversation = createChatConversation()
 
         coroutineScope.launch {
@@ -1107,18 +1222,18 @@ fun IsaacApp() {
                 reply(error)
                 speakIsaac(error)
             } finally {
-                isThinking = false
+                aiRequestCount = (aiRequestCount - 1).coerceAtLeast(0)
+                isThinking = aiRequestCount > 0
             }
         }
     }
 
     // -----------------------------------------------------
-    // SENSITIVE ACTION PROTECTION
+    // TASK SAFETY
     // -----------------------------------------------------
 
     fun isSensitiveTaskStep(step: String): Boolean {
         val lower = step.lowercase()
-
         val sensitiveWords = listOf(
             "password", "passcode", "verification code", "otp",
             "one time code", "two factor", "2fa", "payment",
@@ -1128,13 +1243,11 @@ fun IsaacApp() {
             "post ", "publish", "send message", "send email",
             "submit order", "confirm order", "withdraw", "deposit"
         )
-
         return sensitiveWords.any { lower.contains(it) }
     }
 
     fun isSensitiveClickTarget(target: String): Boolean {
         val value = target.trim().lowercase()
-
         val sensitiveTargets = listOf(
             "pay", "payment", "purchase", "buy", "checkout",
             "send", "submit", "confirm", "delete", "remove",
@@ -1142,10 +1255,7 @@ fun IsaacApp() {
             "place order", "open trade", "close trade",
             "open position", "close position"
         )
-
-        return sensitiveTargets.any {
-            value == it || value.contains(it)
-        }
+        return sensitiveTargets.any { value == it || value.contains(it) }
     }
 
     // -----------------------------------------------------
@@ -1154,107 +1264,74 @@ fun IsaacApp() {
 
     suspend fun executeTaskAction(step: String): Boolean {
         val action = step.trim()
-        val upper = action.uppercase()
+
+        // Accept common alternatives for clicking.
+        val normalized = when {
+            action.startsWith("TAP:", true) -> "CLICK:" + action.substringAfter(":")
+            action.startsWith("PRESS:", true) -> "CLICK:" + action.substringAfter(":")
+            action.startsWith("SELECT:", true) -> "CLICK:" + action.substringAfter(":")
+            else -> action
+        }
+        val upper = normalized.uppercase()
 
         if (upper.startsWith("PAUSE_USER:")) {
             taskPaused = true
             skipCurrentStepOnContinue = true
-
             reply(
-                "I NEED YOUR HELP:\n${action.substringAfter(":").trim()}\n\nWhen finished, say CONTINUE."
+                "I NEED YOUR HELP:\n${normalized.substringAfter(":").trim()}\n\nWhen finished, say CONTINUE."
             )
             return false
         }
 
-        if (isSensitiveTaskStep(action)) {
+        if (isSensitiveTaskStep(normalized)) {
             taskPaused = true
             skipCurrentStepOnContinue = true
-
             reply(
-                "SAFETY PAUSE:\nThis step may involve a sensitive action:\n$action\n\nPlease handle it yourself. After you finish, say CONTINUE."
+                "SAFETY PAUSE:\nThis step may involve a sensitive action:\n$normalized\n\nPlease handle it yourself. After you finish, say CONTINUE."
             )
             return false
         }
 
         if (upper.startsWith("OPEN_APP:")) {
-            val appName = action.substringAfter(":").trim()
-
+            val appName = normalized.substringAfter(":").trim()
             when {
-                appName.contains("chrome", true) ||
-                    appName.contains("browser", true) ->
-                    return openChrome()
-
-                appName.contains("google", true) -> {
-                    openGoogle()
-                    return true
-                }
-
-                appName.contains("chatgpt", true) ->
-                    return openExternalApp("com.openai.chatgpt", "CHATGPT")
-
-                appName.contains("whatsapp", true) ->
-                    return openWhatsApp()
-
-                appName.contains("metatrader", true) ||
-                    appName.contains("meta trader", true) ||
-                    appName.equals("mt5", true) ->
-                    return openMetaTrader()
-
-                appName.contains("camera", true) ->
-                    return openCamera()
-
-                appName.contains("tradingview", true) -> {
-                    openTradingView()
-                    return true
-                }
-
-                appName.contains("youtube", true) ->
-                    return openChrome("https://www.youtube.com")
-
-                appName.contains("settings", true) -> {
-                    openSettings()
-                    return true
-                }
+                appName.contains("chrome", true) || appName.contains("browser", true) -> return openChrome()
+                appName.contains("google", true) -> { openGoogle(); return true }
+                appName.contains("chatgpt", true) -> return openExternalApp("com.openai.chatgpt", "CHATGPT")
+                appName.contains("whatsapp", true) -> return openWhatsApp()
+                appName.contains("metatrader", true) || appName.contains("meta trader", true) || appName.equals("mt5", true) -> return openMetaTrader()
+                appName.contains("camera", true) -> return openCamera()
+                appName.contains("tradingview", true) -> { openTradingView(); return true }
+                appName.contains("youtube", true) -> return openChrome("https://www.youtube.com")
+                appName.contains("settings", true) -> { openSettings(); return true }
             }
 
             val opener = installedAppOpener
-
             if (opener != null) return opener.invoke(appName)
-
             reply("The installed-app list is not ready yet.")
             return false
         }
 
         if (upper.startsWith("OPEN_URL:")) {
-            val url = action.substringAfter(":").trim()
-
-            if (
-                !url.startsWith("https://", true) &&
-                !url.startsWith("http://", true)
-            ) {
+            val url = normalized.substringAfter(":").trim()
+            if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
                 reply("That does not look like a valid web address.")
                 return false
             }
-
             return openChrome(url)
         }
 
         if (upper.startsWith("SEARCH_WEB:")) {
-            val query = action.substringAfter(":").trim()
-
+            val query = normalized.substringAfter(":").trim()
             if (query.isBlank()) {
                 reply("The search words are missing.")
                 return false
             }
-
-            return openChrome(
-                "https://www.google.com/search?q=${Uri.encode(query)}"
-            )
+            return openChrome("https://www.google.com/search?q=${Uri.encode(query)}")
         }
 
         if (upper.startsWith("CLICK:")) {
-            val target = action.substringAfter(":").trim()
-
+            val target = normalized.substringAfter(":").trim()
             if (target.isBlank()) {
                 reply("The button or link name is missing.")
                 return false
@@ -1263,7 +1340,6 @@ fun IsaacApp() {
             if (isSensitiveClickTarget(target)) {
                 taskPaused = true
                 skipCurrentStepOnContinue = true
-
                 reply(
                     "SAFETY PAUSE:\nThis button may perform a sensitive action: $target\n\nPlease handle this action yourself. Say CONTINUE when finished."
                 )
@@ -1271,68 +1347,50 @@ fun IsaacApp() {
             }
 
             val service = accessibilityService()
-
             if (service == null) {
                 taskPaused = true
                 reply(accessibilityUnavailableMessage())
                 return false
             }
 
-            val before = service.getScreenText()
             val clicked = service.clickByText(target)
-
             if (!clicked) {
                 reply("I could not find a clickable item matching '$target'.")
                 return false
             }
 
             reply("I sent a click action for '$target'. Checking the screen.")
-            delay(800L)
+            delay(900L)
 
             val after = service.getScreenText()
-
             if (after.isBlank()) {
-                reply("The click was sent, but I cannot verify the new screen.")
-                return false
+                reply("The click was sent. I cannot read the resulting screen, so I cannot verify what happened.")
+            } else {
+                reply("I checked the screen after clicking. Visible screen text:\n$after")
             }
 
-            if (before == after) {
-                reply("The screen did not visibly change. I cannot confirm success.")
-                return false
-            }
-
-            reply("The screen changed after the click.")
+            // A click can succeed even when the visible text does not change.
             return true
         }
 
         if (upper == "READ_SCREEN") {
             val service = accessibilityService()
-
             if (service == null) {
                 taskPaused = true
                 reply(accessibilityUnavailableMessage())
                 return false
             }
-
             val text = service.getScreenText()
-
             if (text.isBlank()) {
                 reply("I cannot read visible text on the current screen.")
                 return false
             }
-
             reply("CURRENT SCREEN:\n$text")
             return true
         }
 
-        if (
-            upper in listOf(
-                "SCROLL_DOWN", "SCROLL_UP", "SWIPE_LEFT",
-                "SWIPE_RIGHT", "BACK", "LONG_PRESS"
-            )
-        ) {
+        if (upper in listOf("SCROLL_DOWN", "SCROLL_UP", "SWIPE_LEFT", "SWIPE_RIGHT", "BACK", "LONG_PRESS")) {
             val service = accessibilityService()
-
             if (service == null) {
                 taskPaused = true
                 reply(accessibilityUnavailableMessage())
@@ -1353,16 +1411,15 @@ fun IsaacApp() {
 
             if (success) {
                 reply("I performed $upper.")
-                delay(300L)
+                delay(500L)
                 return true
             }
-
             reply("I could not complete $upper.")
             return false
         }
 
         if (upper.startsWith("DRAG:")) {
-            val values = action.substringAfter(":")
+            val values = normalized.substringAfter(":")
                 .split(",")
                 .mapNotNull { it.trim().toFloatOrNull() }
 
@@ -1372,40 +1429,31 @@ fun IsaacApp() {
             }
 
             val service = accessibilityService()
-
             if (service == null) {
                 taskPaused = true
                 reply(accessibilityUnavailableMessage())
                 return false
             }
 
-            val success = service.dragIsaacScreen(
-                values[0], values[1], values[2], values[3]
-            )
-
+            val success = service.dragIsaacScreen(values[0], values[1], values[2], values[3])
             if (success) {
                 reply("I performed the drag gesture.")
-                delay(300L)
+                delay(500L)
                 return true
             }
-
             reply("I could not perform the drag gesture.")
             return false
         }
 
         if (upper.startsWith("WAIT:")) {
-            val seconds = action.substringAfter(":")
-                .trim()
-                .toIntOrNull() ?: 2
-
+            val seconds = normalized.substringAfter(":").trim().toIntOrNull() ?: 2
             val safeSeconds = seconds.coerceIn(1, 8)
-
             reply("Waiting $safeSeconds seconds.")
             delay(safeSeconds * 1000L)
             return true
         }
 
-        reply("I do not understand this action, so I stopped:\n$action")
+        reply("I do not understand this action, so I stopped:\n$normalized")
         return false
     }
 
@@ -1414,13 +1462,9 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     fun startTaskExecution() {
-        if (
-            taskRunning || taskSteps.isEmpty() ||
-            taskPaused || taskStopRequested
-        ) return
+        if (taskRunning || taskSteps.isEmpty() || taskPaused || taskStopRequested) return
 
         taskRunning = true
-
         coroutineScope.launch {
             try {
                 while (
@@ -1429,19 +1473,16 @@ fun IsaacApp() {
                     !taskPaused
                 ) {
                     val step = taskSteps[currentTaskStep]
-
-                    reply(
-                        "TASK STEP ${currentTaskStep + 1}/${taskSteps.size}:\n$step"
-                    )
+                    reply("TASK STEP ${currentTaskStep + 1}/${taskSteps.size}:\n$step")
 
                     val success = executeTaskAction(step)
-
                     if (taskStopRequested || taskPaused) break
 
                     if (!success) {
                         taskPaused = true
+                        skipCurrentStepOnContinue = false
                         reply(
-                            "TASK PAUSED because this step could not be completed. Say CONTINUE to try again."
+                            "TASK PAUSED because this step could not be completed. You can say CONTINUE to retry it, or STOP TASK to cancel."
                         )
                         break
                     }
@@ -1451,21 +1492,14 @@ fun IsaacApp() {
 
                 if (taskStopRequested) {
                     reply("The task has been stopped.")
-                } else if (
-                    !taskPaused &&
-                    currentTaskStep >= taskSteps.size
-                ) {
+                } else if (!taskPaused && currentTaskStep >= taskSteps.size) {
                     reply("TASK COMPLETED: $taskName")
                 }
             } catch (e: Exception) {
                 taskPaused = true
-                reply(
-                    "The task stopped because of an error:\n" +
-                        (e.localizedMessage ?: "Unknown error")
-                )
+                reply("The task stopped because of an error:\n${e.localizedMessage ?: "Unknown error"}")
             } finally {
                 taskRunning = false
-
                 if (taskStopRequested) {
                     taskSteps.clear()
                     currentTaskStep = 0
@@ -1482,16 +1516,13 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     fun runLongTask(task: String) {
-        if (taskRunning || isThinking) {
-            reply("I am already working on something. Finish or stop the current task first.")
+        if (taskRunning || taskSteps.isNotEmpty() && !taskPaused) {
+            reply("I am already working on a task. Finish or stop the current task first.")
             return
         }
 
         val cleanTask = task.replace(
-            Regex(
-                "^(do this task|do these steps|long task|task:)\\s*",
-                RegexOption.IGNORE_CASE
-            ),
+            Regex("^(do this task|do these steps|long task|task:)\\s*", RegexOption.IGNORE_CASE),
             ""
         ).trim()
 
@@ -1506,6 +1537,7 @@ fun IsaacApp() {
         taskPaused = false
         taskStopRequested = false
         skipCurrentStepOnContinue = false
+        aiRequestCount++
         isThinking = true
 
         reply("I am preparing a safe action plan for: $cleanTask")
@@ -1513,7 +1545,6 @@ fun IsaacApp() {
         coroutineScope.launch {
             try {
                 val plannerConversation = JSONArray()
-
                 plannerConversation.put(
                     JSONObject()
                         .put("role", "system")
@@ -1522,7 +1553,9 @@ fun IsaacApp() {
                             """
                             You are the task planner for MUTEBI ISAAC AI, an Android assistant.
 
-                            Convert the user's requested phone task into a short, ordered list of executable commands.
+                            Understand the user's natural-language goal. Interpret synonyms, spelling errors and voice recognition errors. Words such as click, tap, press and select can mean CLICK. Understand the actual goal, not only exact phrases.
+
+                            Create a short, ordered, practical action plan. Include READ_SCREEN after important navigation actions so the assistant can inspect what is visible before deciding what to do next. Do not assume a button or link exists unless the screen has been checked or its label is predictable.
 
                             Return ONLY valid JSON in this exact format:
                             {"steps":["COMMAND_1","COMMAND_2"]}
@@ -1545,66 +1578,47 @@ fun IsaacApp() {
 
                             Drag coordinates must be decimal screen percentages from 0.0 to 1.0.
 
-                            Use only these supported commands. Do not include explanations outside the JSON. Do not claim that any action has already happened.
+                            Do not include explanations outside JSON. Do not claim that actions have already happened.
 
-                            SAFETY RULES:
-                            - Never plan actions involving passwords, passcodes, OTPs, verification codes or private authentication details.
-                            - Never plan payments, purchases, money transfers, deposits, withdrawals, trades, sending messages, sending emails, publishing, deleting, or submitting orders.
-                            - For a sensitive action, use PAUSE_USER and clearly tell the user to perform it themselves.
-                            - Do not plan a click on a button that could confirm a payment, purchase, deletion, trade, message or other irreversible action.
-                            - If the task cannot be completed with the supported commands, use PAUSE_USER to explain the limitation.
-                            - Keep plans concise and use WAIT only when necessary.
+                            SAFETY:
+                            - Never plan actions involving passwords, passcodes, OTPs or private authentication details.
+                            - Never plan payments, purchases, money transfers, deposits, withdrawals, trades, sending messages, sending emails, publishing, deleting or submitting orders.
+                            - For sensitive actions, use PAUSE_USER and tell the user to perform the action themselves.
+                            - If the task cannot be completed with supported commands, use PAUSE_USER to explain the limitation.
+                            - Keep the plan concise.
                             """.trimIndent()
                         )
                 )
 
                 plannerConversation.put(
-                    JSONObject()
-                        .put("role", "user")
-                        .put("content", cleanTask)
+                    JSONObject().put("role", "user").put("content", cleanTask)
                 )
 
-                val response = requestGroqResponse(
-                    plannerConversation,
-                    maxTokens = 1200
-                )
-
-                val jsonText = response
-                    .substringAfter("{", "")
-                    .let { if (it.isNotBlank()) "{$it" else "" }
+                val response = requestGroqResponse(plannerConversation, maxTokens = 1200)
+                val jsonText = response.substringAfter("{", "").let {
+                    if (it.isNotBlank()) "{$it" else ""
+                }
 
                 if (jsonText.isBlank()) {
-                    throw IllegalStateException(
-                        "The task planner returned an invalid response."
-                    )
+                    throw IllegalStateException("The task planner returned an invalid response.")
                 }
 
                 val plan = JSONObject(jsonText)
                 val steps = plan.optJSONArray("steps")
-                    ?: throw IllegalStateException(
-                        "The task planner did not return a steps list."
-                    )
+                    ?: throw IllegalStateException("The task planner did not return a steps list.")
 
                 val preparedSteps = mutableListOf<String>()
-
                 for (index in 0 until steps.length()) {
                     val step = steps.optString(index).trim()
-
-                    if (step.isNotBlank()) {
-                        preparedSteps.add(step)
-                    }
+                    if (step.isNotBlank()) preparedSteps.add(step)
                 }
 
                 if (preparedSteps.isEmpty()) {
-                    throw IllegalStateException(
-                        "The task planner did not create any executable steps."
-                    )
+                    throw IllegalStateException("The task planner did not create any executable steps.")
                 }
 
                 if (preparedSteps.size > 20) {
-                    throw IllegalStateException(
-                        "The task contains too many steps. Please divide it into smaller tasks."
-                    )
+                    throw IllegalStateException("The task contains too many steps. Please divide it into smaller tasks.")
                 }
 
                 taskSteps.clear()
@@ -1612,16 +1626,15 @@ fun IsaacApp() {
 
                 reply(
                     "TASK PLAN READY: $taskName\n" +
-                        preparedSteps.mapIndexed { index, step ->
-                            "${index + 1}. $step"
-                        }.joinToString("\n") +
-                        "\n\nSay CONTINUE to start. Sensitive actions will be paused for your approval."
+                        preparedSteps.mapIndexed { index, step -> "${index + 1}. $step" }
+                            .joinToString("\n") +
+                        "\n\nSay CONTINUE to start. Sensitive actions will be paused for your safety."
                 )
             } catch (e: Exception) {
-                val error = groqErrorMessage(e)
-                reply("I could not prepare the task plan.\n$error")
+                reply("I could not prepare the task plan.\n${groqErrorMessage(e)}")
             } finally {
-                isThinking = false
+                aiRequestCount = (aiRequestCount - 1).coerceAtLeast(0)
+                isThinking = aiRequestCount > 0
             }
         }
     }
@@ -1631,7 +1644,6 @@ fun IsaacApp() {
             reply("I am already working through the task.")
             return
         }
-
         if (taskSteps.isEmpty()) {
             reply("There is no saved task. Give me a task first.")
             return
@@ -1650,7 +1662,6 @@ fun IsaacApp() {
 
         taskPaused = false
         taskStopRequested = false
-
         reply("Continuing your task from step ${currentTaskStep + 1}.")
         startTaskExecution()
     }
@@ -1665,7 +1676,6 @@ fun IsaacApp() {
             skipCurrentStepOnContinue = false
             taskStopRequested = false
         }
-
         reply("Your task has been cancelled.")
     }
 
@@ -1676,7 +1686,6 @@ fun IsaacApp() {
     fun sendCommand(command: String) {
         val cmd = command.trim()
         if (cmd.isBlank()) return
-
         val lower = cmd.lowercase(Locale.getDefault())
 
         if (lower in listOf("stop task", "cancel task", "stop")) {
@@ -1686,44 +1695,23 @@ fun IsaacApp() {
             return
         }
 
-        if (
-            lower in listOf(
-                "continue", "next", "next step",
-                "go on", "continue task"
-            )
-        ) {
+        if (lower in listOf("continue", "next", "next step", "go on", "continue task")) {
             messages.add(Msg(cmd, true))
             continueLongTask()
             input = ""
             return
         }
 
-        if (taskRunning) {
-            reply("I am currently working on your task. Say STOP TASK if you want me to stop.")
-            input = ""
-            return
-        }
-
-        if (isThinking) {
-            reply("Please wait until I finish my current AI operation.")
-            input = ""
-            return
-        }
-
+        // Messages are allowed while an AI request or task is running.
         messages.add(Msg(cmd, true))
         roomEmotion = detectEmotion(cmd)
 
-        // Living Room commands are checked before general AI commands.
         when {
-            lower in listOf(
-                "open living room",
-                "living room",
-                "go to living room"
-            ) -> {
+            lower in listOf("open living room", "living room", "go to living room") -> {
                 workspace = "LIVING_ROOM"
                 roomAction = "STANDING"
-                reply("Welcome to the Living Room, Mutebi Isaac.")
-                speakIsaac("Welcome to the Living Room, Mutebi Isaac.")
+                reply("Welcome to the Living Room.")
+                speakIsaac("Welcome to the Living Room.")
                 input = ""
                 return
             }
@@ -1756,8 +1744,7 @@ fun IsaacApp() {
                 return
             }
 
-            lower.contains("turn on the light") ||
-                lower.contains("switch on the light") -> {
+            lower.contains("turn on the light") || lower.contains("switch on the light") -> {
                 lampOn = true
                 workspace = "LIVING_ROOM"
                 reply("The Living Room light is on.")
@@ -1765,8 +1752,7 @@ fun IsaacApp() {
                 return
             }
 
-            lower.contains("turn off the light") ||
-                lower.contains("switch off the light") -> {
+            lower.contains("turn off the light") || lower.contains("switch off the light") -> {
                 lampOn = false
                 workspace = "LIVING_ROOM"
                 reply("The Living Room light is off.")
@@ -1774,8 +1760,7 @@ fun IsaacApp() {
                 return
             }
 
-            lower.contains("turn on the fan") ||
-                lower.contains("switch on the fan") -> {
+            lower.contains("turn on the fan") || lower.contains("switch on the fan") -> {
                 fanOn = true
                 workspace = "LIVING_ROOM"
                 reply("The fan is on.")
@@ -1783,8 +1768,7 @@ fun IsaacApp() {
                 return
             }
 
-            lower.contains("turn off the fan") ||
-                lower.contains("switch off the fan") -> {
+            lower.contains("turn off the fan") || lower.contains("switch off the fan") -> {
                 fanOn = false
                 workspace = "LIVING_ROOM"
                 reply("The fan is off.")
@@ -1792,8 +1776,7 @@ fun IsaacApp() {
                 return
             }
 
-            lower.contains("turn on the tv") ||
-                lower.contains("switch on the tv") -> {
+            lower.contains("turn on the tv") || lower.contains("switch on the tv") -> {
                 tvOn = true
                 workspace = "LIVING_ROOM"
                 reply("The television is on.")
@@ -1801,8 +1784,7 @@ fun IsaacApp() {
                 return
             }
 
-            lower.contains("turn off the tv") ||
-                lower.contains("switch off the tv") -> {
+            lower.contains("turn off the tv") || lower.contains("switch off the tv") -> {
                 tvOn = false
                 workspace = "LIVING_ROOM"
                 reply("The television is off.")
@@ -1810,8 +1792,7 @@ fun IsaacApp() {
                 return
             }
 
-            lower.contains("open youtube") ||
-                lower.contains("watch youtube") -> {
+            lower.contains("open youtube") || lower.contains("watch youtube") -> {
                 openChrome("https://www.youtube.com")
                 input = ""
                 return
@@ -1873,99 +1854,66 @@ fun IsaacApp() {
 
             lower.contains("enable control") ||
                 lower.contains("give you control") ||
-                lower.contains("eyes and hands") ->
-                openAccessibilitySettings()
+                lower.contains("eyes and hands") -> openAccessibilitySettings()
 
             lower.contains("what do you see") ||
                 lower.contains("what is on screen") ||
-                lower.contains("read the screen") ->
-                readPhoneScreen()
+                lower.contains("read the screen") -> readPhoneScreen()
 
-            lower.startsWith("click ") ->
-                clickPhoneButton(cmd.substringAfter("click ").trim())
+            lower.startsWith("click ") ||
+                lower.startsWith("tap ") ||
+                lower.startsWith("press ") ||
+                lower.startsWith("select ") -> {
+                val target = cmd.substringAfter(" ").trim()
+                clickPhoneButton(target)
+            }
 
-            lower.contains("scroll down") ->
-                performPhoneGesture("SCROLL_DOWN")
+            lower.contains("scroll down") -> performPhoneGesture("SCROLL_DOWN")
+            lower.contains("scroll up") -> performPhoneGesture("SCROLL_UP")
+            lower.contains("swipe left") -> performPhoneGesture("SWIPE_LEFT")
+            lower.contains("swipe right") -> performPhoneGesture("SWIPE_RIGHT")
+            lower.contains("long press") -> performPhoneGesture("LONG_PRESS")
+            lower == "back" || lower == "go back" || lower == "press back" -> performPhoneGesture("BACK")
 
-            lower.contains("scroll up") ->
-                performPhoneGesture("SCROLL_UP")
-
-            lower.contains("swipe left") ->
-                performPhoneGesture("SWIPE_LEFT")
-
-            lower.contains("swipe right") ->
-                performPhoneGesture("SWIPE_RIGHT")
-
-            lower.contains("long press") ->
-                performPhoneGesture("LONG_PRESS")
-
-            lower == "back" ||
-                lower == "go back" ||
-                lower == "press back" ->
-                performPhoneGesture("BACK")
-
-            lower.contains("metatrader") ||
-                lower.contains("meta trader") ||
-                lower == "mt5" ->
-                openMetaTrader()
-
-            lower == "open whatsapp" || lower == "whatsapp" ->
-                openWhatsApp()
-
-            lower == "open camera" || lower == "camera" ->
-                openCamera()
-
-            lower == "settings" ||
-                lower == "setting" ||
-                lower == "open settings" ->
-                openSettings()
+            lower.contains("metatrader") || lower.contains("meta trader") || lower == "mt5" -> openMetaTrader()
+            lower == "open whatsapp" || lower == "whatsapp" -> openWhatsApp()
+            lower == "open camera" || lower == "camera" -> openCamera()
+            lower == "settings" || lower == "setting" || lower == "open settings" -> openSettings()
 
             lower.contains("tradingview") ||
                 lower.contains("trading view") ||
                 lower == "open chart" ||
-                lower == "show chart" ->
-                openTradingView()
+                lower == "show chart" -> openTradingView()
 
             lower.contains("marketing") ||
                 lower.contains("advertisement") ||
-                lower.contains("create an advert") ->
-                openMarketing()
+                lower.contains("create an advert") -> openMarketing()
 
             lower == "chrome" ||
                 lower == "open chrome" ||
                 lower == "google chrome" ||
-                lower == "open google chrome" ->
-                openChrome()
+                lower == "open google chrome" -> openChrome()
 
-            lower == "google" ||
-                lower == "open google" ||
-                lower == "google search" ->
-                openGoogle()
+            lower == "google" || lower == "open google" || lower == "google search" -> openGoogle()
 
             lower == "open chatgpt" || lower == "launch chatgpt" ->
                 openExternalApp("com.openai.chatgpt", "CHATGPT")
 
             lower.startsWith("search for ") ||
                 lower.startsWith("search ") ||
-                lower.startsWith("google ") ->
-                openSearch(cmd)
+                lower.startsWith("google ") -> openSearch(cmd)
 
-            lower == "home" ||
-                lower == "go home" ||
-                lower == "open home" -> {
+            lower == "home" || lower == "go home" || lower == "open home" -> {
                 workspace = "HOME"
                 reply("Welcome to your home workspace.")
             }
 
-            lower == "history" ||
-                lower == "open history" ||
-                lower == "show history" -> {
+            lower == "history" || lower == "open history" || lower == "show history" -> {
                 workspace = "HISTORY"
                 reply("Your conversation history is displayed.")
             }
 
-            lower == "clear chat" || lower == "clear history" ->
-                clearChatHistory()
+            lower == "clear chat" || lower == "clear history" -> clearChatHistory()
 
             else -> askIsaacAI(cmd)
         }
@@ -1974,46 +1922,96 @@ fun IsaacApp() {
     }
 
     // -----------------------------------------------------
+    // FILE UPLOAD
+    // -----------------------------------------------------
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            coroutineScope.launch {
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Exception) {
+                    // Some providers do not support persistable permissions.
+                }
+
+                val fileName = try {
+                    context.contentResolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            cursor.getString(
+                                cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)
+                            )
+                        } else null
+                    } ?: uri.lastPathSegment ?: "Selected file"
+                } catch (_: Exception) {
+                    uri.lastPathSegment ?: "Selected file"
+                }
+
+                val mimeType = context.contentResolver.getType(uri) ?: "unknown file type"
+                uploadedFileName = fileName
+
+                uploadedFileContext = withContext(Dispatchers.IO) {
+                    try {
+                        if (
+                            mimeType.startsWith("text/") ||
+                            fileName.endsWith(".txt", true) ||
+                            fileName.endsWith(".csv", true) ||
+                            fileName.endsWith(".json", true) ||
+                            fileName.endsWith(".xml", true) ||
+                            fileName.endsWith(".md", true)
+                        ) {
+                            context.contentResolver.openInputStream(uri)
+                                ?.bufferedReader()
+                                ?.use { it.readText().take(40000) }
+                                ?: "The file could not be read."
+                        } else {
+                            "File type: $mimeType. The file has been selected, but this version of the application does not extract its full contents automatically. The current text-only AI model may not be able to interpret this file's visual or PDF contents."
+                        }
+                    } catch (e: Exception) {
+                        "The file was selected, but its contents could not be read: ${e.localizedMessage}"
+                    }
+                }
+
+                reply(
+                    "File selected: $fileName\nI will use the file information available to me. If this version cannot read its contents, I will tell you honestly."
+                )
+            }
+        }
+    }
+
+    // -----------------------------------------------------
     // VOICE RECOGNITION
     // -----------------------------------------------------
 
-    val speechLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
-                val spoken = result.data
-                    ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                    ?.firstOrNull()
-
-                if (!spoken.isNullOrBlank()) {
-                    sendCommand(spoken)
-                }
-            }
+    val speechLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!spoken.isNullOrBlank()) sendCommand(spoken)
         }
+    }
 
     val microphonePermissionLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestPermission()
-        ) { granted ->
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
-                val speechIntent = Intent(
-                    RecognizerIntent.ACTION_RECOGNIZE_SPEECH
-                ).apply {
-                    putExtra(
-                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                    )
-                    putExtra(
-                        RecognizerIntent.EXTRA_LANGUAGE,
-                        Locale.getDefault()
-                    )
-                    putExtra(
-                        RecognizerIntent.EXTRA_PROMPT,
-                        "Speak to MUTEBI ISAAC AI"
-                    )
+                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to MUTEBI ISAAC AI")
                 }
-
                 try {
                     speechLauncher.launch(speechIntent)
                 } catch (_: Exception) {
@@ -2029,12 +2027,9 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     val homeRoleLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) {
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val manager = context.getSystemService(RoleManager::class.java)
-
                 if (manager?.isRoleHeld(RoleManager.ROLE_HOME) == true) {
                     reply("MUTEBI ISAAC AI is now selected as your Home app.")
                 } else {
@@ -2047,23 +2042,13 @@ fun IsaacApp() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val manager = context.getSystemService(RoleManager::class.java)
-
-                if (
-                    manager != null &&
-                    manager.isRoleAvailable(RoleManager.ROLE_HOME)
-                ) {
-                    homeRoleLauncher.launch(
-                        manager.createRequestRoleIntent(RoleManager.ROLE_HOME)
-                    )
+                if (manager != null && manager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    homeRoleLauncher.launch(manager.createRequestRoleIntent(RoleManager.ROLE_HOME))
                 } else {
-                    context.startActivity(
-                        Intent(Settings.ACTION_HOME_SETTINGS)
-                    )
+                    context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 }
             } else {
-                context.startActivity(
-                    Intent(Settings.ACTION_HOME_SETTINGS)
-                )
+                context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
             }
         } catch (_: Exception) {
             reply("Unable to open Android Home app settings.")
@@ -2071,43 +2056,29 @@ fun IsaacApp() {
     }
 
     // -----------------------------------------------------
-    // DISCOVER INSTALLED LAUNCHER ACTIVITIES
+    // DISCOVER INSTALLED APPLICATIONS
     // -----------------------------------------------------
 
     val installedApps = remember(context) {
         val pm = context.packageManager
-
         val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
 
-        val resolvedActivities = if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        ) {
+        val resolvedActivities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.queryIntentActivities(
                 launcherIntent,
-                PackageManager.ResolveInfoFlags.of(
-                    PackageManager.MATCH_ALL.toLong()
-                )
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
             )
         } else {
             @Suppress("DEPRECATION")
-            pm.queryIntentActivities(
-                launcherIntent,
-                PackageManager.MATCH_ALL
-            )
+            pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
         }
 
         val discoveredApps = resolvedActivities.mapNotNull { resolveInfo ->
-            val activityInfo = resolveInfo.activityInfo
-                ?: return@mapNotNull null
-
+            val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
             try {
-                val component = ComponentName(
-                    activityInfo.packageName,
-                    activityInfo.name
-                )
-
+                val component = ComponentName(activityInfo.packageName, activityInfo.name)
                 InstalledApp(
                     packageName = activityInfo.packageName,
                     componentName = component,
@@ -2119,39 +2090,30 @@ fun IsaacApp() {
             }
         }.toMutableList()
 
-        val ownComponent = ComponentName(
-            context,
-            MainActivity::class.java
-        )
-
+        val ownComponent = ComponentName(context, MainActivity::class.java)
         if (discoveredApps.none { it.componentName == ownComponent }) {
             try {
                 discoveredApps.add(
                     InstalledApp(
                         packageName = context.packageName,
                         componentName = ownComponent,
-                        label = pm.getApplicationLabel(
-                            pm.getApplicationInfo(context.packageName, 0)
-                        ).toString(),
+                        label = pm.getApplicationLabel(pm.getApplicationInfo(context.packageName, 0)).toString(),
                         icon = pm.getApplicationIcon(context.packageName)
                     )
                 )
             } catch (_: Exception) {
-                // Keep successfully discovered applications.
+                // Keep successfully discovered apps.
             }
         }
 
-        discoveredApps
-            .distinctBy { it.componentName }
+        discoveredApps.distinctBy { it.componentName }
             .sortedBy { it.label.lowercase(Locale.getDefault()) }
     }
 
     installedAppOpener = { appName ->
         val match = installedApps.firstOrNull {
-            it.label.equals(appName, true) ||
-                it.label.contains(appName, true)
+            it.label.equals(appName, true) || it.label.contains(appName, true)
         }
-
         if (match == null) {
             reply("I could not find an installed app named '$appName'.")
             false
@@ -2164,12 +2126,18 @@ fun IsaacApp() {
     // BACK BUTTON
     // -----------------------------------------------------
 
-    BackHandler(enabled = workspace != "HOME") {
-        workspace = "HOME"
+    BackHandler(
+        enabled = showWorkspaceSettings || workspace != "HOME"
+    ) {
+        if (showWorkspaceSettings) {
+            showWorkspaceSettings = false
+        } else {
+            workspace = "HOME"
+        }
     }
 
     // -----------------------------------------------------
-    // FULL-SCREEN LIVING ROOM OR MAIN APP
+    // LIVING ROOM OR MAIN APPLICATION
     // -----------------------------------------------------
 
     if (workspace == "LIVING_ROOM") {
@@ -2202,83 +2170,78 @@ fun IsaacApp() {
             action = roomAction
         )
     } else {
-
-        // -------------------------------------------------
-        // MAIN APPLICATION INTERFACE
-        // -------------------------------------------------
-
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Black)
-                .padding(10.dp),
+            modifier = Modifier.fillMaxSize().background(Black).padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-
-            // MAIN HOME / WORKSPACE PANEL
+            // -------------------------------------------------
+            // WORKING SPACE PANEL
+            // -------------------------------------------------
 
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1.35f)
+                modifier = Modifier.fillMaxWidth()
+                    .weight(workspaceSize.toFloat())
                     .clip(RoundedCornerShape(16.dp))
-                    .background(DarkBox)
+                    .background(selectedWorkspaceBackground())
                     .border(1.dp, Gold, RoundedCornerShape(16.dp))
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = {
+                            val copyText = when (workspace) {
+                                "WEB" -> "$workspaceTitle\n$workspaceUrl"
+                                "INFO" -> "$workspaceTitle\n\n$workspaceInfo"
+                                "HOME" -> "MUTEBI ISAAC AI Working Space"
+                                else -> workspaceTitle.ifBlank { workspace }
+                            }
+                            clipboard.setText(AnnotatedString(copyText))
+                            Toast.makeText(context, "Working Space information copied", Toast.LENGTH_SHORT).show()
+                        }
+                    )
                     .padding(10.dp)
             ) {
                 when (workspace) {
                     "HOME" -> {
                         Column(
-                            modifier = Modifier.fillMaxSize(),
+                            Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
                             Text(
                                 currentTime,
-                                color = Gold,
+                                color = selectedWorkspaceTextColor(true),
                                 fontSize = 34.sp,
                                 fontWeight = FontWeight.Bold
                             )
-
                             Text(
                                 currentDate,
-                                color = Gold,
-                                fontSize = 14.sp
+                                color = selectedWorkspaceTextColor(),
+                                fontSize = workspaceTextSize.sp
                             )
-
                             Spacer(Modifier.height(18.dp))
                             Text("🎙", fontSize = 45.sp)
-
                             Text(
                                 "Welcome",
-                                color = Gold,
+                                color = selectedWorkspaceTextColor(true),
                                 fontSize = 34.sp,
                                 fontWeight = FontWeight.Bold
                             )
-
                             Text(
                                 "Your AI Assistant is Ready",
-                                color = Gold,
-                                fontSize = 15.sp
+                                color = selectedWorkspaceTextColor(),
+                                fontSize = workspaceTextSize.sp
                             )
-
                             Spacer(Modifier.height(22.dp))
-
                             Box(
-                                modifier = Modifier
-                                    .size(100.dp)
-                                    .border(1.dp, Gold, CircleShape),
+                                Modifier.size(100.dp).border(1.dp, Gold, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text("✧", color = Gold, fontSize = 45.sp)
                             }
-
                             Spacer(Modifier.height(15.dp))
-
                             Text(
                                 "Ready to assist you anytime, 24/7",
-                                color = Gold,
-                                fontSize = 13.sp
+                                color = selectedWorkspaceTextColor(),
+                                fontSize = workspaceTextSize.sp
                             )
                         }
                     }
@@ -2291,13 +2254,10 @@ fun IsaacApp() {
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp
                             )
-
                             Spacer(Modifier.height(8.dp))
-
                             key(workspaceUrl) {
                                 AndroidView(
-                                    modifier = Modifier
-                                        .fillMaxSize()
+                                    modifier = Modifier.fillMaxSize()
                                         .clip(RoundedCornerShape(10.dp)),
                                     factory = { ctx ->
                                         WebView(ctx).apply {
@@ -2314,31 +2274,27 @@ fun IsaacApp() {
 
                     "INFO" -> {
                         Column(
-                            Modifier
-                                .fillMaxSize()
+                            Modifier.fillMaxSize()
                                 .verticalScroll(rememberScrollState())
                                 .padding(12.dp)
                         ) {
                             Text(
                                 workspaceTitle,
-                                color = Gold,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 21.sp
+                                color = selectedWorkspaceTextColor(true),
+                                fontWeight = selectedWorkspaceFontWeight(),
+                                fontSize = workspaceTextSize.sp
                             )
-
                             Spacer(Modifier.height(15.dp))
-
                             Text(
                                 workspaceInfo,
-                                color = Color.White,
-                                fontSize = 16.sp
+                                color = selectedWorkspaceTextColor(true),
+                                fontSize = workspaceTextSize.sp,
+                                fontWeight = selectedWorkspaceFontWeight()
                             )
-
                             Spacer(Modifier.height(20.dp))
-
                             Text(
-                                "Return to Home using the navigation below.",
-                                color = Gold,
+                                "Long-press this Working Space to copy its text.",
+                                color = selectedWorkspaceTextColor(),
                                 fontSize = 12.sp
                             )
                         }
@@ -2356,14 +2312,11 @@ fun IsaacApp() {
                                 fontSize = 26.sp,
                                 fontWeight = FontWeight.Bold
                             )
-
                             Spacer(Modifier.height(10.dp))
-
                             Text(
-                                if (isThinking) "ISAAC IS THINKING..."
-                                else "Your AI conversation is active.",
-                                color = Color.White,
-                                fontSize = 14.sp
+                                if (isThinking) "ISAAC IS THINKING..." else "Your AI conversation is active.",
+                                color = selectedWorkspaceTextColor(),
+                                fontSize = workspaceTextSize.sp
                             )
                         }
                     }
@@ -2372,23 +2325,17 @@ fun IsaacApp() {
                         Column(Modifier.fillMaxSize()) {
                             Text(
                                 "CONVERSATION HISTORY",
-                                color = Gold,
+                                color = selectedWorkspaceTextColor(true),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp
+                                fontSize = workspaceTextSize.sp
                             )
-
                             Spacer(Modifier.height(8.dp))
-
                             LazyColumn(Modifier.fillMaxSize()) {
                                 items(messages) { message ->
                                     Text(
-                                        (if (message.isMe) "YOU: " else "ISAAC: ") +
-                                            message.text,
-                                        color = if (message.isMe) {
-                                            Color.White
-                                        } else {
-                                            Gold
-                                        },
+                                        (if (message.isMe) "YOU: " else "ISAAC: ") + message.text,
+                                        color = selectedWorkspaceTextColor(!message.isMe),
+                                        fontSize = workspaceTextSize.sp,
                                         modifier = Modifier.padding(6.dp)
                                     )
                                 }
@@ -2398,11 +2345,9 @@ fun IsaacApp() {
 
                     "SETTINGS" -> {
                         Column(
-                            modifier = Modifier
-                                .fillMaxSize()
+                            Modifier.fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(12.dp),
-                            horizontalAlignment = Alignment.Start
+                                .padding(12.dp)
                         ) {
                             Text(
                                 "MUTEBI ISAAC AI",
@@ -2410,23 +2355,12 @@ fun IsaacApp() {
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold
                             )
-
-                            Text(
-                                "APPLICATION SETTINGS",
-                                color = Color.White,
-                                fontSize = 14.sp
-                            )
-
+                            Text("APPLICATION SETTINGS", color = Color.White, fontSize = 14.sp)
                             Spacer(Modifier.height(18.dp))
                             HorizontalDivider(color = GoldDark)
                             Spacer(Modifier.height(15.dp))
 
-                            Text(
-                                "Application",
-                                color = Gold,
-                                fontWeight = FontWeight.Bold
-                            )
-
+                            Text("Application", color = Gold, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(8.dp))
                             Text("Name: MUTEBI ISAAC AI", color = Color.White)
                             Text("Owner: Mutebi Isaac", color = Color.White)
@@ -2436,28 +2370,17 @@ fun IsaacApp() {
                             HorizontalDivider(color = GoldDark)
                             Spacer(Modifier.height(15.dp))
 
-                            Text(
-                                "Home Screen",
-                                color = Gold,
-                                fontWeight = FontWeight.Bold
-                            )
-
+                            Text("Home Screen", color = Gold, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(8.dp))
-
                             Text(
                                 "Choose Isaac as your Android Home app. Android will ask you to confirm this choice.",
                                 color = Color.White,
                                 fontSize = 13.sp
                             )
-
                             Spacer(Modifier.height(10.dp))
-
                             Button(
                                 onClick = { requestIsaacHome() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Gold,
-                                    contentColor = Black
-                                )
+                                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)
                             ) {
                                 Text("MAKE ISAAC MY HOME APP")
                             }
@@ -2466,81 +2389,46 @@ fun IsaacApp() {
                             HorizontalDivider(color = GoldDark)
                             Spacer(Modifier.height(15.dp))
 
-                            Text(
-                                "Conversation",
-                                color = Gold,
-                                fontWeight = FontWeight.Bold
-                            )
-
+                            Text("Conversation", color = Gold, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(8.dp))
-
                             Text(
                                 "You can clear the messages displayed in your current conversation.",
                                 color = Color.White,
                                 fontSize = 13.sp
                             )
-
                             Spacer(Modifier.height(10.dp))
-
                             Button(
                                 onClick = { clearChatHistory() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Gold,
-                                    contentColor = Black
-                                )
+                                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)
                             ) {
-                                Text(
-                                    "CLEAR CHAT HISTORY",
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text("CLEAR CHAT HISTORY", fontWeight = FontWeight.Bold)
                             }
 
                             Spacer(Modifier.height(18.dp))
                             HorizontalDivider(color = GoldDark)
                             Spacer(Modifier.height(15.dp))
 
-                            Text(
-                                "Trading",
-                                color = Gold,
-                                fontWeight = FontWeight.Bold
-                            )
-
+                            Text("Trading", color = Gold, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(8.dp))
-
                             Text(
                                 "MetaTrader 5 opens the actual trading application installed on your phone.",
                                 color = Color.White,
                                 fontSize = 13.sp
                             )
-
                             Spacer(Modifier.height(10.dp))
-
                             Button(
                                 onClick = { openMetaTrader() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Gold,
-                                    contentColor = Black
-                                )
+                                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)
                             ) {
-                                Text(
-                                    "OPEN METATRADER 5",
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text("OPEN METATRADER 5", fontWeight = FontWeight.Bold)
                             }
 
                             Spacer(Modifier.height(18.dp))
                             HorizontalDivider(color = GoldDark)
                             Spacer(Modifier.height(15.dp))
 
-                            Text(
-                                "AI CONNECTION",
-                                color = Gold,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp
-                            )
-
+                            Text("AI CONNECTION", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                             Spacer(Modifier.height(8.dp))
-
                             Text(
                                 "Connected to Groq using the OpenAI GPT-OSS 20B model.",
                                 color = Color.White,
@@ -2551,105 +2439,148 @@ fun IsaacApp() {
                             HorizontalDivider(color = GoldDark)
                             Spacer(Modifier.height(15.dp))
 
-                            Text(
-                                "ISAAC EYES + HANDS",
-                                color = Gold,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
+                            Text("ISAAC EYES + HANDS", color = Gold, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(8.dp))
-
                             Text(
                                 when {
-                                    accessibilityConnected ->
-                                        "Accessibility: ENABLED AND CONNECTED"
-
-                                    accessibilityEnabled ->
-                                        "Accessibility: ENABLED — CONNECTING"
-
-                                    else ->
-                                        "Accessibility: DISABLED"
+                                    accessibilityConnected -> "Accessibility: ENABLED AND CONNECTED"
+                                    accessibilityEnabled -> "Accessibility: ENABLED — CONNECTING"
+                                    else -> "Accessibility: DISABLED"
                                 },
                                 color = if (accessibilityEnabled) Gold else Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
-
                             Spacer(Modifier.height(8.dp))
-
                             Text(
                                 "Allow Isaac to read visible screen text, tap buttons, scroll, swipe and use Android Back when you request it.",
                                 color = Color.White,
                                 fontSize = 13.sp
                             )
-
                             Spacer(Modifier.height(10.dp))
-
                             Button(
                                 onClick = { openAccessibilitySettings() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Gold,
-                                    contentColor = Black
-                                )
+                                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)
                             ) {
                                 Text("ENABLE ISAAC EYES + HANDS")
                             }
-
                             Spacer(Modifier.height(10.dp))
-
                             Button(
                                 onClick = { readPhoneScreen() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GoldDark,
-                                    contentColor = Gold
-                                )
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = Gold)
                             ) {
                                 Text("TEST ISAAC EYES")
                             }
-
                             Spacer(Modifier.height(10.dp))
-
                             Button(
-                                onClick = {
-                                    performPhoneGesture("SCROLL_DOWN")
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GoldDark,
-                                    contentColor = Gold
-                                )
+                                onClick = { performPhoneGesture("SCROLL_DOWN") },
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = Gold)
                             ) {
                                 Text("TEST SCROLL")
                             }
                         }
                     }
                 }
+
+                // Task status remains visible without replacing the workspace.
+                if (taskRunning || taskPaused || isThinking) {
+                    Column(
+                        Modifier.align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color.Black.copy(alpha = 0.75f))
+                            .padding(7.dp)
+                    ) {
+                        Text(
+                            when {
+                                taskRunning -> "ISAAC WORKING: ${currentTaskStep + 1}/${taskSteps.size}"
+                                taskPaused -> "TASK PAUSED — SAY CONTINUE OR STOP TASK"
+                                else -> "ISAAC IS THINKING..."
+                            },
+                            color = Gold,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(5.dp))
 
-            // PERMANENT LOWER PANELS
+            // WORKING SPACE CONTROLS: SETTINGS AND FILE UPLOAD
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.88f),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Button(
+                    onClick = { showWorkspaceSettings = true },
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GoldDark,
+                        contentColor = Gold
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 5.dp)
+                ) {
+                    Text("⚙ WORKING SPACE SETTINGS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
 
-                // AI CONVERSATION PANEL
+                Button(
+                    onClick = {
+                        filePickerLauncher.launch(arrayOf("*/*"))
+                    },
+                    modifier = Modifier.weight(0.75f).height(40.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Gold,
+                        contentColor = Black
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 5.dp)
+                ) {
+                    Text("＋ UPLOAD FILE", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
 
+            if (uploadedFileName.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "ATTACHED: $uploadedFileName",
+                        color = Gold,
+                        fontSize = 10.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "REMOVE",
+                        color = Color.LightGray,
+                        fontSize = 10.sp,
+                        modifier = Modifier.clickable {
+                            uploadedFileName = ""
+                            uploadedFileContext = ""
+                        }.padding(5.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // -------------------------------------------------
+            // LOWER CHAT AND LIVING ROOM PANELS
+            // -------------------------------------------------
+
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(0.88f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Column(
-                    modifier = Modifier
-                        .weight(1.25f)
-                        .fillMaxHeight()
+                    modifier = Modifier.weight(1.25f).fillMaxHeight()
                         .clip(RoundedCornerShape(18.dp))
                         .background(DarkBox)
-                        .border(
-                            3.dp,
-                            Color(0xFFD4AF37),
-                            RoundedCornerShape(12.dp)
-                        )
+                        .border(3.dp, Color(0xFFD4AF37), RoundedCornerShape(12.dp))
                         .padding(9.dp)
                 ) {
                     Text(
@@ -2658,7 +2589,6 @@ fun IsaacApp() {
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
-
                     Spacer(Modifier.height(5.dp))
 
                     LazyColumn(
@@ -2668,28 +2598,20 @@ fun IsaacApp() {
                     ) {
                         items(messages) { message ->
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = if (message.isMe) {
-                                    Arrangement.End
-                                } else {
-                                    Arrangement.Start
-                                }
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (message.isMe) Arrangement.End else Arrangement.Start
                             ) {
                                 Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.94f)
+                                    Modifier.fillMaxWidth(0.94f)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (message.isMe) {
-                                                GoldDark
-                                            } else {
-                                                Color(0xFF242424)
+                                        .background(if (message.isMe) GoldDark else Color(0xFF242424))
+                                        .border(0.7.dp, GoldDark, RoundedCornerShape(12.dp))
+                                        .combinedClickable(
+                                            onClick = {},
+                                            onLongClick = {
+                                                clipboard.setText(AnnotatedString(message.text))
+                                                Toast.makeText(context, "Message copied", Toast.LENGTH_SHORT).show()
                                             }
-                                        )
-                                        .border(
-                                            0.7.dp,
-                                            GoldDark,
-                                            RoundedCornerShape(12.dp)
                                         )
                                         .padding(9.dp)
                                 ) {
@@ -2700,9 +2622,7 @@ fun IsaacApp() {
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
                                         )
-
                                         Spacer(Modifier.height(5.dp))
-
                                         Text(
                                             message.text,
                                             color = Color.White,
@@ -2751,64 +2671,38 @@ fun IsaacApp() {
                     }
                 }
 
-                // SMALL LIVING ROOM PANEL
-
                 Box(
-                    modifier = Modifier
-                        .weight(0.95f)
-                        .fillMaxHeight()
+                    modifier = Modifier.weight(0.95f).fillMaxHeight()
                         .clip(RoundedCornerShape(16.dp))
                         .background(Black)
                         .border(4.dp, Gold, RoundedCornerShape(16.dp))
-                        .clickable {
-                            workspace = "LIVING_ROOM"
-                        }
+                        .clickable { workspace = "LIVING_ROOM" }
                 ) {
                     IsaacLivingRoomImage()
-
                     Text(
                         "MUTEBI ISAAC",
                         color = Gold,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 12.dp)
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
                     )
-
                     Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(7.dp)
-                            .size(38.dp)
-                            .clip(CircleShape)
+                        Modifier.align(Alignment.TopEnd).padding(7.dp)
+                            .size(38.dp).clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.8f))
                             .border(1.dp, Gold, CircleShape)
                             .clickable { toggleRoomVoice() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            if (voiceEnabled) "🔊" else "🔇",
-                            fontSize = 18.sp
-                        )
+                        Text(if (voiceEnabled) "🔊" else "🔇", fontSize = 18.sp)
                     }
-
                     Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .background(Color.Black.copy(alpha = 0.75f))
-                            .padding(8.dp),
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .background(Color.Black.copy(alpha = 0.75f)).padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            "Your AI Assistant",
-                            color = Color.White,
-                            fontSize = 11.sp
-                        )
-
+                        Text("Your AI Assistant", color = Color.White, fontSize = 11.sp)
                         Spacer(Modifier.height(3.dp))
-
                         Text(
                             "Tap to Open Living Room",
                             color = Gold,
@@ -2821,14 +2715,14 @@ fun IsaacApp() {
 
             Spacer(Modifier.height(8.dp))
 
-            // HORIZONTAL APP DOCK
+            // -------------------------------------------------
+            // APP DOCK
+            // -------------------------------------------------
 
             val shortcuts = listOf(
                 DockShortcut("settings", "⚙") { openSettings() },
                 DockShortcut("camera", "📷") { openCamera() },
-                DockShortcut("search", "🔍") {
-                    openSearch(input.ifBlank { "ISAAC AI" })
-                },
+                DockShortcut("search", "🔍") { openSearch(input.ifBlank { "ISAAC AI" }) },
                 DockShortcut("whatsapp", "💬") { openWhatsApp() },
                 DockShortcut("marketing", "📢") { openMarketing() },
                 DockShortcut("tradingview", "📈") { openTradingView() },
@@ -2838,43 +2732,33 @@ fun IsaacApp() {
             )
 
             LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
+                modifier = Modifier.fillMaxWidth().height(54.dp),
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items(shortcuts, key = { it.id }) { shortcut ->
                     ToolBtn(shortcut.icon, shortcut.action)
                 }
-
-                items(
-                    installedApps,
-                    key = { it.componentName.flattenToString() }
-                ) { app ->
-                    InstalledAppButton(
-                        app = app,
-                        onClick = { openDiscoveredApp(app) }
-                    )
+                items(installedApps, key = { it.componentName.flattenToString() }) { app ->
+                    InstalledAppButton(app = app, onClick = { openDiscoveredApp(app) })
                 }
             }
 
             Spacer(Modifier.height(8.dp))
 
-            // MESSAGE INPUT, MICROPHONE AND SEND
+            // -------------------------------------------------
+            // MESSAGE INPUT
+            // -------------------------------------------------
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextField(
                     value = input,
                     onValueChange = { input = it },
-                    placeholder = {
-                        Text("Type here...", color = Color.LightGray)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
+                    placeholder = { Text("Type here...", color = Color.LightGray) },
+                    modifier = Modifier.weight(1f)
                         .clip(RoundedCornerShape(30.dp))
                         .border(1.dp, Gold, RoundedCornerShape(30.dp)),
                     colors = TextFieldDefaults.colors(
@@ -2890,15 +2774,11 @@ fun IsaacApp() {
                 Spacer(Modifier.width(5.dp))
 
                 Box(
-                    modifier = Modifier
-                        .size(45.dp)
-                        .clip(CircleShape)
+                    Modifier.size(45.dp).clip(CircleShape)
                         .border(1.dp, Gold, CircleShape)
                         .background(GoldDark)
                         .clickable {
-                            microphonePermissionLauncher.launch(
-                                Manifest.permission.RECORD_AUDIO
-                            )
+                            microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -2908,13 +2788,9 @@ fun IsaacApp() {
                 Spacer(Modifier.width(5.dp))
 
                 Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
+                    Modifier.size(52.dp).clip(CircleShape)
                         .background(Gold)
-                        .clickable {
-                            sendCommand(input)
-                        },
+                        .clickable { sendCommand(input) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text("➤", color = Black, fontSize = 24.sp)
@@ -2923,48 +2799,38 @@ fun IsaacApp() {
 
             Spacer(Modifier.height(10.dp))
 
+            // -------------------------------------------------
             // BOTTOM NAVIGATION
+            // -------------------------------------------------
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(35.dp),
+                Modifier.fillMaxWidth().height(35.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "Home",
-                    color = Gold,
-                    modifier = Modifier.clickable {
-                        workspace = "HOME"
-                    }
-                )
-
-                Text(
-                    "Chart",
-                    color = Gold,
-                    modifier = Modifier.clickable {
-                        openTradingView()
-                    }
-                )
-
-                Text(
-                    "History",
-                    color = Gold,
-                    modifier = Modifier.clickable {
-                        workspace = "HISTORY"
-                    }
-                )
-
-                Text(
-                    "Settings",
-                    color = Gold,
-                    modifier = Modifier.clickable {
-                        openSettings()
-                    }
-                )
+                Text("Home", color = Gold, modifier = Modifier.clickable { workspace = "HOME" })
+                Text("Chart", color = Gold, modifier = Modifier.clickable { openTradingView() })
+                Text("History", color = Gold, modifier = Modifier.clickable { workspace = "HISTORY" })
+                Text("Settings", color = Gold, modifier = Modifier.clickable { openSettings() })
             }
         }
+    }
+
+    // Dialog is drawn over the current screen; it does not replace the workspace.
+    if (showWorkspaceSettings) {
+        WorkingSpaceSettingsDialog(
+            size = workspaceSize,
+            onSizeChange = { workspaceSize = it },
+            backgroundName = workspaceBackground,
+            onBackgroundChange = { workspaceBackground = it },
+            textColorName = workspaceTextColor,
+            onTextColorChange = { workspaceTextColor = it },
+            textSize = workspaceTextSize,
+            onTextSizeChange = { workspaceTextSize = it },
+            textStyle = workspaceTextStyle,
+            onTextStyleChange = { workspaceTextStyle = it },
+            onDismiss = { showWorkspaceSettings = false }
+        )
     }
 }
 
@@ -2978,8 +2844,7 @@ private fun InstalledAppButton(
     onClick: () -> Unit
 ) {
     Box(
-        modifier = Modifier
-            .size(43.dp)
+        Modifier.size(43.dp)
             .clip(CircleShape)
             .border(1.3.dp, Gold, CircleShape)
             .background(Black)
@@ -3013,8 +2878,7 @@ fun ToolBtn(
     onClick: () -> Unit
 ) {
     Box(
-        modifier = Modifier
-            .size(43.dp)
+        Modifier.size(43.dp)
             .clip(CircleShape)
             .border(1.3.dp, Gold, CircleShape)
             .clickable { onClick() },
