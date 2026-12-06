@@ -1,4 +1,3 @@
-
 package com.mutebi.isaacai
 
 import android.Manifest
@@ -60,10 +59,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.google.firebase.Firebase
-import com.google.firebase.initialize
-import com.google.firebase.appcheck.appCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -216,18 +211,6 @@ private fun IsaacAccessibilityService.dragIsaacScreen(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        Firebase.initialize(context = this)
-
-        if (BuildConfig.DEBUG) {
-            Firebase.appCheck.installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
-        }
-
-        Firebase.ai(
-            backend = GenerativeBackend.googleAI()
-        ).generativeModel("gemini-3.8-flash")
 
         setContent {
             MaterialTheme {
@@ -490,13 +473,6 @@ fun IsaacApp() {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    val aiModel = remember {
-        Firebase.ai(
-            backend = GenerativeBackend.googleAI(),
-            useLimitedUseAppCheckTokens = false
-        ).generativeModel("gemini-3.8-flash")
-    }
-
     var input by remember { mutableStateOf("") }
     var workspace by remember { mutableStateOf("HOME") }
     var workspaceTitle by remember { mutableStateOf("") }
@@ -513,7 +489,7 @@ fun IsaacApp() {
     var roomEmotion by remember { mutableStateOf("NEUTRAL") }
 
     // -----------------------------------------------------
-    // REPLACED ANDROID BUILT-IN TEXT-TO-SPEECH
+    // ANDROID TEXT-TO-SPEECH
     // -----------------------------------------------------
 
     var ttsReady by remember { mutableStateOf(false) }
@@ -924,68 +900,13 @@ fun IsaacApp() {
             return
         }
 
-        isThinking = true
-        workspace = "CHAT"
         roomEmotion = detectEmotion(question)
+        workspace = "CHAT"
 
-        coroutineScope.launch {
-            try {
-                val conversationContext = messages
-                    .takeLast(4)
-                    .joinToString("\n") {
-                        if (it.isMe) "USER: ${it.text}"
-                        else "ISAAC: ${it.text}"
-                    }
-
-                val emotionInstruction = when (roomEmotion) {
-                    "HAPPY" -> "The user sounds happy. Celebrate with them naturally."
-                    "SAD" -> "The user may be sad. Be kind, patient, supportive and encouraging."
-                    "STRESSED" -> "The user may be stressed. Respond calmly and help them take one manageable step."
-                    "SCARED" -> "The user may be afraid. Be reassuring without dismissing their concern."
-                    "TIRED" -> "The user may be tired. Be gentle and suggest rest where appropriate."
-                    else -> "Be friendly, respectful and helpful."
-                }
-
-                val prompt = """
-You are MUTEBI ISAAC AI. Your creator is Mutebi Isaac.
-Call the user Mutebi Isaac when natural.
-Be friendly, supportive, and use simple English.
-Understand Luganda when possible.
-Be concise and clear.
-Never invent prices or promise trading profits.
-Do not claim to have performed actions you have not performed.
-
-EMOTIONAL CONTEXT:
-$emotionInstruction
-
-RECENT CONVERSATION:
-$conversationContext
-
-USER QUESTION:
-$question
-
-Answer helpfully.
-""".trimIndent()
-
-                val response = aiModel.generateContent(prompt)
-                val answer = response.text?.trim()
-
-                if (!answer.isNullOrBlank()) {
-                    messages.add(Msg(answer, false))
-                    speakIsaac(answer)
-                } else {
-                    reply("I could not generate an answer. Please try again.")
-                }
-            } catch (e: Exception) {
-                reply(
-                    "I am having trouble connecting to my AI brain.\n\n" +
-                        "Please check your internet connection and Firebase App Check configuration.\n\n" +
-                        "Error: ${e.localizedMessage ?: "Unknown error"}"
-                )
-            } finally {
-                isThinking = false
-            }
-        }
+        reply(
+            "Your AI provider is not connected yet. Gemini has been removed. " +
+                "Your own AI connection can be added here when it is ready."
+        )
     }
 
     // -----------------------------------------------------
@@ -1351,113 +1272,11 @@ Answer helpfully.
         taskPaused = false
         taskStopRequested = false
         skipCurrentStepOnContinue = false
-        isThinking = true
 
-        reply("I am studying your request and preparing the task steps.")
-
-        coroutineScope.launch {
-            try {
-                val service = accessibilityService()
-                val visibleScreen = when {
-                    service != null -> service.getScreenText()
-                    isIsaacControlOn() ->
-                        "Accessibility is enabled, but the Isaac service is still connecting."
-                    else -> "Accessibility is not enabled."
-                }
-
-                val plannerPrompt = """
-You are the safe task planner for MUTEBI ISAAC AI.
-
-USER TASK:
-$cleanTask
-
-CURRENT PHONE SCREEN:
-$visibleScreen
-
-AVAILABLE ACTIONS:
-OPEN_APP: app name
-OPEN_URL: full web address
-SEARCH_WEB: words to search for
-CLICK: visible button or text
-READ_SCREEN
-SCROLL_DOWN
-SCROLL_UP
-SWIPE_LEFT
-SWIPE_RIGHT
-BACK
-LONG_PRESS
-DRAG: x1,y1,x2,y2
-WAIT: seconds
-PAUSE_USER: explanation
-
-DRAG coordinates use percentages from 0.0 to 1.0.
-
-RULES:
-- Make a practical plan for the user's actual task.
-- Use READ_SCREEN before clicking if the correct target is uncertain.
-- Do not invent buttons or screen contents.
-- Do not claim actions have already happened.
-- Use WAIT only when necessary, maximum 8 seconds.
-- Use PAUSE_USER for passwords, OTPs, payments, purchases,
-  transfers, trading, deleting important data, posting,
-  or sending messages and emails.
-- Never enter or store passwords or verification codes.
-- Never place or close a financial trade.
-- Return ONLY action lines, without Markdown or introduction.
-""".trimIndent()
-
-                val response = aiModel.generateContent(plannerPrompt)
-                val planText = response.text?.trim().orEmpty()
-
-                val plannedSteps = planText.lines()
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .map {
-                        it.replace(Regex("^\\d+[.)]\\s*"), "").trim()
-                    }
-                    .filter { line ->
-                        val upper = line.uppercase()
-                        upper.startsWith("OPEN_APP:") ||
-                            upper.startsWith("OPEN_URL:") ||
-                            upper.startsWith("SEARCH_WEB:") ||
-                            upper.startsWith("CLICK:") ||
-                            upper == "READ_SCREEN" ||
-                            upper == "SCROLL_DOWN" ||
-                            upper == "SCROLL_UP" ||
-                            upper == "SWIPE_LEFT" ||
-                            upper == "SWIPE_RIGHT" ||
-                            upper == "BACK" ||
-                            upper == "LONG_PRESS" ||
-                            upper.startsWith("DRAG:") ||
-                            upper.startsWith("WAIT:") ||
-                            upper.startsWith("PAUSE_USER:")
-                    }
-
-                if (plannedSteps.isEmpty()) {
-                    reply("I could not create a safe action plan. Please explain the task differently.")
-                    return@launch
-                }
-
-                taskSteps.clear()
-                taskSteps.addAll(plannedSteps)
-                currentTaskStep = 0
-                taskPaused = false
-                taskStopRequested = false
-
-                reply(
-                    "TASK PLAN READY: I prepared ${taskSteps.size} steps for: $taskName"
-                )
-            } catch (e: Exception) {
-                reply(
-                    "I could not prepare the task because my AI connection failed.\n\n" +
-                        (e.localizedMessage ?: "Unknown error")
-                )
-            } finally {
-                isThinking = false
-            }
-
-            if (taskSteps.isNotEmpty()) startTaskExecution()
-        }
+        reply(
+            "The AI task planner is not connected yet. " +
+                "Your own AI provider must be connected before I can prepare task steps."
+        )
     }
 
     fun continueLongTask() {
@@ -2294,27 +2113,16 @@ RULES:
                             Spacer(Modifier.height(15.dp))
 
                             Text(
-                                "Firebase App Check",
+                                "AI CONNECTION",
                                 color = Gold,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                "Debug builds use the Firebase App Check debug provider. Keep your debug token private and register it in Firebase Console. Release builds must use a production App Check provider.",
+                                "No AI provider is currently connected. Your own AI provider can be connected here later.",
                                 color = Color.White,
                                 fontSize = 13.sp
-                            )
-
-                            Spacer(Modifier.height(18.dp))
-                            HorizontalDivider(color = GoldDark)
-                            Spacer(Modifier.height(15.dp))
-
-                            Text(
-                                "AI Model: Gemini 3.8 Flash",
-                                color = Gold,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
                             )
 
                             Spacer(Modifier.height(18.dp))
