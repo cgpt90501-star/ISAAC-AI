@@ -1,3 +1,4 @@
+
 name: Build ISAAC APK
 
 on:
@@ -5,9 +6,15 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# Prevent overlapping builds on the same branch
+concurrency:
+  group: isaac-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -22,10 +29,40 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Build APK
+      - name: Build APK with automatic retries
         env:
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
-        run: gradle assembleDebug --stacktrace --info
+        run: |
+          set -e
+
+          for attempt in 1 2 3 4; do
+            echo "Build attempt $attempt of 4"
+
+            set +e
+            gradle assembleDebug --stacktrace --info 2>&1 | tee build.log
+            build_status=${PIPESTATUS[0]}
+            set -e
+
+            if [ "$build_status" -eq 0 ]; then
+              echo "APK build successful!"
+              exit 0
+            fi
+
+            if grep -Eiq 'HTTP 429|Too Many Requests|status code.?429' build.log; then
+              if [ "$attempt" -eq 4 ]; then
+                echo "Maven rate limit persists after 4 attempts."
+                exit "$build_status"
+              fi
+
+              delay=$((30 * attempt))
+              echo "Maven rate limit detected."
+              echo "Waiting ${delay} seconds before retrying..."
+              sleep "$delay"
+            else
+              echo "Build failed for a reason other than HTTP 429."
+              exit "$build_status"
+            fi
+          done
 
       - name: Upload APK
         if: success()
@@ -33,3 +70,4 @@ jobs:
         with:
           name: ISAAC-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
