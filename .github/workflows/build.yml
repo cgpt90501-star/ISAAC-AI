@@ -1,4 +1,3 @@
-
 name: Build ISAAC APK
 
 on:
@@ -24,6 +23,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
 
       - name: Build APK
+        env:
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
         run: gradle assembleDebug --stacktrace --info
 
       - name: Upload APK
