@@ -6,6 +6,8 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val groqKey = System.getenv("GROQ_KEY") ?: ""
+
 android {
     namespace = "com.mutebi.isaacai"
     compileSdk = 35
@@ -16,6 +18,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+
+        buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
     }
 
     buildTypes {
