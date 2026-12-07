@@ -2049,13 +2049,13 @@ fun IsaacApp() {
                     "content",
                     """
                     ORIGINAL GOAL:
-                    \${taskName}
+                    ${taskName}
 
                     EXECUTION HISTORY:
-                    \${history.takeLast(12).joinToString("\n")}
+                    ${history.takeLast(12).joinToString("\n")}
 
                     VISIBLE SCREEN:
-                    \${visibleScreen}
+                    ${visibleScreen}
                     """.trimIndent()
                 )
         )
@@ -2170,7 +2170,7 @@ fun IsaacApp() {
                         val command = if (action.target.isBlank()) {
                             action.name
                         } else {
-                            "\${action.name}:\${action.target}"
+                            "${action.name}:${action.target}"
                         }
 
                         val executed = executeTaskAction(command)
@@ -2240,7 +2240,7 @@ fun IsaacApp() {
                         screenText = visibleScreen.take(10000),
                         appName = null,
                         lastMessages = listOf(
-                            "ORIGINAL USER GOAL: \${taskName}"
+                            "ORIGINAL USER GOAL: ${taskName}"
                         ) + recentHistory.takeLast(8)
                     )
 
@@ -2266,7 +2266,7 @@ fun IsaacApp() {
                         )
                         if (verified) {
                             reply(
-                                "TASK COMPLETED AND VERIFIED: \${taskName}\n" +
+                                "TASK COMPLETED AND VERIFIED: ${taskName}\n" +
                                     "I checked the visible screen for evidence of the result."
                             )
                             finished = true
@@ -2315,7 +2315,7 @@ fun IsaacApp() {
 
                     reply(
                         "NEXT ACTION: $nextAction\n" +
-                            "REASON: \${decision.explanation}"
+                            "REASON: ${decision.explanation}"
                     )
 
                     val outcome = hands.doDecision(
@@ -2330,8 +2330,8 @@ fun IsaacApp() {
                             val afterScreen = accessibilityService()?.getScreenText().orEmpty()
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle action: $nextAction\n" +
-                                    "Result: \${outcome.message}\n" +
-                                    "Screen after action:\n\${afterScreen.take(1800)}"
+                                    "Result: ${outcome.message}\n" +
+                                    "Screen after action:\n${afterScreen.take(1800)}"
                             )
                             while (adaptiveTaskHistory.size > 24) {
                                 adaptiveTaskHistory.removeAt(0)
@@ -2342,7 +2342,7 @@ fun IsaacApp() {
                             taskPaused = true
                             skipCurrentStepOnContinue = false
                             reply(
-                                "SAFETY PAUSE: \${outcome.message}\n" +
+                                "SAFETY PAUSE: ${outcome.message}\n" +
                                     "Please handle this step yourself, then say CONTINUE."
                             )
                             break
@@ -2352,11 +2352,11 @@ fun IsaacApp() {
                             taskPaused = true
                             skipCurrentStepOnContinue = false
                             adaptiveTaskHistory.add(
-                                "Cycle $cycle action failed: $nextAction. \${outcome.message}"
+                                "Cycle $cycle action failed: $nextAction. ${outcome.message}"
                             )
                             reply(
                                 "TASK PAUSED because this action failed:\n" +
-                                    "\${outcome.message}\n\n" +
+                                    "${outcome.message}\n\n" +
                                     "I have kept the original goal. Say CONTINUE after checking the phone."
                             )
                             break
