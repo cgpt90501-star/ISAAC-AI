@@ -2010,6 +2010,164 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     // -----------------------------------------------------
+    // ORIGINAL FIXED-PLAN RUNNER PRESERVED AS A LEGACY FALLBACK
+    // -----------------------------------------------------
+    @Suppress("unused")
+    fun runLongTaskLegacy(task: String) {
+        if (taskRunning || (taskSteps.isNotEmpty() && !taskPaused)) {
+            reply(
+                "I am already working on a task. Finish or stop the current task first."
+            )
+            return
+        }
+
+        val cleanTask = task.replace(
+            Regex(
+                "^(do this task|do these steps|long task|task:)\\s*",
+                RegexOption.IGNORE_CASE
+            ),
+            ""
+        ).trim()
+
+        if (cleanTask.isBlank()) {
+            reply("Please describe the task you want me to perform.")
+            return
+        }
+
+        taskName = cleanTask
+        taskSteps.clear()
+        currentTaskStep = 0
+        taskPaused = false
+        taskStopRequested = false
+        skipCurrentStepOnContinue = false
+
+        aiRequestCount++
+        isThinking = true
+
+        reply("I am preparing a safe action plan for: $cleanTask")
+
+        coroutineScope.launch {
+            try {
+                val plannerConversation = JSONArray()
+
+                plannerConversation.put(
+                    JSONObject()
+                        .put("role", "system")
+                        .put(
+                            "content",
+                            """
+                            You are the task planner for MUTEBI ISAAC AI, an Android assistant.
+                            Understand the user's natural-language goal.
+                            Interpret synonyms, spelling errors and voice recognition errors.
+                            Words such as click, tap, press and select can mean CLICK.
+                            Understand the actual goal, not only exact phrases.
+                            Create a short, ordered, practical action plan.
+                            Include READ_SCREEN after important navigation actions so the assistant can inspect what is visible before deciding what to do next.
+                            Do not assume a button or link exists unless the screen has been checked or its label is predictable.
+                            Return ONLY valid JSON in this exact format:
+                            {"steps":["COMMAND_1","COMMAND_2"]}
+                            Supported commands:
+                            OPEN_APP:app name
+                            OPEN_URL:https://example.com
+                            SEARCH_WEB:search words
+                            CLICK:visible button or link text
+                            READ_SCREEN
+                            SCROLL_DOWN
+                            SCROLL_UP
+                            SWIPE_LEFT
+                            SWIPE_RIGHT
+                            BACK
+                            LONG_PRESS
+                            DRAG:x1,y1,x2,y2
+                            WAIT:seconds
+                            PAUSE_USER:explain what the user must do personally
+                            Drag coordinates must be decimal screen percentages from 0.0 to 1.0.
+                            Do not include explanations outside JSON.
+                            Do not claim that actions have already happened.
+                            SAFETY:
+                            - Never plan actions involving passwords, passcodes, OTPs or private authentication details.
+                            - Never plan payments, purchases, money transfers, deposits, withdrawals, trades, sending messages, sending emails, publishing, deleting or submitting orders.
+                            - For sensitive actions, use PAUSE_USER and tell the user to perform the action themselves.
+                            - If the task cannot be completed with supported commands, use PAUSE_USER to explain the limitation.
+                            - Keep the plan concise.
+                            """.trimIndent()
+                        )
+                )
+
+                plannerConversation.put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put("content", cleanTask)
+                )
+
+                val response = requestGroqResponse(
+                    plannerConversation,
+                    maxTokens = 1200
+                )
+
+                val jsonText = response
+                    .substringAfter("{", "")
+                    .let {
+                        if (it.isNotBlank()) "{$it" else ""
+                    }
+
+                if (jsonText.isBlank()) {
+                    throw IllegalStateException(
+                        "The task planner returned an invalid response."
+                    )
+                }
+
+                val plan = JSONObject(jsonText)
+
+                val steps = plan.optJSONArray("steps")
+                    ?: throw IllegalStateException(
+                        "The task planner did not return a steps list."
+                    )
+
+                val preparedSteps = mutableListOf<String>()
+
+                for (index in 0 until steps.length()) {
+                    val step = steps.optString(index).trim()
+
+                    if (step.isNotBlank()) {
+                        preparedSteps.add(step)
+                    }
+                }
+
+                if (preparedSteps.isEmpty()) {
+                    throw IllegalStateException(
+                        "The task planner did not create any executable steps."
+                    )
+                }
+
+                if (preparedSteps.size > 20) {
+                    throw IllegalStateException(
+                        "The task contains too many steps. Please divide it into smaller tasks."
+                    )
+                }
+
+                taskSteps.clear()
+                taskSteps.addAll(preparedSteps)
+
+                reply(
+                    "TASK PLAN READY: $taskName\n" +
+                        preparedSteps.mapIndexed { index, step ->
+                            "${index + 1}. $step"
+                        }.joinToString("\n") +
+                        "\n\nSay CONTINUE to start. Sensitive actions will be paused for your safety."
+                )
+            } catch (e: Exception) {
+                reply(
+                    "I could not prepare the task plan.\n${groqErrorMessage(e)}"
+                )
+            } finally {
+                aiRequestCount = (aiRequestCount - 1).coerceAtLeast(0)
+                isThinking = aiRequestCount > 0
+            }
+        }
+    }
+
+    // -----------------------------------------------------
     // ADAPTIVE LONG-TASK ENGINE
     // Brain chooses ONE action, Hands executes it, Eyes observes,
     // then Brain replans from the real result.
