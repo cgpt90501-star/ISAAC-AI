@@ -1044,6 +1044,8 @@ fun IsaacApp() {
     var taskStopRequested by remember { mutableStateOf(false) }
     var taskName by remember { mutableStateOf("") }
     var skipCurrentStepOnContinue by remember { mutableStateOf(false) }
+    var adaptiveTaskActive by remember { mutableStateOf(false) }
+    val adaptiveTaskHistory = remember { mutableStateListOf<String>() }
     var currentTime by remember { mutableStateOf("") }
     var currentDate by remember { mutableStateOf("") }
 
@@ -2007,8 +2009,406 @@ fun IsaacApp() {
     // AI TASK PLANNER
     // -----------------------------------------------------
 
+    // -----------------------------------------------------
+    // ADAPTIVE LONG-TASK ENGINE
+    // Brain chooses ONE action, Hands executes it, Eyes observes,
+    // then Brain replans from the real result.
+    // -----------------------------------------------------
+
+    suspend fun verifyAdaptiveCompletion(
+        visibleScreen: String,
+        history: List<String>
+    ): Boolean {
+        if (visibleScreen.isBlank()) return false
+
+        val verificationConversation = JSONArray()
+        verificationConversation.put(
+            JSONObject()
+                .put("role", "system")
+                .put(
+                    "content",
+                    """
+                    You are a strict task-completion verifier.
+                    Decide whether the user's ORIGINAL GOAL has actually
+                    been achieved based ONLY on the visible screen evidence
+                    and execution history supplied.
+                    Do not infer success from an attempted click or an
+                    action being sent. If evidence is insufficient, return
+                    verified=false.
+                    Return ONLY JSON:
+                    {"verified":false,"evidence":""}
+                    If verified=true, evidence MUST be a short exact phrase
+                    copied character-for-character from the visible screen.
+                    """.trimIndent()
+                )
+        )
+        verificationConversation.put(
+            JSONObject()
+                .put("role", "user")
+                .put(
+                    "content",
+                    """
+                    ORIGINAL GOAL:
+                    \${taskName}
+
+                    EXECUTION HISTORY:
+                    \${history.takeLast(12).joinToString("\n")}
+
+                    VISIBLE SCREEN:
+                    \${visibleScreen}
+                    """.trimIndent()
+                )
+        )
+
+        return try {
+            val response = requestGroqResponse(
+                verificationConversation,
+                maxTokens = 300
+            )
+            val json = response
+                .substringAfter("{", "")
+                .substringBeforeLast("}")
+                .let { if (it.isNotBlank()) "{$it}" else "" }
+
+            if (json.isBlank()) return false
+
+            val result = JSONObject(json)
+            val verified = result.optBoolean("verified", false)
+            val evidence = result.optString("evidence").trim()
+
+            verified &&
+                evidence.length >= 4 &&
+                visibleScreen.contains(evidence, ignoreCase = true)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun startAdaptiveTaskExecution() {
+        if (
+            taskRunning ||
+            !adaptiveTaskActive ||
+            taskStopRequested ||
+            taskPaused
+        ) {
+            return
+        }
+
+        taskRunning = true
+
+        coroutineScope.launch {
+            try {
+                val brain = Brain(
+                    BrainPlanner { prompt ->
+                        val plannerConversation = JSONArray()
+                        plannerConversation.put(
+                            JSONObject()
+                                .put("role", "system")
+                                .put(
+                                    "content",
+                                    """
+                                    You are the adaptive task planner for MUTEBI ISAAC AI.
+                                    You must reason from the ORIGINAL GOAL, the latest
+                                    visible phone screen, and the execution history.
+
+                                    IMPORTANT: choose ONLY ONE next action per response.
+                                    Do not produce a multi-step list. After that action
+                                    is executed, the phone screen will be observed again
+                                    and you will receive another planning turn.
+
+                                    Return ONLY valid JSON in this format:
+                                    {"intent":"UNKNOWN","priority":"NORMAL","explanation":"Why this single action is next","actions":["SEARCH_WEB:exact search words"],"requiresConfirmation":false}
+
+                                    Supported single actions:
+                                    OPEN_APP:app name
+                                    OPEN_URL:https://example.com
+                                    SEARCH_WEB:search words
+                                    CLICK:visible button or link text
+                                    READ_SCREEN
+                                    SCROLL_DOWN
+                                    SCROLL_UP
+                                    SWIPE_LEFT
+                                    SWIPE_RIGHT
+                                    BACK
+                                    LONG_PRESS
+                                    DRAG:x1,y1,x2,y2
+                                    WAIT:seconds
+                                    PAUSE_USER:what the user must do
+                                    STOP_ALL_ACTIONS
+                                    TASK_COMPLETE
+
+                                    Use TASK_COMPLETE only when the visible screen
+                                    contains direct evidence that the ORIGINAL GOAL
+                                    has been achieved. An action attempt is not proof.
+                                    If a page is missing, a result is unavailable, or
+                                    the route fails, inspect the screen and choose a
+                                    sensible alternative rather than claiming success.
+                                    Do not repeat a failed action without a reason.
+                                    Do not invent shops, stock, messages, results, or
+                                    screen contents.
+                                    Never send messages, make calls, pay, purchase,
+                                    transfer money, submit orders, publish, delete,
+                                    or place/close trades. For any such action return
+                                    PAUSE_USER with a clear explanation.
+                                    Ask the user for help when a required permission,
+                                    login, CAPTCHA, OTP, or private detail is needed.
+                                    Do not claim an action happened before execution.
+                                    """.trimIndent()
+                                )
+                        )
+                        plannerConversation.put(
+                            JSONObject()
+                                .put("role", "user")
+                                .put("content", prompt)
+                        )
+                        requestGroqResponse(plannerConversation, maxTokens = 500)
+                    }
+                )
+
+                val hands = Hands(
+                    HandsExecutor { action ->
+                        val command = if (action.target.isBlank()) {
+                            action.name
+                        } else {
+                            "\${action.name}:\${action.target}"
+                        }
+
+                        val executed = executeTaskAction(command)
+                        when {
+                            executed -> HandsOutcome(
+                                HandsResult.DONE,
+                                "Action was dispatched. The screen will be observed again."
+                            )
+                            taskPaused -> HandsOutcome(
+                                HandsResult.NEED_CONFIRMATION,
+                                "The action requires user assistance or confirmation."
+                            )
+                            else -> HandsOutcome(
+                                HandsResult.FAILED,
+                                "The action could not be completed."
+                            )
+                        }
+                    }
+                )
+
+                var cycle = 0
+                var finished = false
+
+                while (
+                    cycle < 30 &&
+                    !taskStopRequested &&
+                    !taskPaused &&
+                    !finished
+                ) {
+                    cycle++
+
+                    val service = accessibilityService()
+                    if (service == null) {
+                        taskPaused = true
+                        reply(
+                            "TASK PAUSED: I need screen access to continue. " +
+                                accessibilityUnavailableMessage()
+                        )
+                        break
+                    }
+
+                    val visibleScreen = service.getScreenText()
+                    val unusableScreen = visibleScreen.isBlank() ||
+                        visibleScreen.contains(
+                            "I cannot access the current screen",
+                            ignoreCase = true
+                        ) ||
+                        visibleScreen.contains(
+                            "No readable text was found",
+                            ignoreCase = true
+                        )
+
+                    if (unusableScreen) {
+                        taskPaused = true
+                        reply(
+                            "TASK PAUSED: I cannot reliably read the current screen. " +
+                                "Please open a readable screen and say CONTINUE."
+                        )
+                        break
+                    }
+
+                    val recentHistory = adaptiveTaskHistory.toList()
+                    val request = BrainRequest(
+                        instruction =
+                            "Continue toward the original user goal. " +
+                            "Choose exactly one safe next action based on the current screen.",
+                        screenText = visibleScreen.take(10000),
+                        appName = null,
+                        lastMessages = listOf(
+                            "ORIGINAL USER GOAL: \${taskName}"
+                        ) + recentHistory.takeLast(8)
+                    )
+
+                    reply("THINKING: checking the current screen and choosing the next action (cycle $cycle).")
+
+                    val decision = brain.think(request)
+
+                    if (!decision.understood || decision.actions.size != 1) {
+                        taskPaused = true
+                        reply(
+                            "TASK PAUSED: I could not safely decide on one next action. " +
+                                "Please clarify the goal, then say CONTINUE."
+                        )
+                        break
+                    }
+
+                    val nextAction = decision.actions.first().trim()
+
+                    if (nextAction.equals("TASK_COMPLETE", true)) {
+                        val verified = verifyAdaptiveCompletion(
+                            visibleScreen,
+                            recentHistory
+                        )
+                        if (verified) {
+                            reply(
+                                "TASK COMPLETED AND VERIFIED: \${taskName}\n" +
+                                    "I checked the visible screen for evidence of the result."
+                            )
+                            finished = true
+                            adaptiveTaskActive = false
+                            taskPaused = false
+                        } else {
+                            adaptiveTaskHistory.add(
+                                "Cycle $cycle: completion was not verified; continue checking."
+                            )
+                            reply(
+                                "I cannot yet verify that the goal is complete. " +
+                                    "I will continue checking instead of reporting success."
+                            )
+                        }
+                        continue
+                    }
+
+                    if (
+                        nextAction.startsWith("PAUSE_USER:", true) ||
+                        decision.requiresConfirmation
+                    ) {
+                        taskPaused = true
+                        skipCurrentStepOnContinue = false
+                        val reason = if (nextAction.startsWith("PAUSE_USER:", true)) {
+                            nextAction.substringAfter(":").trim()
+                        } else {
+                            decision.explanation.ifBlank {
+                                "This action needs your confirmation."
+                            }
+                        }
+                        reply(
+                            "SAFETY PAUSE:\n$reason\n\n" +
+                                "Please handle or approve this step yourself. " +
+                                "When ready, say CONTINUE and I will inspect the screen again."
+                        )
+                        break
+                    }
+
+                    if (
+                        nextAction.equals("STOP_ALL_ACTIONS", true) ||
+                        decision.intent == BrainIntent.STOP
+                    ) {
+                        taskStopRequested = true
+                        break
+                    }
+
+                    reply(
+                        "NEXT ACTION: $nextAction\n" +
+                            "REASON: \${decision.explanation}"
+                    )
+
+                    val outcome = hands.doDecision(
+                        decision = decision,
+                        originalInstruction = taskName,
+                        confirmed = false
+                    )
+
+                    when (outcome.result) {
+                        HandsResult.DONE -> {
+                            delay(1100L)
+                            val afterScreen = accessibilityService()?.getScreenText().orEmpty()
+                            adaptiveTaskHistory.add(
+                                "Cycle $cycle action: $nextAction\n" +
+                                    "Result: \${outcome.message}\n" +
+                                    "Screen after action:\n\${afterScreen.take(1800)}"
+                            )
+                            while (adaptiveTaskHistory.size > 24) {
+                                adaptiveTaskHistory.removeAt(0)
+                            }
+                        }
+
+                        HandsResult.NEED_CONFIRMATION -> {
+                            taskPaused = true
+                            skipCurrentStepOnContinue = false
+                            reply(
+                                "SAFETY PAUSE: \${outcome.message}\n" +
+                                    "Please handle this step yourself, then say CONTINUE."
+                            )
+                            break
+                        }
+
+                        HandsResult.FAILED -> {
+                            taskPaused = true
+                            skipCurrentStepOnContinue = false
+                            adaptiveTaskHistory.add(
+                                "Cycle $cycle action failed: $nextAction. \${outcome.message}"
+                            )
+                            reply(
+                                "TASK PAUSED because this action failed:\n" +
+                                    "\${outcome.message}\n\n" +
+                                    "I have kept the original goal. Say CONTINUE after checking the phone."
+                            )
+                            break
+                        }
+
+                        HandsResult.STOPPED -> {
+                            taskStopRequested = true
+                            break
+                        }
+                    }
+                }
+
+                if (
+                    cycle >= 30 &&
+                    !finished &&
+                    !taskStopRequested &&
+                    !taskPaused
+                ) {
+                    taskPaused = true
+                    reply(
+                        "TASK PAUSED: I reached the safe 30-cycle limit. " +
+                            "The goal is still saved. Say CONTINUE to resume."
+                    )
+                }
+
+                if (taskStopRequested) {
+                    reply("The adaptive task has been stopped.")
+                }
+            } catch (e: Exception) {
+                taskPaused = true
+                reply(
+                    "The adaptive task paused because of an error:\n" +
+                        (e.localizedMessage ?: "Unknown error") +
+                        "\nYour original goal is still saved. You can say CONTINUE to retry."
+                )
+            } finally {
+                taskRunning = false
+                if (taskStopRequested) {
+                    adaptiveTaskActive = false
+                    adaptiveTaskHistory.clear()
+                    taskSteps.clear()
+                    currentTaskStep = 0
+                    skipCurrentStepOnContinue = false
+                    taskStopRequested = false
+                    taskPaused = false
+                }
+            }
+        }
+    }
+
     fun runLongTask(task: String) {
-        if (taskRunning || (taskSteps.isNotEmpty() && !taskPaused)) {
+        if (taskRunning || (adaptiveTaskActive && !taskPaused)) {
             reply(
                 "I am already working on a task. Finish or stop the current task first."
             )
@@ -2031,137 +2431,35 @@ fun IsaacApp() {
         taskName = cleanTask
         taskSteps.clear()
         currentTaskStep = 0
+        adaptiveTaskHistory.clear()
+        adaptiveTaskActive = true
         taskPaused = false
         taskStopRequested = false
         skipCurrentStepOnContinue = false
 
-        aiRequestCount++
-        isThinking = true
-
-        reply("I am preparing a safe action plan for: $cleanTask")
-
-        coroutineScope.launch {
-            try {
-                val plannerConversation = JSONArray()
-
-                plannerConversation.put(
-                    JSONObject()
-                        .put("role", "system")
-                        .put(
-                            "content",
-                            """
-                            You are the task planner for MUTEBI ISAAC AI, an Android assistant.
-                            Understand the user's natural-language goal.
-                            Interpret synonyms, spelling errors and voice recognition errors.
-                            Words such as click, tap, press and select can mean CLICK.
-                            Understand the actual goal, not only exact phrases.
-                            Create a short, ordered, practical action plan.
-                            Include READ_SCREEN after important navigation actions so the assistant can inspect what is visible before deciding what to do next.
-                            Do not assume a button or link exists unless the screen has been checked or its label is predictable.
-                            Return ONLY valid JSON in this exact format:
-                            {"steps":["COMMAND_1","COMMAND_2"]}
-                            Supported commands:
-                            OPEN_APP:app name
-                            OPEN_URL:https://example.com
-                            SEARCH_WEB:search words
-                            CLICK:visible button or link text
-                            READ_SCREEN
-                            SCROLL_DOWN
-                            SCROLL_UP
-                            SWIPE_LEFT
-                            SWIPE_RIGHT
-                            BACK
-                            LONG_PRESS
-                            DRAG:x1,y1,x2,y2
-                            WAIT:seconds
-                            PAUSE_USER:explain what the user must do personally
-                            Drag coordinates must be decimal screen percentages from 0.0 to 1.0.
-                            Do not include explanations outside JSON.
-                            Do not claim that actions have already happened.
-                            SAFETY:
-                            - Never plan actions involving passwords, passcodes, OTPs or private authentication details.
-                            - Never plan payments, purchases, money transfers, deposits, withdrawals, trades, sending messages, sending emails, publishing, deleting or submitting orders.
-                            - For sensitive actions, use PAUSE_USER and tell the user to perform the action themselves.
-                            - If the task cannot be completed with supported commands, use PAUSE_USER to explain the limitation.
-                            - Keep the plan concise.
-                            """.trimIndent()
-                        )
-                )
-
-                plannerConversation.put(
-                    JSONObject()
-                        .put("role", "user")
-                        .put("content", cleanTask)
-                )
-
-                val response = requestGroqResponse(
-                    plannerConversation,
-                    maxTokens = 1200
-                )
-
-                val jsonText = response
-                    .substringAfter("{", "")
-                    .let {
-                        if (it.isNotBlank()) "{$it" else ""
-                    }
-
-                if (jsonText.isBlank()) {
-                    throw IllegalStateException(
-                        "The task planner returned an invalid response."
-                    )
-                }
-
-                val plan = JSONObject(jsonText)
-
-                val steps = plan.optJSONArray("steps")
-                    ?: throw IllegalStateException(
-                        "The task planner did not return a steps list."
-                    )
-
-                val preparedSteps = mutableListOf<String>()
-
-                for (index in 0 until steps.length()) {
-                    val step = steps.optString(index).trim()
-
-                    if (step.isNotBlank()) {
-                        preparedSteps.add(step)
-                    }
-                }
-
-                if (preparedSteps.isEmpty()) {
-                    throw IllegalStateException(
-                        "The task planner did not create any executable steps."
-                    )
-                }
-
-                if (preparedSteps.size > 20) {
-                    throw IllegalStateException(
-                        "The task contains too many steps. Please divide it into smaller tasks."
-                    )
-                }
-
-                taskSteps.clear()
-                taskSteps.addAll(preparedSteps)
-
-                reply(
-                    "TASK PLAN READY: $taskName\n" +
-                        preparedSteps.mapIndexed { index, step ->
-                            "${index + 1}. $step"
-                        }.joinToString("\n") +
-                        "\n\nSay CONTINUE to start. Sensitive actions will be paused for your safety."
-                )
-            } catch (e: Exception) {
-                reply(
-                    "I could not prepare the task plan.\n${groqErrorMessage(e)}"
-                )
-            } finally {
-                aiRequestCount = (aiRequestCount - 1).coerceAtLeast(0)
-                isThinking = aiRequestCount > 0
-            }
-        }
+        reply(
+            "I understand your goal:\n$cleanTask\n\n" +
+                "I will work adaptively: choose one action, perform it, " +
+                "inspect the screen, and decide what to do next. " +
+                "Sensitive actions will pause for your approval."
+        )
+        startAdaptiveTaskExecution()
     }
 
     fun continueLongTask() {
+        if (adaptiveTaskActive) {
+            if (taskRunning) {
+                reply("I am already working through your task.")
+                return
+            }
+            taskPaused = false
+            taskStopRequested = false
+            skipCurrentStepOnContinue = false
+            reply("Resuming your original goal. I will inspect the current screen before choosing the next action.")
+            startAdaptiveTaskExecution()
+            return
+        }
+
         if (taskRunning) {
             reply("I am already working through the task.")
             return
@@ -2194,6 +2492,14 @@ fun IsaacApp() {
     }
 
     fun stopLongTask() {
+        taskStopRequested = true
+        taskPaused = false
+
+        if (!taskRunning && adaptiveTaskActive) {
+            adaptiveTaskActive = false
+            adaptiveTaskHistory.clear()
+        }
+
         taskStopRequested = true
         taskPaused = false
 
