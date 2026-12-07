@@ -2495,15 +2495,9 @@ fun IsaacApp() {
         taskStopRequested = true
         taskPaused = false
 
-        if (!taskRunning && adaptiveTaskActive) {
+        if (!taskRunning) {
             adaptiveTaskActive = false
             adaptiveTaskHistory.clear()
-        }
-
-        taskStopRequested = true
-        taskPaused = false
-
-        if (!taskRunning) {
             taskSteps.clear()
             currentTaskStep = 0
             skipCurrentStepOnContinue = false
