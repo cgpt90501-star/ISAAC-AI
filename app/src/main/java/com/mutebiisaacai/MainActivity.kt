@@ -2310,8 +2310,6 @@ fun IsaacApp() {
     // COMMAND HANDLER
     // -----------------------------------------------------
 
-    private fun stopLongTask() {
-    }
  fun sendCommand(command: String) {
         val cmd = command.trim()
 
