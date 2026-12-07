@@ -166,15 +166,24 @@ private fun IsaacAccessibilityService.performIsaacGesture(
 }
 
 private fun IsaacAccessibilityService.scrollIsaacScreen(
-    down: Boolean
+    down: Boolean,
+    extended: Boolean = true
 ): Boolean {
     val width = resources.displayMetrics.widthPixels.toFloat()
     val height = resources.displayMetrics.heightPixels.toFloat()
     val x = width * 0.50f
-    val startY = if (down) height * 0.92f else height * 0.08f
-    val endY = if (down) height * 0.08f else height * 0.92f
+    val startY = if (down) {
+        height * if (extended) 0.92f else 0.78f
+    } else {
+        height * if (extended) 0.08f else 0.30f
+    }
+    val endY = if (down) {
+        height * if (extended) 0.08f else 0.30f
+    } else {
+        height * if (extended) 0.92f else 0.78f
+    }
 
-    return performIsaacGesture(x, startY, x, endY, 650L)
+    return performIsaacGesture(x, startY, x, endY, if (extended) 650L else 500L)
 }
 
 private fun IsaacAccessibilityService.swipeIsaacScreen(
