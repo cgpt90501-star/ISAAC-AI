@@ -1437,7 +1437,14 @@ fun IsaacApp() {
             return false
         }
 
-        if (isSensitiveClickTarget(target)) {
+        val normalizedTarget = target.trim().lowercase()
+        val sensitiveClickWords = listOf(
+            "pay", "payment", "purchase", "buy", "checkout", "send",
+            "submit", "confirm", "delete", "remove", "withdraw",
+            "transfer", "publish", "post", "place order",
+            "open trade", "close trade", "open position", "close position"
+        )
+        if (sensitiveClickWords.any { normalizedTarget == it || normalizedTarget.contains(it) }) {
             reply("I can locate that control, but I will not activate a destructive, financial, or publishing action without your explicit confirmation. Please perform that sensitive step yourself.")
             return false
         }
