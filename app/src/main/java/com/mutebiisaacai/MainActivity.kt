@@ -4207,6 +4207,7 @@ fun IsaacApp() {
 private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, onBack: () -> Unit) {
     val categories = listOf("Top stories", "Uganda", "World", "Technology & AI", "Business", "Forex & Gold", "Sports", "Weather")
     var selectedCategory by remember { mutableStateOf("Top stories") }
+    var selectedSource by remember { mutableStateOf("All sources") }
     var refreshKey by remember { mutableIntStateOf(0) }
     LaunchedEffect(selectedCategory, dataSaver, refreshInterval) {
         val interval = when (refreshInterval) {
@@ -4232,8 +4233,21 @@ private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, onBack:
         "Sports" -> "sports news"
         else -> "Uganda weather forecast"
     }
-    val encoded = java.net.URLEncoder.encode(query, "UTF-8")
-    val newsUrl = "https://news.google.com/search?q=$encoded&hl=en-UG&gl=UG&ceid=UG:en"
+    val sourceFilter = when (selectedSource) {
+        "BBC News" -> "site:bbc.com"
+        "Reuters" -> "site:reuters.com"
+        "Daily Monitor" -> "site:monitor.co.ug"
+        "New Vision" -> "site:newvision.co.ug"
+        "TechCrunch" -> "site:techcrunch.com"
+        "CNBC" -> "site:cnbc.com"
+        else -> ""
+    }
+    val encoded = java.net.URLEncoder.encode("$query $sourceFilter", "UTF-8")
+    val newsUrl = if (selectedCategory == "Weather") {
+        "https://www.google.com/search?q=weather+in+Uganda"
+    } else {
+        "https://news.google.com/search?q=$encoded&hl=en-UG&gl=UG&ceid=UG:en"
+    }
     Column(Modifier.fillMaxSize().background(Black).pointerInput(Unit) {
         var distance = 0f
         detectHorizontalDragGestures(onHorizontalDrag = { _, delta -> distance += delta }, onDragEnd = { if (distance > 70f) onBack(); distance = 0f })
@@ -4245,7 +4259,7 @@ private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, onBack:
                 Text("✕", color = Gold, fontSize = 22.sp, modifier = Modifier.clickable { onBack() }.padding(7.dp))
             }
         }
-        Text(if (dataSaver) "Data saver is on · Updates load when this page opens" else "News search results · Check publisher and publication time", color = Color.LightGray, fontSize = 11.sp)
+        Text(if (dataSaver) "Data saver is on · Updates load when this page opens" else "Publisher and publication time appear with each result. Developing stories can change.", color = Color.LightGray, fontSize = 11.sp)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
             items(categories) { category ->
                 Button(onClick = { selectedCategory = category; refreshKey++ }, colors = ButtonDefaults.buttonColors(
@@ -4254,7 +4268,15 @@ private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, onBack:
                 ), contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp)) { Text(category, fontSize = 10.sp) }
             }
         }
-        key(selectedCategory, refreshKey) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+            items(listOf("All sources", "BBC News", "Reuters", "Daily Monitor", "New Vision", "TechCrunch", "CNBC")) { source ->
+                Button(onClick = { selectedSource = source; refreshKey++ }, colors = ButtonDefaults.buttonColors(
+                    containerColor = if (selectedSource == source) Gold else Color(0xFF252525),
+                    contentColor = if (selectedSource == source) Black else Gold
+                ), contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp)) { Text(source, fontSize = 10.sp) }
+            }
+        }
+        key(selectedCategory, selectedSource, refreshKey) {
             AndroidView(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), factory = { ctx ->
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
