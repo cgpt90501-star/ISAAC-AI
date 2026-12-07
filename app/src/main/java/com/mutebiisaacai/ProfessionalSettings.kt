@@ -122,7 +122,6 @@ private fun isaacSettingGroups(): List<IsaacSettingGroup> {
         "Accessibility hints" to "Show short explanations for accessibility controls.",
         "Large touch targets" to "Prefer larger controls for easier tapping.",
         "One-handed layout" to "Prefer controls that are easier to reach with one hand.",
-        "Restore default preferences" to "Show a reset option for application preferences."
     )
 
     val ai = listOf(

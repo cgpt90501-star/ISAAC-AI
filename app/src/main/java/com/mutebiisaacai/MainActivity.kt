@@ -81,6 +81,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -747,7 +748,7 @@ fun IsaacApp() {
     var voiceInputLanguage by remember { mutableStateOf(settingsPreferences.getString("voice_input_language", "Auto") ?: "Auto") }
     var responseLanguage by remember { mutableStateOf(settingsPreferences.getString("response_language", "Automatic") ?: "Automatic") }
     var displayAccentName by remember { mutableStateOf(settingsPreferences.getString("display_accent_color", "Gold") ?: "Gold") }
-    var displayBorderWidth by remember { mutableFloatStateOf(settingsPreferences.getFloat("display_border_width", 2f).coerceIn(0f, 5f)) }
+    var displayBorderWidth by remember { mutableFloatStateOf(settingsPreferences.getFloat("display_border_width", 1f).coerceIn(0f, 5f)) }
     var displayCornerRadius by remember { mutableFloatStateOf(settingsPreferences.getFloat("display_corner_radius", 16f).coerceIn(0f, 28f)) }
     var displayShowWorkspaceBorder by remember { mutableStateOf(settingsPreferences.getBoolean("display_01", true)) }
     var displayShowChatBorder by remember { mutableStateOf(settingsPreferences.getBoolean("display_02", true)) }
@@ -1106,7 +1107,6 @@ fun IsaacApp() {
         maxTokens: Int = 2048
     ): String {
         val apiKey = BuildConfig.GROQ_KEY.trim()
-
         if (apiKey.isBlank()) {
             throw IllegalStateException(
                 "GROQ_KEY is missing. Add GROQ_KEY to your GitHub repository secrets and rebuild the APK."
@@ -1122,50 +1122,79 @@ fun IsaacApp() {
 
         val request = Request.Builder()
             .url(GROQ_URL)
-            .addHeader("Authorization", "Bearer $apiKey")
+            .addHeader("Authorization", "Bearer " + apiKey)
             .addHeader("Content-Type", "application/json")
-            .post(
-                payload.toRequestBody(
-                    "application/json; charset=utf-8".toMediaType()
-                )
-            )
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
-        return withContext(Dispatchers.IO) {
-            groqClient.newCall(request).execute().use { response ->
-                val responseBody = response.body?.string().orEmpty()
+        var lastError: Exception? = null
+        for (attempt in 1..3) {
+            try {
+                return withContext(Dispatchers.IO) {
+                    groqClient.newCall(request).execute().use { response ->
+                        val responseBody = response.body?.string().orEmpty()
+                        val root = try {
+                            JSONObject(responseBody)
+                        } catch (_: Exception) {
+                            JSONObject()
+                        }
 
-                if (!response.isSuccessful) {
-                    val errorMessage = try {
-                        JSONObject(responseBody)
-                            .optJSONObject("error")
-                            ?.optString("message")
-                            ?.takeIf { it.isNotBlank() }
-                    } catch (_: Exception) {
-                        null
+                        if (!response.isSuccessful) {
+                            val providerMessage = root.optJSONObject("error")
+                                ?.optString("message")
+                                ?.takeIf { it.isNotBlank() }
+                            throw IllegalStateException(
+                                providerMessage ?: ("Groq returned HTTP " + response.code + ".")
+                            )
+                        }
+
+                        val choices = root.optJSONArray("choices")
+                        if (choices == null || choices.length() == 0) {
+                            val providerMessage = root.optJSONObject("error")
+                                ?.optString("message")
+                                ?.takeIf { it.isNotBlank() }
+                            throw IllegalStateException(
+                                providerMessage ?: "Groq returned no response choices. Check the selected model and provider response."
+                            )
+                        }
+
+                        val message = choices.optJSONObject(0)?.optJSONObject("message") ?: JSONObject()
+                        val content = message.optString("content").trim()
+                        if (content.isNotBlank() && content != "null") {
+                            content
+                        } else {
+                            // Some compatible providers return structured tool arguments
+                            // instead of message.content. Treat the arguments as planner
+                            // data only; MainActivity still validates every Android action.
+                            val calls = message.optJSONArray("tool_calls")
+                            val arguments = calls?.optJSONObject(0)
+                                ?.optJSONObject("function")
+                                ?.optString("arguments")
+                                ?.trim()
+                                .orEmpty()
+                            if (arguments.isNotBlank()) {
+                                arguments
+                            } else {
+                                throw IllegalStateException(
+                                    "Groq returned an empty message and no usable tool arguments."
+                                )
+                            }
+                        }
                     }
-
-                    throw IllegalStateException(
-                        errorMessage ?: "Groq returned HTTP ${response.code}."
-                    )
                 }
-
-                val content = JSONObject(responseBody)
-                    .getJSONArray("choices")
-                    .getJSONObject(0)
-                    .getJSONObject("message")
-                    .optString("content")
-                    .trim()
-
-                if (content.isBlank()) {
-                    throw IllegalStateException(
-                        "Groq returned an empty answer."
-                    )
-                }
-
-                content
+            } catch (error: Exception) {
+                lastError = error
+                val detail = error.message.orEmpty()
+                val retryable = error is IOException ||
+                    detail.contains("HTTP 500") ||
+                    detail.contains("HTTP 502") ||
+                    detail.contains("HTTP 503") ||
+                    detail.contains("HTTP 504")
+                if (!retryable || attempt == 3) throw error
+                delay(700L * attempt)
             }
         }
+        throw lastError ?: IllegalStateException("Groq request failed without an error detail.")
     }
 
     fun createChatConversation(): JSONArray {
@@ -1430,8 +1459,8 @@ fun IsaacApp() {
         }
 
         val success = when (action.uppercase()) {
-            "SCROLL_DOWN" -> service.scrollIsaacScreen(true)
-            "SCROLL_UP" -> service.scrollIsaacScreen(false)
+            "SCROLL_DOWN" -> service.scrollIsaacScreen(true, workspaceExtendedScroll)
+            "SCROLL_UP" -> service.scrollIsaacScreen(false, workspaceExtendedScroll)
             "SWIPE_LEFT" -> service.swipeIsaacScreen(true)
             "SWIPE_RIGHT" -> service.swipeIsaacScreen(false)
             "LONG_PRESS" -> service.longPressIsaacScreen()
@@ -2272,6 +2301,10 @@ fun IsaacApp() {
                                     You are the adaptive task planner for MUTEBI ISAAC AI.
                                     You must reason from the ORIGINAL GOAL, the latest
                                     visible phone screen, and the execution history.
+                                    Understand both Luganda and English instructions.
+                                    If the goal is in Luganda, interpret its meaning; form
+                                    accurate English search terms when useful, but preserve
+                                    the user's original intent and report in the selected language.
 
                                     IMPORTANT: choose ONLY ONE next action per response.
                                     Do not produce a multi-step list. After that action
@@ -3825,9 +3858,9 @@ fun IsaacApp() {
                         .clip(RoundedCornerShape(18.dp))
                         .background(DarkBox)
                         .border(
-                            if (displayShowChatBorder) displayBorderWidth.dp else 0.dp,
+                            if (displayShowChatBorder) 3.dp else 0.dp,
                             if (displayShowChatBorder) displayAccentColor else Color.Transparent,
-                            RoundedCornerShape(displayCornerRadius.dp)
+                            RoundedCornerShape(12.dp)
                         )
                         .padding(9.dp)
                 ) {
