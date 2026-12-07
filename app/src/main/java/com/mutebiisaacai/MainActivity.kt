@@ -1219,7 +1219,8 @@ fun IsaacApp() {
             } else {
                 val metrics = context.resources.displayMetrics
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-                val options = ActivityOptions.makeBasic().setLaunchBounds(Rect(metrics.widthPixels / 2, 0, metrics.widthPixels, metrics.heightPixels))
+                val splitBounds = if (metrics.heightPixels >= metrics.widthPixels) Rect(0, 0, metrics.widthPixels, metrics.heightPixels / 2) else Rect(metrics.widthPixels / 2, 0, metrics.widthPixels, metrics.heightPixels)
+                val options = ActivityOptions.makeBasic().setLaunchBounds(splitBounds)
                 context.startActivity(launchIntent, options.toBundle())
                 reply("Asking Android to open $appName beside Isaac. Split-screen depends on Android and the app being opened.")
                 true
@@ -1253,7 +1254,8 @@ fun IsaacApp() {
 
             val metrics = context.resources.displayMetrics
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-            val options = ActivityOptions.makeBasic().setLaunchBounds(Rect(metrics.widthPixels / 2, 0, metrics.widthPixels, metrics.heightPixels))
+            val splitBounds = if (metrics.heightPixels >= metrics.widthPixels) Rect(0, 0, metrics.widthPixels, metrics.heightPixels / 2) else Rect(metrics.widthPixels / 2, 0, metrics.widthPixels, metrics.heightPixels)
+                val options = ActivityOptions.makeBasic().setLaunchBounds(splitBounds)
             context.startActivity(launchIntent, options.toBundle())
             reply("Asking Android to open ${app.label} beside Isaac. Split-screen depends on Android and the app.")
             true
