@@ -53,28 +53,43 @@ class IsaacAccessibilityService : AccessibilityService() {
     // =========================================================
 
     fun getScreenText(): String {
-        val root = try {
-            rootInActiveWindow
+        // In split-screen mode Android can expose more than one interactive
+        // window. Read every available window so Isaac can inspect the app
+        // beside it, not only whichever pane currently has keyboard focus.
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            windows.forEach { window ->
+                try {
+                    window.root?.let { roots.add(it) }
+                } catch (_: Exception) {
+                    // A window can disappear while Android is updating it.
+                }
+            }
         } catch (_: Exception) {
-            null
-        } ?: return "I cannot access the current screen."
+            // Fall back to the active window on devices that do not expose
+            // the interactive window collection.
+        }
+
+        if (roots.isEmpty()) {
+            try {
+                rootInActiveWindow?.let { roots.add(it) }
+            } catch (_: Exception) { }
+        }
+
+        if (roots.isEmpty()) return "I cannot access the current screen."
 
         val collected = linkedSetOf<String>()
-
         try {
-            collectText(root, collected)
+            roots.forEach { root -> collectText(root, collected) }
         } catch (_: Exception) {
             return "I had trouble reading this screen."
         } finally {
-            releaseNode(root)
+            roots.forEach { root -> releaseNode(root) }
         }
 
-        return collected
-            .joinToString("\n")
-            .take(12000)
-            .ifBlank {
-                "No readable text was found on this screen."
-            }
+        return collected.joinToString("\n").take(12000).ifBlank {
+            "No readable text was found in the visible app windows."
+        }
     }
 
     private fun collectText(
