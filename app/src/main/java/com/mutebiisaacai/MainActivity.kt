@@ -2,12 +2,14 @@ package com.mutebi.isaacai
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
@@ -46,6 +48,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -482,254 +486,81 @@ private fun IsaacLivingRoomScreen(
 
 @Composable
 private fun WorkingSpaceSettingsDialog(
-    size: Int,
-    onSizeChange: (Int) -> Unit,
-    backgroundName: String,
-    onBackgroundChange: (String) -> Unit,
-    textColorName: String,
-    onTextColorChange: (String) -> Unit,
-    textSize: Int,
-    onTextSizeChange: (Int) -> Unit,
-    textStyle: String,
-    onTextStyleChange: (String) -> Unit,
+    size: Int, onSizeChange: (Int) -> Unit,
+    backgroundName: String, onBackgroundChange: (String) -> Unit,
+    textColorName: String, onTextColorChange: (String) -> Unit,
+    textSize: Int, onTextSizeChange: (Int) -> Unit,
+    textStyle: String, onTextStyleChange: (String) -> Unit,
+    backgroundImageUri: String, onChooseBackgroundImage: () -> Unit,
+    onRemoveBackgroundImage: () -> Unit, backgroundDim: Float,
+    onBackgroundDimChange: (Float) -> Unit,
+    dataSaver: Boolean, onDataSaverChange: (Boolean) -> Unit,
+    focusMode: Boolean, onFocusModeChange: (Boolean) -> Unit,
+    showLivingRoom: Boolean, onShowLivingRoomChange: (Boolean) -> Unit,
+    refreshInterval: String, onRefreshIntervalChange: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false
-        )
-    ) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 650.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF171717),
-            border = androidx.compose.foundation.BorderStroke(
-                1.5.dp,
-                Gold
-            )
+            modifier = Modifier.fillMaxWidth(0.88f).heightIn(max = 540.dp),
+            shape = RoundedCornerShape(20.dp), color = Color(0xFF171717),
+            border = androidx.compose.foundation.BorderStroke(1.5.dp, Gold)
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(17.dp)
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "WORKING SPACE SETTINGS",
-                        color = Gold,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
-                    )
-
-                    Text(
-                        "✕",
-                        color = Gold,
-                        fontSize = 22.sp,
-                        modifier = Modifier
-                            .clickable { onDismiss() }
-                            .padding(5.dp)
-                    )
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(15.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("WORKING SPACE SETTINGS", color = Gold, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("✕", color = Gold, fontSize = 22.sp, modifier = Modifier.clickable { onDismiss() }.padding(5.dp))
                 }
-
-                Spacer(Modifier.height(15.dp))
                 HorizontalDivider(color = GoldDark)
-                Spacer(Modifier.height(13.dp))
-
-                Text(
-                    "1. WORKING SPACE SIZE",
-                    color = Gold,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        "Current size: ${size}x${size}",
-                        color = Color.White
-                    )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = {
-                                onSizeChange((size - 1).coerceAtLeast(4))
-                            },
-                            enabled = size > 4,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = GoldDark,
-                                contentColor = Gold
-                            )
-                        ) {
-                            Text("−", fontSize = 20.sp)
-                        }
-
-                        Spacer(Modifier.width(8.dp))
-
-                        Button(
-                            onClick = {
-                                onSizeChange((size + 1).coerceAtMost(8))
-                            },
-                            enabled = size < 8,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Gold,
-                                contentColor = Black
-                            )
-                        ) {
-                            Text("+", fontSize = 20.sp)
-                        }
-                    }
+                Spacer(Modifier.height(10.dp))
+                Text("1. WORKSPACE SIZE · LEVEL $size / 6", color = Gold, fontWeight = FontWeight.Bold)
+                Text("Level 6 is designed to use about three quarters of the available workspace area.", color = Color.LightGray, fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    (1..6).forEach { level -> SettingsSmallChoice(level.toString(), size == level) { onSizeChange(level) } }
                 }
-
-                Text(
-                    "Increase the size to give the Working Space more screen area.",
-                    color = Color.LightGray,
-                    fontSize = 12.sp
-                )
-
-                Spacer(Modifier.height(15.dp))
-                HorizontalDivider(color = GoldDark)
-                Spacer(Modifier.height(13.dp))
-
-                Text(
-                    "2. WORKING SPACE COLOUR",
-                    color = Gold,
-                    fontWeight = FontWeight.Bold
-                )
-
+                Spacer(Modifier.height(10.dp))
+                Text("2. BACKGROUND COLOUR", color = Gold, fontWeight = FontWeight.Bold)
+                SettingsChoiceRow(listOf("Black", "White", "Black and Gold", "Orange"), backgroundName, onBackgroundChange)
                 Spacer(Modifier.height(8.dp))
-
-                SettingsChoiceRow(
-                    listOf("Black", "White", "Black and Gold", "Orange"),
-                    backgroundName,
-                    onBackgroundChange
-                )
-
-                Spacer(Modifier.height(15.dp))
-                HorizontalDivider(color = GoldDark)
-                Spacer(Modifier.height(13.dp))
-
-                Text(
-                    "3. TEXT COLOUR",
-                    color = Gold,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                SettingsChoiceRow(
-                    listOf(
-                        "Black",
-                        "Green",
-                        "Orange",
-                        "White",
-                        "According to AI's responses"
-                    ),
-                    textColorName,
-                    onTextColorChange
-                )
-
-                Spacer(Modifier.height(15.dp))
-                HorizontalDivider(color = GoldDark)
-                Spacer(Modifier.height(13.dp))
-
-                Text(
-                    "4. TEXT SIZE",
-                    color = Gold,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                Text(
-                    "Current text size: ${textSize}sp",
-                    color = Color.White
-                )
-
-                Spacer(Modifier.height(7.dp))
-
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    listOf(12, 14, 16, 18).forEach { value ->
-                        SettingsSmallChoice(
-                            value.toString(),
-                            textSize == value
-                        ) {
-                            onTextSizeChange(value)
-                        }
-                    }
+                Text("3. PERSONAL BACKGROUND IMAGE", color = Gold, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onChooseBackgroundImage, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)) { Text("Choose image") }
+                    if (backgroundImageUri.isNotBlank()) Button(onClick = onRemoveBackgroundImage, colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = Gold)) { Text("Remove") }
                 }
-
-                Spacer(Modifier.height(6.dp))
-
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    listOf(20, 24, 28).forEach { value ->
-                        SettingsSmallChoice(
-                            value.toString(),
-                            textSize == value
-                        ) {
-                            onTextSizeChange(value)
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(15.dp))
-                HorizontalDivider(color = GoldDark)
-                Spacer(Modifier.height(13.dp))
-
-                Text(
-                    "5. TEXT STYLE",
-                    color = Gold,
-                    fontWeight = FontWeight.Bold
-                )
-
+                Text("Image brightness overlay", color = Color.LightGray, fontSize = 11.sp)
+                Slider(value = backgroundDim, onValueChange = onBackgroundDimChange, valueRange = 0f..0.75f)
                 Spacer(Modifier.height(8.dp))
-
-                SettingsChoiceRow(
-                    listOf(
-                        "Bold",
-                        "Normal",
-                        "According to AI's responses"
-                    ),
-                    textStyle,
-                    onTextStyleChange
-                )
-
-                Spacer(Modifier.height(18.dp))
-
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Gold,
-                        contentColor = Black
-                    )
-                ) {
-                    Text(
-                        "SAVE AND CLOSE",
-                        fontWeight = FontWeight.Bold
-                    )
+                Text("4. TEXT APPEARANCE", color = Gold, fontWeight = FontWeight.Bold)
+                SettingsChoiceRow(listOf("Black", "Green", "Orange", "White", "According to AI's responses"), textColorName, onTextColorChange)
+                Text("Text size: $textSize sp", color = Color.White, fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(12, 14, 16, 18, 20, 24, 28).forEach { value -> SettingsSmallChoice(value.toString(), textSize == value) { onTextSizeChange(value) } }
+                }
+                SettingsChoiceRow(listOf("Bold", "Normal", "According to AI's responses"), textStyle, onTextStyleChange)
+                Spacer(Modifier.height(8.dp))
+                Text("5. WORKSPACE BEHAVIOUR", color = Gold, fontWeight = FontWeight.Bold)
+                WorkspaceSettingSwitch("Data saver", "Reduce background loading", dataSaver, onDataSaverChange)
+                WorkspaceSettingSwitch("Focus mode", "Hide extra panels while reading", focusMode, onFocusModeChange)
+                WorkspaceSettingSwitch("Show Living Room", "Show or hide the avatar panel", showLivingRoom, onShowLivingRoomChange)
+                Text("6. UPDATES REFRESH", color = Gold, fontWeight = FontWeight.Bold)
+                SettingsChoiceRow(listOf("Manual", "15 minutes", "30 minutes", "1 hour"), refreshInterval, onRefreshIntervalChange)
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)) {
+                    Text("SAVE AND CLOSE", fontWeight = FontWeight.Bold)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WorkspaceSettingSwitch(title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(description, color = Color.LightGray, fontSize = 10.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -816,10 +647,14 @@ fun IsaacApp() {
     }
 
     var workspaceSize by remember {
-        mutableIntStateOf(
-            preferences.getInt("workspace_size", 4).coerceIn(4, 8)
-        )
+        mutableIntStateOf(preferences.getInt("workspace_size", 4).coerceIn(1, 6))
     }
+    var workspaceBackgroundUri by remember { mutableStateOf(preferences.getString("workspace_background_uri", "") ?: "") }
+    var workspaceBackgroundDim by remember { mutableFloatStateOf(preferences.getFloat("workspace_background_dim", 0.35f).coerceIn(0f, 0.75f)) }
+    var workspaceDataSaver by remember { mutableStateOf(preferences.getBoolean("workspace_data_saver", true)) }
+    var workspaceFocusMode by remember { mutableStateOf(preferences.getBoolean("workspace_focus_mode", false)) }
+    var showLivingRoomPanel by remember { mutableStateOf(preferences.getBoolean("workspace_show_living_room", true)) }
+    var workspaceRefreshInterval by remember { mutableStateOf(preferences.getString("workspace_refresh_interval", "Manual") ?: "Manual") }
 
     var workspaceBackground by remember {
         mutableStateOf(
@@ -854,16 +689,18 @@ fun IsaacApp() {
         )
     }
 
-    var showWorkspaceSettings by remember {
-        mutableStateOf(false)
-    }
+    var showWorkspaceSettings by remember { mutableStateOf(false) }
+    var showWorkspaceMenu by remember { mutableStateOf(false) }
+    var showUpdatesPage by remember { mutableStateOf(false) }
+    var workingSpaceResponseMode by remember { mutableStateOf(false) }
 
     LaunchedEffect(
         workspaceSize,
         workspaceBackground,
         workspaceTextColor,
-        workspaceTextSize,
-        workspaceTextStyle
+        workspaceTextSize, workspaceTextStyle, workspaceBackgroundUri,
+        workspaceBackgroundDim, workspaceDataSaver, workspaceFocusMode,
+        showLivingRoomPanel, workspaceRefreshInterval
     ) {
         preferences.edit()
             .putInt("workspace_size", workspaceSize)
@@ -871,6 +708,12 @@ fun IsaacApp() {
             .putString("workspace_text_color", workspaceTextColor)
             .putInt("workspace_text_size", workspaceTextSize)
             .putString("workspace_text_style", workspaceTextStyle)
+            .putString("workspace_background_uri", workspaceBackgroundUri)
+            .putFloat("workspace_background_dim", workspaceBackgroundDim)
+            .putBoolean("workspace_data_saver", workspaceDataSaver)
+            .putBoolean("workspace_focus_mode", workspaceFocusMode)
+            .putBoolean("workspace_show_living_room", showLivingRoomPanel)
+            .putString("workspace_refresh_interval", workspaceRefreshInterval)
             .apply()
     }
 
@@ -1099,6 +942,12 @@ fun IsaacApp() {
 
     fun reply(message: String) {
         messages.add(Msg(message, false))
+        if (workingSpaceResponseMode && message.length > 120) {
+            workspace = "INFO"
+            workspaceTitle = "ISAAC RESPONSE"
+            workspaceInfo = message
+            workingSpaceResponseMode = false
+        }
     }
 
     fun showWorkspace(title: String, description: String) {
