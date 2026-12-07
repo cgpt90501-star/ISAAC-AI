@@ -1159,9 +1159,11 @@ fun IsaacApp() {
                 reply("$appName is not installed or cannot be opened.")
                 false
             } else {
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(launchIntent)
-                reply("Opening $appName.")
+                val metrics = context.resources.displayMetrics
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                val options = ActivityOptions.makeBasic().setLaunchBounds(Rect(metrics.widthPixels / 2, 0, metrics.widthPixels, metrics.heightPixels))
+                context.startActivity(launchIntent, options.toBundle())
+                reply("Asking Android to open $appName beside Isaac. Split-screen depends on Android and the app being opened.")
                 true
             }
         } catch (e: Exception) {
@@ -1180,8 +1182,11 @@ fun IsaacApp() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
 
-            context.startActivity(launchIntent)
-            reply("Opening ${app.label}.")
+            val metrics = context.resources.displayMetrics
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            val options = ActivityOptions.makeBasic().setLaunchBounds(Rect(metrics.widthPixels / 2, 0, metrics.widthPixels, metrics.heightPixels))
+            context.startActivity(launchIntent, options.toBundle())
+            reply("Asking Android to open ${app.label} beside Isaac. Split-screen depends on Android and the app.")
             true
         } catch (e: Exception) {
             reply(
@@ -2549,6 +2554,17 @@ fun IsaacApp() {
 
         messages.add(Msg(cmd, true))
         roomEmotion = detectEmotion(cmd)
+        if (lower.contains("give responses using working space")) {
+            workingSpaceResponseMode = true
+            val actualQuestion = cmd.replace(Regex("(?i)give responses using working space[:, ]*"), "").trim()
+            if (actualQuestion.isBlank()) {
+                reply("Working Space response mode is ready. Your next detailed answer will open in the large reading area.")
+            } else {
+                askIsaacAI(actualQuestion)
+            }
+            input = ""
+            return
+        }
 
         when {
             lower in listOf(
@@ -2823,6 +2839,16 @@ fun IsaacApp() {
     // -----------------------------------------------------
     // FILE UPLOAD
     // -----------------------------------------------------
+
+    val backgroundImagePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            workspaceBackgroundUri = uri.toString()
+            reply("Working Space background image selected.")
+        }
+    }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -3144,6 +3170,17 @@ fun IsaacApp() {
             modifier = Modifier
                 .fillMaxSize()
                 .background(Black)
+                .pointerInput(showUpdatesPage) {
+                    var horizontalDistance = 0f
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { _, dragAmount -> horizontalDistance += dragAmount },
+                        onDragEnd = {
+                            if (horizontalDistance < -70f) showUpdatesPage = true
+                            if (horizontalDistance > 70f) showUpdatesPage = false
+                            horizontalDistance = 0f
+                        }
+                    )
+                }
                 .padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -3154,7 +3191,7 @@ fun IsaacApp() {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(workspaceSize.toFloat())
+                    .weight(workspaceSize * 0.5f)
                     .clip(RoundedCornerShape(16.dp))
                     .background(selectedWorkspaceBackground())
                     .border(
@@ -3185,6 +3222,14 @@ fun IsaacApp() {
                     )
                     .padding(10.dp)
             ) {
+                if (workspaceBackgroundUri.isNotBlank()) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx -> ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageURI(Uri.parse(workspaceBackgroundUri)) } },
+                        update = { view -> view.setImageURI(Uri.parse(workspaceBackgroundUri)) }
+                    )
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = workspaceBackgroundDim)))
+                }
                 when (workspace) {
                     "HOME" -> {
                         Column(
@@ -3298,7 +3343,10 @@ fun IsaacApp() {
                                 fontSize = workspaceTextSize.sp,
                                 fontWeight = selectedWorkspaceFontWeight()
                             )
-
+                            Spacer(Modifier.height(10.dp))
+                            Button(onClick = { clipboard.setText(AnnotatedString(workspaceInfo)) }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)) {
+                                Text("COPY RESPONSE")
+                            }
                             Spacer(Modifier.height(20.dp))
 
                             Text(
@@ -3603,6 +3651,15 @@ fun IsaacApp() {
                     }
                 }
 
+                Box(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
+                    Text("⋮", color = Gold, fontSize = 27.sp, modifier = Modifier.clickable { showWorkspaceMenu = true }.padding(horizontal = 8.dp, vertical = 2.dp))
+                    DropdownMenu(expanded = showWorkspaceMenu, onDismissRequest = { showWorkspaceMenu = false }, modifier = Modifier.background(Color(0xFF202020))) {
+                        DropdownMenuItem(text = { Text("Working Space settings", color = Color.White) }, onClick = { showWorkspaceMenu = false; showWorkspaceSettings = true })
+                        DropdownMenuItem(text = { Text("Updates and news", color = Color.White) }, onClick = { showWorkspaceMenu = false; showUpdatesPage = true })
+                        DropdownMenuItem(text = { Text("Home workspace", color = Color.White) }, onClick = { showWorkspaceMenu = false; workspace = "HOME" })
+                    }
+                }
+
                 // Task status remains visible without replacing the workspace.
                 if (taskRunning || taskPaused || isThinking) {
                     Column(
@@ -3634,51 +3691,7 @@ fun IsaacApp() {
 
             Spacer(Modifier.height(5.dp))
 
-            // WORKING SPACE CONTROLS: SETTINGS AND FILE UPLOAD
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = { showWorkspaceSettings = true },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldDark,
-                        contentColor = Gold
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 5.dp)
-                ) {
-                    Text(
-                        "⚙ WORKING SPACE SETTINGS",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        filePickerLauncher.launch(arrayOf("*/*"))
-                    },
-                    modifier = Modifier
-                        .weight(0.75f)
-                        .height(40.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Gold,
-                        contentColor = Black
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 5.dp)
-                ) {
-                    Text(
-                        "＋ UPLOAD FILE",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+            // Settings are available from the Working Space three-dot menu.
 
             if (uploadedFileName.isNotBlank()) {
                 Row(
@@ -3718,7 +3731,7 @@ fun IsaacApp() {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.88f),
+                    .weight(if (workspaceFocusMode) 0.55f else 0.88f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(
@@ -3844,7 +3857,7 @@ fun IsaacApp() {
                     }
                 }
 
-                Box(
+                if (showLivingRoomPanel && !workspaceFocusMode) Box(
                     modifier = Modifier
                         .weight(0.95f)
                         .fillMaxHeight()
@@ -4031,7 +4044,13 @@ fun IsaacApp() {
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(5.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                Button(onClick = { filePickerLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth(0.62f).height(40.dp), colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black), shape = RoundedCornerShape(12.dp)) {
+                    Text("＋  UPLOAD FILE", fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(5.dp))
 
             // -------------------------------------------------
             // BOTTOM NAVIGATION
@@ -4079,6 +4098,10 @@ fun IsaacApp() {
         }
     }
 
+    if (showUpdatesPage) {
+        UpdatesNewsPage(dataSaver = workspaceDataSaver, onBack = { showUpdatesPage = false })
+    }
+
     // Dialog is drawn over the current screen; it does not replace the workspace.
     if (showWorkspaceSettings) {
         WorkingSpaceSettingsDialog(
@@ -4092,10 +4115,73 @@ fun IsaacApp() {
             onTextSizeChange = { workspaceTextSize = it },
             textStyle = workspaceTextStyle,
             onTextStyleChange = { workspaceTextStyle = it },
+            backgroundImageUri = workspaceBackgroundUri,
+            onChooseBackgroundImage = { backgroundImagePickerLauncher.launch(arrayOf("image/*")) },
+            onRemoveBackgroundImage = { workspaceBackgroundUri = "" },
+            backgroundDim = workspaceBackgroundDim,
+            onBackgroundDimChange = { workspaceBackgroundDim = it },
+            dataSaver = workspaceDataSaver,
+            onDataSaverChange = { workspaceDataSaver = it },
+            focusMode = workspaceFocusMode,
+            onFocusModeChange = { workspaceFocusMode = it },
+            showLivingRoom = showLivingRoomPanel,
+            onShowLivingRoomChange = { showLivingRoomPanel = it },
+            refreshInterval = workspaceRefreshInterval,
+            onRefreshIntervalChange = { workspaceRefreshInterval = it },
             onDismiss = {
                 showWorkspaceSettings = false
             }
         )
+    }
+}
+
+@Composable
+private fun UpdatesNewsPage(dataSaver: Boolean, onBack: () -> Unit) {
+    val categories = listOf("Top stories", "Uganda", "World", "Technology & AI", "Business", "Forex & Gold", "Sports", "Weather")
+    var selectedCategory by remember { mutableStateOf("Top stories") }
+    var refreshKey by remember { mutableIntStateOf(0) }
+    val query = when (selectedCategory) {
+        "Top stories" -> "Uganda world breaking news"
+        "Uganda" -> "Uganda latest news"
+        "World" -> "world breaking news"
+        "Technology & AI" -> "technology artificial intelligence news"
+        "Business" -> "business economy news"
+        "Forex & Gold" -> "forex gold market news"
+        "Sports" -> "sports news"
+        else -> "Uganda weather forecast"
+    }
+    val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+    val newsUrl = "https://news.google.com/search?q=$encoded&hl=en-UG&gl=UG&ceid=UG:en"
+    Column(Modifier.fillMaxSize().background(Black).pointerInput(Unit) {
+        var distance = 0f
+        detectHorizontalDragGestures(onHorizontalDrag = { _, delta -> distance += delta }, onDragEnd = { if (distance > 70f) onBack(); distance = 0f })
+    }.padding(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("ISAAC LIVE UPDATES", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Row {
+                Text("↻", color = Gold, fontSize = 23.sp, modifier = Modifier.clickable { refreshKey++ }.padding(7.dp))
+                Text("✕", color = Gold, fontSize = 22.sp, modifier = Modifier.clickable { onBack() }.padding(7.dp))
+            }
+        }
+        Text(if (dataSaver) "Data saver is on · Updates load when this page opens" else "News search results · Check publisher and publication time", color = Color.LightGray, fontSize = 11.sp)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+            items(categories) { category ->
+                Button(onClick = { selectedCategory = category; refreshKey++ }, colors = ButtonDefaults.buttonColors(
+                    containerColor = if (selectedCategory == category) Gold else GoldDark,
+                    contentColor = if (selectedCategory == category) Black else Gold
+                ), contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp)) { Text(category, fontSize = 10.sp) }
+            }
+        }
+        key(selectedCategory, refreshKey) {
+            AndroidView(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = false
+                    settings.domStorageEnabled = false
+                    webViewClient = WebViewClient()
+                    loadUrl(newsUrl)
+                }
+            }, update = { view -> if (refreshKey > 0) view.reload() })
+        }
     }
 }
 
