@@ -32,7 +32,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,8 +45,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -55,22 +52,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -85,7 +78,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
 
 private val Gold = Color(0xFFFFD700)
 private val Black = Color(0xFF050505)
@@ -485,17 +477,13 @@ private fun IsaacLivingRoomScreen(
 }
 
 // ---------------------------------------------------------
-// COMPACT TOP-RIGHT WORKING SPACE SETTINGS POPUP (FIX 4 & 6)
+// WORKING SPACE SETTINGS POPUP
 // ---------------------------------------------------------
 
 @Composable
-private fun CompactWorkingSpaceSettingsPopup(
+private fun WorkingSpaceSettingsDialog(
     size: Int,
     onSizeChange: (Int) -> Unit,
-    paddingDp: Int,
-    onPaddingChange: (Int) -> Unit,
-    gridEnabled: Boolean,
-    onGridToggle: (Boolean) -> Unit,
     backgroundName: String,
     onBackgroundChange: (String) -> Unit,
     textColorName: String,
@@ -504,34 +492,30 @@ private fun CompactWorkingSpaceSettingsPopup(
     onTextSizeChange: (Int) -> Unit,
     textStyle: String,
     onTextStyleChange: (String) -> Unit,
-    onSaveAndClose: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Popup(
-        alignment = Alignment.TopEnd,
+    Dialog(
         onDismissRequest = onDismiss,
-        properties = PopupProperties(
-            focusable = true,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false
         )
     ) {
         Surface(
             modifier = Modifier
-                .padding(top = 34.dp, end = 6.dp)
-                .widthIn(min = 240.dp, max = 290.dp)
-                .heightIn(max = 350.dp),
-            shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF171717).copy(alpha = 0.96f),
-            border = androidx.compose.foundation.BorderStroke(1.5.dp, Gold),
-            shadowElevation = 8.dp
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 650.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFF171717),
+            border = androidx.compose.foundation.BorderStroke(
+                1.5.dp,
+                Gold
+            )
         ) {
             Column(
-                modifier = Modifier
+                Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(17.dp)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -539,197 +523,209 @@ private fun CompactWorkingSpaceSettingsPopup(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "SPACE SETTINGS",
+                        "WORKING SPACE SETTINGS",
                         color = Gold,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        fontSize = 17.sp
                     )
+
                     Text(
                         "✕",
                         color = Gold,
-                        fontSize = 15.sp,
+                        fontSize = 22.sp,
                         modifier = Modifier
                             .clickable { onDismiss() }
-                            .padding(horizontal = 4.dp)
+                            .padding(5.dp)
                     )
                 }
 
-                // 1. Scale 1..6 (Default 2; 6 reaches ~6.6/7)
+                Spacer(Modifier.height(15.dp))
+                HorizontalDivider(color = GoldDark)
+                Spacer(Modifier.height(13.dp))
+
                 Text(
-                    "Size Scale: $size / 6 (Base 2)",
-                    color = Color.White,
-                    fontSize = 11.sp,
+                    "1. WORKING SPACE SIZE",
+                    color = Gold,
                     fontWeight = FontWeight.Bold
                 )
+
+                Spacer(Modifier.height(8.dp))
 
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(GoldDark)
-                            .clickable(enabled = size > 1) {
-                                onSizeChange((size - 1).coerceAtLeast(1))
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("−", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    Slider(
-                        value = size.toFloat(),
-                        onValueChange = {
-                            onSizeChange(it.roundToInt().coerceIn(1, 6))
-                        },
-                        valueRange = 1f..6f,
-                        steps = 4,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(26.dp),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Gold,
-                            activeTrackColor = Gold,
-                            inactiveTrackColor = GoldDark
-                        )
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Gold)
-                            .clickable(enabled = size < 6) {
-                                onSizeChange((size + 1).coerceAtMost(6))
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("+", color = Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                // 2. Padding
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        "Padding: ${paddingDp}dp",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        "Current size: ${size}x${size}",
+                        color = Color.White
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(4, 10, 16).forEach { p ->
-                            CompactChip(
-                                label = "${p}dp",
-                                selected = paddingDp == p,
-                                onClick = { onPaddingChange(p) }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = {
+                                onSizeChange((size - 1).coerceAtLeast(4))
+                            },
+                            enabled = size > 4,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GoldDark,
+                                contentColor = Gold
                             )
+                        ) {
+                            Text("−", fontSize = 20.sp)
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        Button(
+                            onClick = {
+                                onSizeChange((size + 1).coerceAtMost(8))
+                            },
+                            enabled = size < 8,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Gold,
+                                contentColor = Black
+                            )
+                        ) {
+                            Text("+", fontSize = 20.sp)
                         }
                     }
                 }
 
-                // 3. Grid overlay toggle
+                Text(
+                    "Increase the size to give the Working Space more screen area.",
+                    color = Color.LightGray,
+                    fontSize = 12.sp
+                )
+
+                Spacer(Modifier.height(15.dp))
+                HorizontalDivider(color = GoldDark)
+                Spacer(Modifier.height(13.dp))
+
+                Text(
+                    "2. WORKING SPACE COLOUR",
+                    color = Gold,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                SettingsChoiceRow(
+                    listOf("Black", "White", "Black and Gold", "Orange"),
+                    backgroundName,
+                    onBackgroundChange
+                )
+
+                Spacer(Modifier.height(15.dp))
+                HorizontalDivider(color = GoldDark)
+                Spacer(Modifier.height(13.dp))
+
+                Text(
+                    "3. TEXT COLOUR",
+                    color = Gold,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                SettingsChoiceRow(
+                    listOf(
+                        "Black",
+                        "Green",
+                        "Orange",
+                        "White",
+                        "According to AI's responses"
+                    ),
+                    textColorName,
+                    onTextColorChange
+                )
+
+                Spacer(Modifier.height(15.dp))
+                HorizontalDivider(color = GoldDark)
+                Spacer(Modifier.height(13.dp))
+
+                Text(
+                    "4. TEXT SIZE",
+                    color = Gold,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                Text(
+                    "Current text size: ${textSize}sp",
+                    color = Color.White
+                )
+
+                Spacer(Modifier.height(7.dp))
+
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text(
-                        "Grid Overlay",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        CompactChip(
-                            label = if (gridEnabled) "ON" else "OFF",
-                            selected = gridEnabled,
-                            onClick = { onGridToggle(!gridEnabled) }
-                        )
+                    listOf(12, 14, 16, 18).forEach { value ->
+                        SettingsSmallChoice(
+                            value.toString(),
+                            textSize == value
+                        ) {
+                            onTextSizeChange(value)
+                        }
                     }
                 }
 
-                // 4. Background Colour
-                Text(
-                    "Space Colour",
-                    color = Gold,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                CompactWrapChoices(
-                    items = listOf("Black", "White", "Black and Gold", "Orange"),
-                    selected = backgroundName,
-                    onSelect = onBackgroundChange
-                )
+                Spacer(Modifier.height(6.dp))
 
-                // 5. Text Colour
-                Text(
-                    "Text Colour",
-                    color = Gold,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                CompactWrapChoices(
-                    items = listOf("Black", "Green", "Orange", "White", "AI Auto"),
-                    selected = textColorName,
-                    onSelect = onTextColorChange
-                )
-
-                // 6. Text Size
-                Text(
-                    "Text Size: ${textSize}sp",
-                    color = Gold,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    listOf(12, 14, 16, 20, 24).forEach { s ->
-                        CompactChip(
-                            label = "$s",
-                            selected = textSize == s,
-                            onClick = { onTextSizeChange(s) }
-                        )
+                    listOf(20, 24, 28).forEach { value ->
+                        SettingsSmallChoice(
+                            value.toString(),
+                            textSize == value
+                        ) {
+                            onTextSizeChange(value)
+                        }
                     }
                 }
 
-                // 7. Text Style
+                Spacer(Modifier.height(15.dp))
+                HorizontalDivider(color = GoldDark)
+                Spacer(Modifier.height(13.dp))
+
                 Text(
-                    "Text Style",
+                    "5. TEXT STYLE",
                     color = Gold,
-                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
-                CompactWrapChoices(
-                    items = listOf("Bold", "Normal", "AI Auto"),
-                    selected = textStyle,
-                    onSelect = onTextStyleChange
+
+                Spacer(Modifier.height(8.dp))
+
+                SettingsChoiceRow(
+                    listOf(
+                        "Bold",
+                        "Normal",
+                        "According to AI's responses"
+                    ),
+                    textStyle,
+                    onTextStyleChange
                 )
+
+                Spacer(Modifier.height(18.dp))
 
                 Button(
-                    onClick = onSaveAndClose,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(34.dp),
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Gold,
                         contentColor = Black
-                    ),
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp)
+                    )
                 ) {
                     Text(
-                        "SAVE",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        "SAVE AND CLOSE",
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -738,83 +734,66 @@ private fun CompactWorkingSpaceSettingsPopup(
 }
 
 @Composable
-private fun CompactChip(
+private fun SettingsChoiceRow(
+    choices: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        choices.forEach { choice ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(
+                        if (selected == choice) GoldDark
+                        else Color(0xFF242424)
+                    )
+                    .clickable { onSelect(choice) }
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(
+                    selected = selected == choice,
+                    onClick = { onSelect(choice) },
+                    colors = RadioButtonDefaults.colors(
+                        selectedColor = Gold,
+                        unselectedColor = Color.LightGray
+                    )
+                )
+
+                Text(
+                    choice,
+                    color = if (selected == choice) Gold else Color.White,
+                    fontSize = 13.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.SettingsSmallChoice(
     label: String,
     selected: Boolean,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (selected) Gold else Color(0xFF262626))
-            .border(
-                0.7.dp,
-                if (selected) Gold else GoldDark,
-                RoundedCornerShape(6.dp)
-            )
+            .weight(1f)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) Gold else GoldDark)
             .clickable { onClick() }
-            .padding(horizontal = 7.dp, vertical = 4.dp),
+            .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = if (selected) Black else Color.White,
-            fontSize = 10.sp,
+            color = if (selected) Black else Gold,
             fontWeight = FontWeight.Bold
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CompactWrapChoices(
-    items: List<String>,
-    selected: String,
-    onSelect: (String) -> Unit
-) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        items.forEach { item ->
-            CompactChip(
-                label = item,
-                selected = selected == item,
-                onClick = { onSelect(item) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun WorkingSpaceGridOverlay(
-    modifier: Modifier = Modifier,
-    lineColor: Color = Gold.copy(alpha = 0.16f)
-) {
-    Canvas(modifier = modifier) {
-        val cols = 4
-        val rows = 4
-        val stepX = size.width / cols
-        val stepY = size.height / rows
-
-        for (c in 1 until cols) {
-            val x = stepX * c
-            drawLine(
-                color = lineColor,
-                start = Offset(x, 0f),
-                end = Offset(x, size.height),
-                strokeWidth = 1.dp.toPx()
-            )
-        }
-        for (r in 1 until rows) {
-            val y = stepY * r
-            drawLine(
-                color = lineColor,
-                start = Offset(0f, y),
-                end = Offset(size.width, y),
-                strokeWidth = 1.dp.toPx()
-            )
-        }
     }
 }
 
@@ -836,22 +815,9 @@ fun IsaacApp() {
         )
     }
 
-    // Default scale is 2; range is 1..6 (where 6 expands to ~6.6/7)
     var workspaceSize by remember {
         mutableIntStateOf(
-            preferences.getInt("workspace_size", 2).coerceIn(1, 6)
-        )
-    }
-
-    var workspacePadding by remember {
-        mutableIntStateOf(
-            preferences.getInt("workspace_padding", 10).coerceIn(0, 24)
-        )
-    }
-
-    var workspaceGridEnabled by remember {
-        mutableStateOf(
-            preferences.getBoolean("workspace_grid_enabled", false)
+            preferences.getInt("workspace_size", 4).coerceIn(4, 8)
         )
     }
 
@@ -868,8 +834,8 @@ fun IsaacApp() {
         mutableStateOf(
             preferences.getString(
                 "workspace_text_color",
-                "AI Auto"
-            ) ?: "AI Auto"
+                "According to AI's responses"
+            ) ?: "According to AI's responses"
         )
     }
 
@@ -883,8 +849,8 @@ fun IsaacApp() {
         mutableStateOf(
             preferences.getString(
                 "workspace_text_style",
-                "AI Auto"
-            ) ?: "AI Auto"
+                "According to AI's responses"
+            ) ?: "According to AI's responses"
         )
     }
 
@@ -892,28 +858,20 @@ fun IsaacApp() {
         mutableStateOf(false)
     }
 
-    fun persistWorkspacePrefs() {
-        preferences.edit()
-            .putInt("workspace_size", workspaceSize)
-            .putInt("workspace_padding", workspacePadding)
-            .putBoolean("workspace_grid_enabled", workspaceGridEnabled)
-            .putString("workspace_background", workspaceBackground)
-            .putString("workspace_text_color", workspaceTextColor)
-            .putInt("workspace_text_size", workspaceTextSize)
-            .putString("workspace_text_style", workspaceTextStyle)
-            .apply()
-    }
-
     LaunchedEffect(
         workspaceSize,
-        workspacePadding,
-        workspaceGridEnabled,
         workspaceBackground,
         workspaceTextColor,
         workspaceTextSize,
         workspaceTextStyle
     ) {
-        persistWorkspacePrefs()
+        preferences.edit()
+            .putInt("workspace_size", workspaceSize)
+            .putString("workspace_background", workspaceBackground)
+            .putString("workspace_text_color", workspaceTextColor)
+            .putInt("workspace_text_size", workspaceTextSize)
+            .putString("workspace_text_style", workspaceTextStyle)
+            .apply()
     }
 
     fun selectedWorkspaceBackground(): Color {
@@ -951,8 +909,7 @@ fun IsaacApp() {
             .build()
     }
 
-    // TextFieldValue supports native word highlight, drag handles, and Copy/Cut/Paste
-    var inputField by remember { mutableStateOf(TextFieldValue("")) }
+    var input by remember { mutableStateOf("") }
 
     var workspace by remember {
         mutableStateOf(
@@ -1970,61 +1927,6 @@ fun IsaacApp() {
     }
 
     // -----------------------------------------------------
-    // BRAIN + HANDS - AI INTELLIGENT REDIRECT
-    // Brain.kt thinks + replies intelligently. Hands.kt works. MainActivity only redirects.
-    // -----------------------------------------------------
-
-    val brain = remember {
-        Brain(
-            planner = BrainPlanner { prompt ->
-                try {
-                    val conv = JSONArray()
-                    conv.put(JSONObject().put("role", "system").put("content", "You are MUTEBI ISAAC AI Brain. You are AI intelligent. Understand slang, mistakes, and give intelligent replies. Return ONLY valid JSON."))
-                    conv.put(JSONObject().put("role", "user").put("content", prompt))
-                    requestGroqResponse(conv, maxTokens = 600)
-                } catch (_: Exception) { null }
-            }
-        )
-    }
-
-    val hands = remember {
-        Hands(
-            executor = HandsExecutor { action ->
-                val step = if (action.target.isNotBlank()) "${action.name}:${action.target}" else action.name
-                val ok = try { executeTaskAction(step) } catch (_: Exception) { false }
-                if (ok) HandsOutcome(HandsResult.DONE, "Done: ${action.name}")
-                else HandsOutcome(HandsResult.FAILED, "Could not do: ${action.name} ${action.target}")
-            }
-        )
-    }
-
-    suspend fun runBrainAndHands(command: String, confirmed: Boolean = false): Boolean {
-        val decision = brain.think(
-            BrainRequest(
-                instruction = command,
-                screenText = "",
-                appName = workspaceTitle.ifBlank { workspace },
-                lastMessages = messages.toList().takeLast(5).map { it.text }
-            )
-        )
-        if (!decision.understood) return false
-        if (decision.intent == BrainIntent.STOP) {
-            hands.stop()
-            stopLongTask()
-            reply("Stopped. I am listening.")
-            return true
-        }
-        if (decision.requiresConfirmation && !confirmed) {
-            reply("BRAIN: ${decision.explanation}\nThis is risky. Say YES to continue, or STOP to cancel.")
-            return true
-        }
-        if (decision.intent == BrainIntent.GREETING || decision.intent == BrainIntent.QUESTION) return false
-        val outcome = hands.doDecision(decision, command, confirmed = confirmed) { _ -> }
-        reply("HANDS: ${outcome.message}")
-        return true
-    }
-
-    // -----------------------------------------------------
     // TASK EXECUTION
     // -----------------------------------------------------
 
@@ -2292,7 +2194,6 @@ fun IsaacApp() {
     }
 
     fun stopLongTask() {
-        hands.stop()
         taskStopRequested = true
         taskPaused = false
 
@@ -2310,7 +2211,7 @@ fun IsaacApp() {
     // COMMAND HANDLER
     // -----------------------------------------------------
 
- fun sendCommand(command: String) {
+    fun sendCommand(command: String) {
         val cmd = command.trim()
 
         if (cmd.isBlank()) return
@@ -2320,7 +2221,7 @@ fun IsaacApp() {
         if (lower in listOf("stop task", "cancel task", "stop")) {
             messages.add(Msg(cmd, true))
             stopLongTask()
-            inputField = TextFieldValue("")
+            input = ""
             return
         }
 
@@ -2335,7 +2236,7 @@ fun IsaacApp() {
         ) {
             messages.add(Msg(cmd, true))
             continueLongTask()
-            inputField = TextFieldValue("")
+            input = ""
             return
         }
 
@@ -2352,35 +2253,35 @@ fun IsaacApp() {
                 roomAction = "STANDING"
                 reply("Welcome to the Living Room.")
                 speakIsaac("Welcome to the Living Room.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
             lower.contains("sit down") || lower == "sit" -> {
                 setRoomAction("SITTING")
                 reply("Isaac is sitting down.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
             lower.contains("stand up") || lower == "stand" -> {
                 setRoomAction("STANDING")
                 reply("Isaac is standing.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
             lower.contains("wave") -> {
                 setRoomAction("WAVING")
                 reply("Isaac is waving hello.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
             lower.contains("dance") -> {
                 setRoomAction("DANCING")
                 reply("Isaac is dancing.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
@@ -2389,7 +2290,7 @@ fun IsaacApp() {
                 lampOn = true
                 workspace = "LIVING_ROOM"
                 reply("The Living Room light is on.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
@@ -2398,7 +2299,7 @@ fun IsaacApp() {
                 lampOn = false
                 workspace = "LIVING_ROOM"
                 reply("The Living Room light is off.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
@@ -2407,7 +2308,7 @@ fun IsaacApp() {
                 fanOn = true
                 workspace = "LIVING_ROOM"
                 reply("The fan is on.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
@@ -2416,7 +2317,7 @@ fun IsaacApp() {
                 fanOn = false
                 workspace = "LIVING_ROOM"
                 reply("The fan is off.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
@@ -2425,7 +2326,7 @@ fun IsaacApp() {
                 tvOn = true
                 workspace = "LIVING_ROOM"
                 reply("The television is on.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
@@ -2434,49 +2335,49 @@ fun IsaacApp() {
                 tvOn = false
                 workspace = "LIVING_ROOM"
                 reply("The television is off.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
             lower.contains("open youtube") ||
                 lower.contains("watch youtube") -> {
                 openChrome("https://www.youtube.com")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
             lower.contains("explain trading") -> {
                 setRoomAction("TEACHING")
                 openTradingView()
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
             lower.contains("joke") -> {
                 setRoomAction("LAUGHING")
                 askIsaacAI("Tell me a short, clean joke.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
             lower.contains("pray") -> {
                 setRoomAction("PRAYING")
                 askIsaacAI("Please share a short, respectful prayer.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
             lower.contains("thumbs up") -> {
                 setRoomAction("THUMBS UP")
                 reply("Isaac gives you a thumbs up!")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
 
             lower.contains("sofa") -> {
                 setRoomAction("SITTING")
                 reply("Isaac is sitting on the sofa.")
-                inputField = TextFieldValue("")
+                input = ""
                 return
             }
         }
@@ -2605,15 +2506,11 @@ fun IsaacApp() {
                 lower == "clear history" ->
                 clearChatHistory()
 
-            else -> {
-                coroutineScope.launch {
-                    val handled = runBrainAndHands(cmd)
-                    if (!handled) askIsaacAI(cmd)
-                }
-            }
+            else ->
+                askIsaacAI(cmd)
         }
 
-        inputField = TextFieldValue("")
+        input = ""
     }
 
     // -----------------------------------------------------
@@ -2890,19 +2787,6 @@ fun IsaacApp() {
         }
     }
 
-    // Opposite scaling between Working Space (1..6, with 6 -> ~6.6/7)
-    // and the lower Living Room + AI Conversation panel.
-    val workingWeight = when (workspaceSize) {
-        1 -> 1.15f
-        2 -> 2.15f
-        3 -> 3.15f
-        4 -> 4.15f
-        5 -> 5.25f
-        6 -> 6.60f
-        else -> 2.15f
-    }
-    val lowerPanelWeight = (7.0f - workingWeight).coerceAtLeast(0.40f)
-
     // -----------------------------------------------------
     // LIVING ROOM OR MAIN APPLICATION
     // -----------------------------------------------------
@@ -2953,534 +2837,474 @@ fun IsaacApp() {
             modifier = Modifier
                 .fillMaxSize()
                 .background(Black)
-                .padding(if (workspaceSize == 6) 2.dp else 10.dp),
+                .padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // -------------------------------------------------
-            // WORKING SPACE PANEL (FIX 1, 2, 4, 6)
+            // WORKING SPACE PANEL
             // -------------------------------------------------
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(workingWeight)
-                    .clip(RoundedCornerShape(if (workspaceSize == 6) 6.dp else 16.dp))
+                    .weight(workspaceSize.toFloat())
+                    .clip(RoundedCornerShape(16.dp))
                     .background(selectedWorkspaceBackground())
                     .border(
                         1.dp,
                         Gold,
-                        RoundedCornerShape(if (workspaceSize == 6) 6.dp else 16.dp)
+                        RoundedCornerShape(16.dp)
                     )
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = {
+                            val copyText = when (workspace) {
+                                "WEB" -> "$workspaceTitle\n$workspaceUrl"
+                                "INFO" -> "$workspaceTitle\n\n$workspaceInfo"
+                                "HOME" -> "MUTEBI ISAAC AI Working Space"
+                                else -> workspaceTitle.ifBlank {
+                                    workspace
+                                }
+                            }
+
+                            clipboard.setText(AnnotatedString(copyText))
+
+                            Toast.makeText(
+                                context,
+                                "Working Space information copied",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    )
+                    .padding(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(workspacePadding.dp)
-                ) {
-                    when (workspace) {
-                        "HOME" -> {
-                            SelectionContainer {
-                                Column(
-                                    Modifier.fillMaxSize(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Text(
-                                        currentTime,
-                                        color = selectedWorkspaceTextColor(true),
-                                        fontSize = 34.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                when (workspace) {
+                    "HOME" -> {
+                        Column(
+                            Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                currentTime,
+                                color = selectedWorkspaceTextColor(true),
+                                fontSize = 34.sp,
+                                fontWeight = FontWeight.Bold
+                            )
 
-                                    Text(
-                                        currentDate,
-                                        color = selectedWorkspaceTextColor(),
-                                        fontSize = workspaceTextSize.sp
-                                    )
+                            Text(
+                                currentDate,
+                                color = selectedWorkspaceTextColor(),
+                                fontSize = workspaceTextSize.sp
+                            )
 
-                                    Spacer(Modifier.height(18.dp))
+                            Spacer(Modifier.height(18.dp))
 
-                                    Text("🎙", fontSize = 45.sp)
+                            Text("🎙", fontSize = 45.sp)
 
-                                    Text(
-                                        "Welcome",
-                                        color = selectedWorkspaceTextColor(true),
-                                        fontSize = 34.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                            Text(
+                                "Welcome",
+                                color = selectedWorkspaceTextColor(true),
+                                fontSize = 34.sp,
+                                fontWeight = FontWeight.Bold
+                            )
 
-                                    Text(
-                                        "Your AI Assistant is Ready",
-                                        color = selectedWorkspaceTextColor(),
-                                        fontSize = workspaceTextSize.sp
-                                    )
+                            Text(
+                                "Your AI Assistant is Ready",
+                                color = selectedWorkspaceTextColor(),
+                                fontSize = workspaceTextSize.sp
+                            )
 
-                                    Spacer(Modifier.height(22.dp))
+                            Spacer(Modifier.height(22.dp))
 
-                                    Box(
-                                        Modifier
-                                            .size(100.dp)
-                                            .border(1.dp, Gold, CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            "✧",
-                                            color = Gold,
-                                            fontSize = 45.sp
-                                        )
-                                    }
-
-                                    Spacer(Modifier.height(15.dp))
-
-                                    Text(
-                                        "Ready to assist you anytime, 24/7",
-                                        color = selectedWorkspaceTextColor(),
-                                        fontSize = workspaceTextSize.sp
-                                    )
-                                }
+                            Box(
+                                Modifier
+                                    .size(100.dp)
+                                    .border(1.dp, Gold, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "✧",
+                                    color = Gold,
+                                    fontSize = 45.sp
+                                )
                             }
+
+                            Spacer(Modifier.height(15.dp))
+
+                            Text(
+                                "Ready to assist you anytime, 24/7",
+                                color = selectedWorkspaceTextColor(),
+                                fontSize = workspaceTextSize.sp
+                            )
                         }
+                    }
 
-                        "WEB" -> {
-                            Column(Modifier.fillMaxSize()) {
-                                SelectionContainer {
-                                    Text(
-                                        workspaceTitle,
-                                        color = Gold,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        modifier = Modifier.padding(end = 36.dp)
-                                    )
-                                }
+                    "WEB" -> {
+                        Column(Modifier.fillMaxSize()) {
+                            Text(
+                                workspaceTitle,
+                                color = Gold,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
 
-                                Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(8.dp))
 
-                                key(workspaceUrl) {
-                                    AndroidView(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(RoundedCornerShape(10.dp)),
-                                        factory = { ctx ->
-                                            WebView(ctx).apply {
-                                                settings.javaScriptEnabled = true
-                                                settings.domStorageEnabled = true
-                                                webViewClient = WebViewClient()
-                                                loadUrl(workspaceUrl)
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        "INFO" -> {
-                            SelectionContainer {
-                                Column(
-                                    Modifier
+                            key(workspaceUrl) {
+                                AndroidView(
+                                    modifier = Modifier
                                         .fillMaxSize()
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(end = 32.dp)
-                                ) {
-                                    Text(
-                                        workspaceTitle,
-                                        color = selectedWorkspaceTextColor(true),
-                                        fontWeight = selectedWorkspaceFontWeight(),
-                                        fontSize = workspaceTextSize.sp
-                                    )
-
-                                    Spacer(Modifier.height(15.dp))
-
-                                    Text(
-                                        workspaceInfo,
-                                        color = selectedWorkspaceTextColor(true),
-                                        fontSize = workspaceTextSize.sp,
-                                        fontWeight = selectedWorkspaceFontWeight()
-                                    )
-
-                                    Spacer(Modifier.height(20.dp))
-
-                                    Text(
-                                        "Long-press any word to highlight, drag handles, and Copy, Paste, or Cut.",
-                                        color = selectedWorkspaceTextColor(),
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-                        }
-
-                        "CHAT" -> {
-                            SelectionContainer {
-                                Column(
-                                    Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        "MUTEBI ISAAC AI",
-                                        color = Gold,
-                                        fontSize = 26.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-
-                                    Spacer(Modifier.height(10.dp))
-
-                                    Text(
-                                        if (isThinking) {
-                                            "ISAAC IS THINKING..."
-                                        } else {
-                                            "Your AI conversation is active."
-                                        },
-                                        color = selectedWorkspaceTextColor(),
-                                        fontSize = workspaceTextSize.sp
-                                    )
-                                }
-                            }
-                        }
-
-                        "HISTORY" -> {
-                            Column(Modifier.fillMaxSize()) {
-                                SelectionContainer {
-                                    Text(
-                                        "CONVERSATION HISTORY",
-                                        color = selectedWorkspaceTextColor(true),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = workspaceTextSize.sp,
-                                        modifier = Modifier.padding(end = 32.dp)
-                                    )
-                                }
-
-                                Spacer(Modifier.height(8.dp))
-
-                                SelectionContainer {
-                                    LazyColumn(Modifier.fillMaxSize()) {
-                                        items(messages) { message ->
-                                            Text(
-                                                (if (message.isMe) "YOU: " else "ISAAC: ") +
-                                                    message.text,
-                                                color = selectedWorkspaceTextColor(
-                                                    !message.isMe
-                                                ),
-                                                fontSize = workspaceTextSize.sp,
-                                                modifier = Modifier.padding(6.dp)
-                                            )
+                                        .clip(RoundedCornerShape(10.dp)),
+                                    factory = { ctx ->
+                                        WebView(ctx).apply {
+                                            settings.javaScriptEnabled = true
+                                            settings.domStorageEnabled = true
+                                            webViewClient = WebViewClient()
+                                            loadUrl(workspaceUrl)
                                         }
                                     }
-                                }
+                                )
                             }
                         }
+                    }
 
-                        "SETTINGS" -> {
-                            SelectionContainer {
-                                Column(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(end = 32.dp)
-                                ) {
+                    "INFO" -> {
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                workspaceTitle,
+                                color = selectedWorkspaceTextColor(true),
+                                fontWeight = selectedWorkspaceFontWeight(),
+                                fontSize = workspaceTextSize.sp
+                            )
+
+                            Spacer(Modifier.height(15.dp))
+
+                            Text(
+                                workspaceInfo,
+                                color = selectedWorkspaceTextColor(true),
+                                fontSize = workspaceTextSize.sp,
+                                fontWeight = selectedWorkspaceFontWeight()
+                            )
+
+                            Spacer(Modifier.height(20.dp))
+
+                            Text(
+                                "Long-press this Working Space to copy its text.",
+                                color = selectedWorkspaceTextColor(),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    "CHAT" -> {
+                        Column(
+                            Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "MUTEBI ISAAC AI",
+                                color = Gold,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Text(
+                                if (isThinking) {
+                                    "ISAAC IS THINKING..."
+                                } else {
+                                    "Your AI conversation is active."
+                                },
+                                color = selectedWorkspaceTextColor(),
+                                fontSize = workspaceTextSize.sp
+                            )
+                        }
+                    }
+
+                    "HISTORY" -> {
+                        Column(Modifier.fillMaxSize()) {
+                            Text(
+                                "CONVERSATION HISTORY",
+                                color = selectedWorkspaceTextColor(true),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = workspaceTextSize.sp
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            LazyColumn(Modifier.fillMaxSize()) {
+                                items(messages) { message ->
                                     Text(
-                                        "MUTEBI ISAAC AI",
-                                        color = Gold,
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.Bold
+                                        (if (message.isMe) "YOU: " else "ISAAC: ") +
+                                            message.text,
+                                        color = selectedWorkspaceTextColor(
+                                            !message.isMe
+                                        ),
+                                        fontSize = workspaceTextSize.sp,
+                                        modifier = Modifier.padding(6.dp)
                                     )
-
-                                    Text(
-                                        "APPLICATION SETTINGS",
-                                        color = Color.White,
-                                        fontSize = 14.sp
-                                    )
-
-                                    Spacer(Modifier.height(18.dp))
-                                    HorizontalDivider(color = GoldDark)
-                                    Spacer(Modifier.height(15.dp))
-
-                                    Text(
-                                        "Application",
-                                        color = Gold,
-                                        fontWeight = FontWeight.Bold
-                                    )
-
-                                    Spacer(Modifier.height(8.dp))
-
-                                    Text(
-                                        "Name: MUTEBI ISAAC AI",
-                                        color = Color.White
-                                    )
-
-                                    Text(
-                                        "Owner: Mutebi Isaac",
-                                        color = Color.White
-                                    )
-
-                                    Text(
-                                        "Design: Black and Gold",
-                                        color = Color.White
-                                    )
-
-                                    Spacer(Modifier.height(18.dp))
-                                    HorizontalDivider(color = GoldDark)
-                                    Spacer(Modifier.height(15.dp))
-
-                                    Text(
-                                        "Home Screen",
-                                        color = Gold,
-                                        fontWeight = FontWeight.Bold
-                                    )
-
-                                    Spacer(Modifier.height(8.dp))
-
-                                    Text(
-                                        "Choose Isaac as your Android Home app. Android will ask you to confirm this choice.",
-                                        color = Color.White,
-                                        fontSize = 13.sp
-                                    )
-
-                                    Spacer(Modifier.height(10.dp))
-
-                                    Button(
-                                        onClick = { requestIsaacHome() },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Gold,
-                                            contentColor = Black
-                                        )
-                                    ) {
-                                        Text("MAKE ISAAC MY HOME APP")
-                                    }
-
-                                    Spacer(Modifier.height(18.dp))
-                                    HorizontalDivider(color = GoldDark)
-                                    Spacer(Modifier.height(15.dp))
-
-                                    Text(
-                                        "Conversation",
-                                        color = Gold,
-                                        fontWeight = FontWeight.Bold
-                                    )
-
-                                    Spacer(Modifier.height(8.dp))
-
-                                    Text(
-                                        "You can clear the messages displayed in your current conversation.",
-                                        color = Color.White,
-                                        fontSize = 13.sp
-                                    )
-
-                                    Spacer(Modifier.height(10.dp))
-
-                                    Button(
-                                        onClick = { clearChatHistory() },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Gold,
-                                            contentColor = Black
-                                        )
-                                    ) {
-                                        Text(
-                                            "CLEAR CHAT HISTORY",
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-
-                                    Spacer(Modifier.height(18.dp))
-                                    HorizontalDivider(color = GoldDark)
-                                    Spacer(Modifier.height(15.dp))
-
-                                    Text(
-                                        "Trading",
-                                        color = Gold,
-                                        fontWeight = FontWeight.Bold
-                                    )
-
-                                    Spacer(Modifier.height(8.dp))
-
-                                    Text(
-                                        "MetaTrader 5 opens the actual trading application installed on your phone.",
-                                        color = Color.White,
-                                        fontSize = 13.sp
-                                    )
-
-                                    Spacer(Modifier.height(10.dp))
-
-                                    Button(
-                                        onClick = { openMetaTrader() },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Gold,
-                                            contentColor = Black
-                                        )
-                                    ) {
-                                        Text(
-                                            "OPEN METATRADER 5",
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-
-                                    Spacer(Modifier.height(18.dp))
-                                    HorizontalDivider(color = GoldDark)
-                                    Spacer(Modifier.height(15.dp))
-
-                                    Text(
-                                        "AI CONNECTION",
-                                        color = Gold,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 17.sp
-                                    )
-
-                                    Spacer(Modifier.height(8.dp))
-
-                                    Text(
-                                        "Connected to Groq using the OpenAI GPT-OSS 20B model.",
-                                        color = Color.White,
-                                        fontSize = 13.sp
-                                    )
-
-                                    Spacer(Modifier.height(18.dp))
-                                    HorizontalDivider(color = GoldDark)
-                                    Spacer(Modifier.height(15.dp))
-
-                                    Text(
-                                        "ISAAC EYES + HANDS",
-                                        color = Gold,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-
-                                    Spacer(Modifier.height(8.dp))
-
-                                    Text(
-                                        when {
-                                            accessibilityConnected ->
-                                                "Accessibility: ENABLED AND CONNECTED"
-
-                                            accessibilityEnabled ->
-                                                "Accessibility: ENABLED — CONNECTING"
-
-                                            else ->
-                                                "Accessibility: DISABLED"
-                                        },
-                                        color = if (accessibilityEnabled) Gold else Color.White,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-
-                                    Spacer(Modifier.height(8.dp))
-
-                                    Text(
-                                        "Allow Isaac to read visible screen text, tap buttons, scroll, swipe and use Android Back when you request it.",
-                                        color = Color.White,
-                                        fontSize = 13.sp
-                                    )
-
-                                    Spacer(Modifier.height(10.dp))
-
-                                    Button(
-                                        onClick = { openAccessibilitySettings() },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Gold,
-                                            contentColor = Black
-                                        )
-                                    ) {
-                                        Text("ENABLE ISAAC EYES + HANDS")
-                                    }
-
-                                    Spacer(Modifier.height(10.dp))
-
-                                    Button(
-                                        onClick = { readPhoneScreen() },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = GoldDark,
-                                            contentColor = Gold
-                                        )
-                                    ) {
-                                        Text("TEST ISAAC EYES")
-                                    }
-
-                                    Spacer(Modifier.height(10.dp))
-
-                                    Button(
-                                        onClick = {
-                                            performPhoneGesture("SCROLL_DOWN")
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = GoldDark,
-                                            contentColor = Gold
-                                        )
-                                    ) {
-                                        Text("TEST SCROLL")
-                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                if (workspaceGridEnabled) {
-                    WorkingSpaceGridOverlay(
-                        modifier = Modifier.fillMaxSize(),
-                        lineColor = if (workspaceBackground == "White") {
-                            Color.Black.copy(alpha = 0.14f)
-                        } else {
-                            Gold.copy(alpha = 0.16f)
+                    "SETTINGS" -> {
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                "MUTEBI ISAAC AI",
+                                color = Gold,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Text(
+                                "APPLICATION SETTINGS",
+                                color = Color.White,
+                                fontSize = 14.sp
+                            )
+
+                            Spacer(Modifier.height(18.dp))
+                            HorizontalDivider(color = GoldDark)
+                            Spacer(Modifier.height(15.dp))
+
+                            Text(
+                                "Application",
+                                color = Gold,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            Text(
+                                "Name: MUTEBI ISAAC AI",
+                                color = Color.White
+                            )
+
+                            Text(
+                                "Owner: Mutebi Isaac",
+                                color = Color.White
+                            )
+
+                            Text(
+                                "Design: Black and Gold",
+                                color = Color.White
+                            )
+
+                            Spacer(Modifier.height(18.dp))
+                            HorizontalDivider(color = GoldDark)
+                            Spacer(Modifier.height(15.dp))
+
+                            Text(
+                                "Home Screen",
+                                color = Gold,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            Text(
+                                "Choose Isaac as your Android Home app. Android will ask you to confirm this choice.",
+                                color = Color.White,
+                                fontSize = 13.sp
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Button(
+                                onClick = { requestIsaacHome() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Gold,
+                                    contentColor = Black
+                                )
+                            ) {
+                                Text("MAKE ISAAC MY HOME APP")
+                            }
+
+                            Spacer(Modifier.height(18.dp))
+                            HorizontalDivider(color = GoldDark)
+                            Spacer(Modifier.height(15.dp))
+
+                            Text(
+                                "Conversation",
+                                color = Gold,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            Text(
+                                "You can clear the messages displayed in your current conversation.",
+                                color = Color.White,
+                                fontSize = 13.sp
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Button(
+                                onClick = { clearChatHistory() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Gold,
+                                    contentColor = Black
+                                )
+                            ) {
+                                Text(
+                                    "CLEAR CHAT HISTORY",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Spacer(Modifier.height(18.dp))
+                            HorizontalDivider(color = GoldDark)
+                            Spacer(Modifier.height(15.dp))
+
+                            Text(
+                                "Trading",
+                                color = Gold,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            Text(
+                                "MetaTrader 5 opens the actual trading application installed on your phone.",
+                                color = Color.White,
+                                fontSize = 13.sp
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Button(
+                                onClick = { openMetaTrader() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Gold,
+                                    contentColor = Black
+                                )
+                            ) {
+                                Text(
+                                    "OPEN METATRADER 5",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Spacer(Modifier.height(18.dp))
+                            HorizontalDivider(color = GoldDark)
+                            Spacer(Modifier.height(15.dp))
+
+                            Text(
+                                "AI CONNECTION",
+                                color = Gold,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            Text(
+                                "Connected to Groq using the OpenAI GPT-OSS 20B model.",
+                                color = Color.White,
+                                fontSize = 13.sp
+                            )
+
+                            Spacer(Modifier.height(18.dp))
+                            HorizontalDivider(color = GoldDark)
+                            Spacer(Modifier.height(15.dp))
+
+                            Text(
+                                "ISAAC EYES + HANDS",
+                                color = Gold,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            Text(
+                                when {
+                                    accessibilityConnected ->
+                                        "Accessibility: ENABLED AND CONNECTED"
+
+                                    accessibilityEnabled ->
+                                        "Accessibility: ENABLED — CONNECTING"
+
+                                    else ->
+                                        "Accessibility: DISABLED"
+                                },
+                                color = if (accessibilityEnabled) Gold else Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            Text(
+                                "Allow Isaac to read visible screen text, tap buttons, scroll, swipe and use Android Back when you request it.",
+                                color = Color.White,
+                                fontSize = 13.sp
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Button(
+                                onClick = { openAccessibilitySettings() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Gold,
+                                    contentColor = Black
+                                )
+                            ) {
+                                Text("ENABLE ISAAC EYES + HANDS")
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Button(
+                                onClick = { readPhoneScreen() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = GoldDark,
+                                    contentColor = Gold
+                                )
+                            ) {
+                                Text("TEST ISAAC EYES")
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Button(
+                                onClick = {
+                                    performPhoneGesture("SCROLL_DOWN")
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = GoldDark,
+                                    contentColor = Gold
+                                )
+                            ) {
+                                Text("TEST SCROLL")
+                            }
                         }
-                    )
-                }
-
-                // 3-DOT BUTTON ON TOP RIGHT CORNER OF WORKING SPACE (FIX 2)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.78f))
-                        .border(1.dp, Gold, CircleShape)
-                        .clickable {
-                            showWorkspaceSettings = !showWorkspaceSettings
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "⋮",
-                        color = Gold,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                // COMPACT TOP-RIGHT POPUP ANCHORED OVER THE CORNER (FIX 6)
-                if (showWorkspaceSettings) {
-                    CompactWorkingSpaceSettingsPopup(
-                        size = workspaceSize,
-                        onSizeChange = { workspaceSize = it },
-                        paddingDp = workspacePadding,
-                        onPaddingChange = { workspacePadding = it },
-                        gridEnabled = workspaceGridEnabled,
-                        onGridToggle = { workspaceGridEnabled = it },
-                        backgroundName = workspaceBackground,
-                        onBackgroundChange = { workspaceBackground = it },
-                        textColorName = workspaceTextColor,
-                        onTextColorChange = { workspaceTextColor = it },
-                        textSize = workspaceTextSize,
-                        onTextSizeChange = { workspaceTextSize = it },
-                        textStyle = workspaceTextStyle,
-                        onTextStyleChange = { workspaceTextStyle = it },
-                        onSaveAndClose = {
-                            persistWorkspacePrefs()
-                            showWorkspaceSettings = false
-                        },
-                        onDismiss = {
-                            showWorkspaceSettings = false
-                        }
-                    )
+                    }
                 }
 
                 // Task status remains visible without replacing the workspace.
                 if (taskRunning || taskPaused || isThinking) {
                     Column(
                         Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(6.dp)
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
                             .clip(RoundedCornerShape(9.dp))
                             .background(Color.Black.copy(alpha = 0.75f))
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .padding(7.dp)
                     ) {
                         Text(
                             when {
@@ -3501,11 +3325,59 @@ fun IsaacApp() {
                 }
             }
 
+            Spacer(Modifier.height(5.dp))
+
+            // WORKING SPACE CONTROLS: SETTINGS AND FILE UPLOAD
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { showWorkspaceSettings = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GoldDark,
+                        contentColor = Gold
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 5.dp)
+                ) {
+                    Text(
+                        "⚙ WORKING SPACE SETTINGS",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        filePickerLauncher.launch(arrayOf("*/*"))
+                    },
+                    modifier = Modifier
+                        .weight(0.75f)
+                        .height(40.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Gold,
+                        contentColor = Black
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 5.dp)
+                ) {
+                    Text(
+                        "＋ UPLOAD FILE",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
             if (uploadedFileName.isNotBlank()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = 3.dp, start = 4.dp, end = 4.dp),
+                        .padding(top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -3525,7 +3397,7 @@ fun IsaacApp() {
                                 uploadedFileName = ""
                                 uploadedFileContext = ""
                             }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .padding(5.dp)
                     )
                 }
             }
@@ -3533,13 +3405,13 @@ fun IsaacApp() {
             Spacer(Modifier.height(6.dp))
 
             // -------------------------------------------------
-            // LOWER CHAT AND LIVING ROOM PANELS (FIX 4)
+            // LOWER CHAT AND LIVING ROOM PANELS
             // -------------------------------------------------
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(lowerPanelWeight),
+                    .weight(0.88f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(
@@ -3745,7 +3617,7 @@ fun IsaacApp() {
                 DockShortcut("settings", "⚙") { openSettings() },
                 DockShortcut("camera", "📷") { openCamera() },
                 DockShortcut("search", "🔍") {
-                    openSearch(inputField.text.ifBlank { "ISAAC AI" })
+                    openSearch(input.ifBlank { "ISAAC AI" })
                 },
                 DockShortcut("whatsapp", "💬") { openWhatsApp() },
                 DockShortcut("marketing", "📢") { openMarketing() },
@@ -3780,69 +3652,39 @@ fun IsaacApp() {
             Spacer(Modifier.height(8.dp))
 
             // -------------------------------------------------
-            // MESSAGE INPUT: [ Type here... ] [ + small ] [ Mic ] [ Send ]
-            // GROWS UP TO 5 LINES & SCROLLS INTERNALLY (FIX 3 & 5)
+            // MESSAGE INPUT
             // -------------------------------------------------
 
             Row(
                 Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 46.dp, max = 118.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Black)
-                        .border(1.dp, Gold, RoundedCornerShape(22.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (inputField.text.isEmpty()) {
+                TextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    placeholder = {
                         Text(
                             "Type here...",
-                            color = Color.LightGray,
-                            fontSize = 14.sp
+                            color = Color.LightGray
                         )
-                    }
-
-                    BasicTextField(
-                        value = inputField,
-                        onValueChange = { inputField = it },
-                        textStyle = TextStyle(
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp
-                        ),
-                        cursorBrush = SolidColor(Gold),
-                        maxLines = 5,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                    )
-                }
-
-                Spacer(Modifier.width(4.dp))
-
-                // Small Upload button between Typing Box and Mic
-                Box(
+                    },
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, Gold, CircleShape)
-                        .background(GoldDark)
-                        .clickable {
-                            filePickerLauncher.launch(arrayOf("*/*"))
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "＋",
-                        color = Gold,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                        .weight(1f)
+                        .clip(RoundedCornerShape(30.dp))
+                        .border(
+                            1.dp,
+                            Gold,
+                            RoundedCornerShape(30.dp)
+                        ),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Black,
+                        unfocusedContainerColor = Black,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = Gold
+                    ),
+                    singleLine = true
+                )
 
                 Spacer(Modifier.width(5.dp))
 
@@ -3870,7 +3712,7 @@ fun IsaacApp() {
                         .clip(CircleShape)
                         .background(Gold)
                         .clickable {
-                            sendCommand(inputField.text)
+                            sendCommand(input)
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -3928,6 +3770,25 @@ fun IsaacApp() {
                 )
             }
         }
+    }
+
+    // Dialog is drawn over the current screen; it does not replace the workspace.
+    if (showWorkspaceSettings) {
+        WorkingSpaceSettingsDialog(
+            size = workspaceSize,
+            onSizeChange = { workspaceSize = it },
+            backgroundName = workspaceBackground,
+            onBackgroundChange = { workspaceBackground = it },
+            textColorName = workspaceTextColor,
+            onTextColorChange = { workspaceTextColor = it },
+            textSize = workspaceTextSize,
+            onTextSizeChange = { workspaceTextSize = it },
+            textStyle = workspaceTextStyle,
+            onTextStyleChange = { workspaceTextStyle = it },
+            onDismiss = {
+                showWorkspaceSettings = false
+            }
+        )
     }
 }
 
