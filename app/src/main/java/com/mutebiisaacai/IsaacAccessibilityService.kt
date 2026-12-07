@@ -4,6 +4,7 @@ package com.mutebi.isaacai
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -211,6 +212,12 @@ class IsaacAccessibilityService : AccessibilityService() {
                     }
 
                     candidate?.let { releaseNode(it) }
+
+                    // Some apps expose text nodes but do not expose a clickable
+                    // accessibility action. A bounded tap at the visible node's
+                    // centre is the fallback; the task coordinator verifies the
+                    // resulting screen before continuing.
+                    if (tapNodeCenter(node)) return true
                 }
             }
 
@@ -232,6 +239,30 @@ class IsaacAccessibilityService : AccessibilityService() {
         }
 
         return false
+    }
+
+    private fun tapNodeCenter(node: AccessibilityNodeInfo): Boolean {
+        return try {
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            if (bounds.width() <= 0 || bounds.height() <= 0) {
+                false
+            } else {
+                val screenWidth = resources.displayMetrics.widthPixels
+                val screenHeight = resources.displayMetrics.heightPixels
+                val x = bounds.centerX().coerceIn(1, (screenWidth - 1).coerceAtLeast(1))
+                val y = bounds.centerY().coerceIn(1, (screenHeight - 1).coerceAtLeast(1))
+                val path = Path().apply {
+                    moveTo(x.toFloat(), y.toFloat())
+                }
+                val gesture = GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0L, 100L))
+                    .build()
+                dispatchGesture(gesture, null, null)
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     // =========================================================

@@ -1437,6 +1437,11 @@ fun IsaacApp() {
             return false
         }
 
+        if (isSensitiveClickTarget(target)) {
+            reply("I can locate that control, but I will not activate a destructive, financial, or publishing action without your explicit confirmation. Please perform that sensitive step yourself.")
+            return false
+        }
+
         val success = service.clickByText(target)
 
         reply(
