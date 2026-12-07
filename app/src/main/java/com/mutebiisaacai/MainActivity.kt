@@ -529,6 +529,13 @@ private fun WorkingSpaceSettingsDialog(
                     Button(onClick = onChooseBackgroundImage, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)) { Text("Choose image") }
                     if (backgroundImageUri.isNotBlank()) Button(onClick = onRemoveBackgroundImage, colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = Gold)) { Text("Remove") }
                 }
+                if (backgroundImageUri.isNotBlank()) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(86.dp).clip(RoundedCornerShape(10.dp)),
+                        factory = { ctx -> ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageURI(Uri.parse(backgroundImageUri)) } },
+                        update = { it.setImageURI(Uri.parse(backgroundImageUri)) }
+                    )
+                }
                 Text("Image brightness overlay", color = Color.LightGray, fontSize = 11.sp)
                 Slider(value = backgroundDim, onValueChange = onBackgroundDimChange, valueRange = 0f..0.75f)
                 Spacer(Modifier.height(8.dp))
