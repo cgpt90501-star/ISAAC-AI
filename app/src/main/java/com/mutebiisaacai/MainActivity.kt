@@ -48,6 +48,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.*
@@ -3783,37 +3784,20 @@ fun IsaacApp() {
                                             GoldDark,
                                             RoundedCornerShape(12.dp)
                                         )
-                                        .combinedClickable(
-                                            onClick = {},
-                                            onLongClick = {
-                                                clipboard.setText(
-                                                    AnnotatedString(message.text)
-                                                )
-
-                                                Toast.makeText(
-                                                    context,
-                                                    "Message copied",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        )
                                         .padding(9.dp)
                                 ) {
                                     Column {
-                                        Text(
-                                            if (message.isMe) "YOU" else "ISAAC",
-                                            color = Gold,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text(if (message.isMe) "YOU" else "ISAAC", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            Text("COPY", color = Gold, fontSize = 10.sp, modifier = Modifier.clickable {
+                                                clipboard.setText(AnnotatedString(message.text))
+                                                Toast.makeText(context, "Message copied", Toast.LENGTH_SHORT).show()
+                                            }.padding(4.dp))
+                                        }
                                         Spacer(Modifier.height(5.dp))
-
-                                        Text(
-                                            message.text,
-                                            color = Color.White,
-                                            fontSize = 12.sp
-                                        )
+                                        SelectionContainer {
+                                            Text(message.text, color = Color.White, fontSize = 12.sp)
+                                        }
                                     }
                                 }
                             }
@@ -4099,7 +4083,7 @@ fun IsaacApp() {
     }
 
     if (showUpdatesPage) {
-        UpdatesNewsPage(dataSaver = workspaceDataSaver, onBack = { showUpdatesPage = false })
+        UpdatesNewsPage(dataSaver = workspaceDataSaver, refreshInterval = workspaceRefreshInterval, onBack = { showUpdatesPage = false })
     }
 
     // Dialog is drawn over the current screen; it does not replace the workspace.
@@ -4136,10 +4120,24 @@ fun IsaacApp() {
 }
 
 @Composable
-private fun UpdatesNewsPage(dataSaver: Boolean, onBack: () -> Unit) {
+private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, onBack: () -> Unit) {
     val categories = listOf("Top stories", "Uganda", "World", "Technology & AI", "Business", "Forex & Gold", "Sports", "Weather")
     var selectedCategory by remember { mutableStateOf("Top stories") }
     var refreshKey by remember { mutableIntStateOf(0) }
+    LaunchedEffect(selectedCategory, dataSaver, refreshInterval) {
+        val interval = when (refreshInterval) {
+            "15 minutes" -> 15L * 60L * 1000L
+            "30 minutes" -> 30L * 60L * 1000L
+            "1 hour" -> 60L * 60L * 1000L
+            else -> 0L
+        }
+        if (!dataSaver && interval > 0L) {
+            while (true) {
+                delay(interval)
+                refreshKey++
+            }
+        }
+    }
     val query = when (selectedCategory) {
         "Top stories" -> "Uganda world breaking news"
         "Uganda" -> "Uganda latest news"
