@@ -3,6 +3,8 @@ name: Build ISAAC APK
 
 on:
   push:
+    branches: [ main, connection-test-2026-12-08 ]
+  pull_request:
     branches: [ main ]
   workflow_dispatch:
 
