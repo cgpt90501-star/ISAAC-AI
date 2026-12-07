@@ -7,6 +7,7 @@ import android.graphics.Path
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 class IsaacAccessibilityService : AccessibilityService() {
 
@@ -48,6 +49,22 @@ class IsaacAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun getApplicationWindowRoots(): List<AccessibilityNodeInfo> {
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .forEach { window ->
+                    try { window.root?.let { roots.add(it) } } catch (_: Exception) { }
+                }
+        } catch (_: Exception) { }
+        if (roots.isEmpty()) {
+            try { rootInActiveWindow?.let { roots.add(it) } } catch (_: Exception) { }
+        }
+        // Prefer other apps before Isaac's own window so commands issued
+        // from Isaac can still target the companion app in split-screen.
+        return roots.sortedBy { it.packageName?.toString() == packageName }
+    }
+
     // =========================================================
     // ISAAC EYES: READ THE CURRENT PHONE SCREEN
     // =========================================================
@@ -56,25 +73,7 @@ class IsaacAccessibilityService : AccessibilityService() {
         // In split-screen mode Android can expose more than one interactive
         // window. Read every available window so Isaac can inspect the app
         // beside it, not only whichever pane currently has keyboard focus.
-        val roots = mutableListOf<AccessibilityNodeInfo>()
-        try {
-            windows.forEach { window ->
-                try {
-                    window.root?.let { roots.add(it) }
-                } catch (_: Exception) {
-                    // A window can disappear while Android is updating it.
-                }
-            }
-        } catch (_: Exception) {
-            // Fall back to the active window on devices that do not expose
-            // the interactive window collection.
-        }
-
-        if (roots.isEmpty()) {
-            try {
-                rootInActiveWindow?.let { roots.add(it) }
-            } catch (_: Exception) { }
-        }
+        val roots = getApplicationWindowRoots()
 
         if (roots.isEmpty()) return "I cannot access the current screen."
 
@@ -136,23 +135,15 @@ class IsaacAccessibilityService : AccessibilityService() {
 
         if (target.isBlank()) return false
 
-        val root = try {
-            rootInActiveWindow
-        } catch (_: Exception) {
-            null
-        } ?: return false
-
+        val roots = getApplicationWindowRoots()
+        if (roots.isEmpty()) return false
         try {
-            if (findAndClick(root, target, true)) {
-                return true
-            }
-
-            return findAndClick(root, target, false)
-
+            if (roots.any { findAndClick(it, target, true) }) return true
+            return roots.any { findAndClick(it, target, false) }
         } catch (_: Exception) {
             return false
         } finally {
-            releaseNode(root)
+            roots.forEach { root -> releaseNode(root) }
         }
     }
 
@@ -260,18 +251,14 @@ class IsaacAccessibilityService : AccessibilityService() {
     }
 
     private fun performScroll(action: Int): Boolean {
-        val root = try {
-            rootInActiveWindow
-        } catch (_: Exception) {
-            null
-        } ?: return false
-
+        val roots = getApplicationWindowRoots()
+        if (roots.isEmpty()) return false
         try {
-            return scrollNode(root, action)
+            return roots.any { root -> scrollNode(root, action) }
         } catch (_: Exception) {
             return false
         } finally {
-            releaseNode(root)
+            roots.forEach { root -> releaseNode(root) }
         }
     }
 
