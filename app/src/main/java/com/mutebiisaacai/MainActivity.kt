@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -562,6 +563,55 @@ private fun WorkspaceSettingSwitch(title: String, description: String, checked: 
             Text(description, color = Color.LightGray, fontSize = 10.sp)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun RichResponseContent(
+    content: String,
+    textColor: Color,
+    fontSize: Int,
+    textWeight: FontWeight,
+    onCopy: (String) -> Unit
+) {
+    val segments = remember(content) {
+        val pattern = Regex("\\x60\\x60\\x60([A-Za-z0-9_+-]*)\\s*\\n([\\s\\S]*?)\\x60\\x60\\x60")
+        val result = mutableListOf<Triple<Boolean, String, String>>()
+        var cursor = 0
+        pattern.findAll(content).forEach { match ->
+            if (match.range.first > cursor) result.add(Triple(false, "", content.substring(cursor, match.range.first)))
+            result.add(Triple(true, match.groupValues[1], match.groupValues[2]))
+            cursor = match.range.last + 1
+        }
+        if (cursor < content.length) result.add(Triple(false, "", content.substring(cursor)))
+        if (result.isEmpty()) result.add(Triple(false, "", content))
+        result
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        segments.forEach { (isCode, language, value) ->
+            if (isCode) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color(0xFF080808),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, GoldDark)
+                ) {
+                    Column(Modifier.padding(9.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(language.ifBlank { "CODE" }.uppercase(), color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("COPY CODE", color = Gold, fontSize = 10.sp, modifier = Modifier.clickable { onCopy(value) }.padding(3.dp))
+                        }
+                        SelectionContainer {
+                            Text(value.trimEnd(), color = Color(0xFFE8E8E8), fontSize = (fontSize - 1).coerceAtLeast(10).sp, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                }
+            } else if (value.isNotBlank()) {
+                SelectionContainer {
+                    Text(value, color = textColor, fontSize = fontSize.sp, fontWeight = textWeight)
+                }
+            }
+        }
     }
 }
 
@@ -3338,11 +3388,12 @@ fun IsaacApp() {
 
                             Spacer(Modifier.height(15.dp))
 
-                            Text(
-                                workspaceInfo,
-                                color = selectedWorkspaceTextColor(true),
-                                fontSize = workspaceTextSize.sp,
-                                fontWeight = selectedWorkspaceFontWeight()
+                            RichResponseContent(
+                                content = workspaceInfo,
+                                textColor = selectedWorkspaceTextColor(true),
+                                fontSize = workspaceTextSize,
+                                textWeight = selectedWorkspaceFontWeight(),
+                                onCopy = { clipboard.setText(AnnotatedString(it)) }
                             )
                             Spacer(Modifier.height(10.dp))
                             Button(onClick = { clipboard.setText(AnnotatedString(workspaceInfo)) }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)) {
@@ -3795,9 +3846,13 @@ fun IsaacApp() {
                                             }.padding(4.dp))
                                         }
                                         Spacer(Modifier.height(5.dp))
-                                        SelectionContainer {
-                                            Text(message.text, color = Color.White, fontSize = 12.sp)
-                                        }
+                                        RichResponseContent(
+                                            content = message.text,
+                                            textColor = Color.White,
+                                            fontSize = 12,
+                                            textWeight = FontWeight.Normal,
+                                            onCopy = { clipboard.setText(AnnotatedString(it)) }
+                                        )
                                     }
                                 }
                             }
