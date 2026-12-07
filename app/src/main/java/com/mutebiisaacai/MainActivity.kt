@@ -1218,10 +1218,21 @@ fun IsaacApp() {
                 true
             }
         } catch (e: Exception) {
-            reply(
-                "There was a problem opening $appName: ${e.localizedMessage ?: "Unknown error"}"
-            )
-            false
+            val fallbackIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (fallbackIntent != null) {
+                try {
+                    fallbackIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(fallbackIntent)
+                    reply("Split-screen could not be started. Opened $appName normally; Isaac's Accessibility Service can still observe supported screen text and controls if enabled.")
+                    true
+                } catch (fallbackError: Exception) {
+                    reply("There was a problem opening $appName: ${fallbackError.localizedMessage ?: "Unknown error"}")
+                    false
+                }
+            } else {
+                reply("There was a problem opening $appName: ${e.localizedMessage ?: "Unknown error"}")
+                false
+            }
         }
     }
 
@@ -1240,10 +1251,19 @@ fun IsaacApp() {
             reply("Asking Android to open ${app.label} beside Isaac. Split-screen depends on Android and the app.")
             true
         } catch (e: Exception) {
-            reply(
-                "There was a problem opening ${app.label}: ${e.localizedMessage ?: "Unknown error"}"
-            )
-            false
+            try {
+                val fallbackIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    component = app.componentName
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(fallbackIntent)
+                reply("Split-screen could not be started. Opened ${app.label} normally; Isaac's Accessibility Service can still observe supported screen text and controls if enabled.")
+                true
+            } catch (fallbackError: Exception) {
+                reply("There was a problem opening ${app.label}: ${fallbackError.localizedMessage ?: "Unknown error"}")
+                false
+            }
         }
     }
 
@@ -4228,8 +4248,8 @@ private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, onBack:
         key(selectedCategory, refreshKey) {
             AndroidView(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), factory = { ctx ->
                 WebView(ctx).apply {
-                    settings.javaScriptEnabled = false
-                    settings.domStorageEnabled = false
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
                     webViewClient = WebViewClient()
                     loadUrl(newsUrl)
                 }
