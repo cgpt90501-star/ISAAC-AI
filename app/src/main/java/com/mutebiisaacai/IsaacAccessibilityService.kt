@@ -327,9 +327,9 @@ class IsaacAccessibilityService : AccessibilityService() {
 
         return dispatchSwipe(
             width * 0.50f,
-            height * 0.78f,
+            height * 0.92f,
             width * 0.50f,
-            height * 0.30f
+            height * 0.08f
         )
     }
 
@@ -339,9 +339,9 @@ class IsaacAccessibilityService : AccessibilityService() {
 
         return dispatchSwipe(
             width * 0.50f,
-            height * 0.30f,
+            height * 0.08f,
             width * 0.50f,
-            height * 0.78f
+            height * 0.92f
         )
     }
 

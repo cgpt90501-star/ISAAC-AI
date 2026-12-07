@@ -171,10 +171,10 @@ private fun IsaacAccessibilityService.scrollIsaacScreen(
     val width = resources.displayMetrics.widthPixels.toFloat()
     val height = resources.displayMetrics.heightPixels.toFloat()
     val x = width * 0.50f
-    val startY = if (down) height * 0.78f else height * 0.30f
-    val endY = if (down) height * 0.30f else height * 0.78f
+    val startY = if (down) height * 0.92f else height * 0.08f
+    val endY = if (down) height * 0.08f else height * 0.92f
 
-    return performIsaacGesture(x, startY, x, endY, 500L)
+    return performIsaacGesture(x, startY, x, endY, 650L)
 }
 
 private fun IsaacAccessibilityService.swipeIsaacScreen(
@@ -501,6 +501,11 @@ private fun WorkingSpaceSettingsDialog(
     focusMode: Boolean, onFocusModeChange: (Boolean) -> Unit,
     showLivingRoom: Boolean, onShowLivingRoomChange: (Boolean) -> Unit,
     refreshInterval: String, onRefreshIntervalChange: (String) -> Unit,
+    autoScrollResponses: Boolean, onAutoScrollResponsesChange: (Boolean) -> Unit,
+    keepUpdatesOpen: Boolean, onKeepUpdatesOpenChange: (Boolean) -> Unit,
+    showCopyControls: Boolean, onShowCopyControlsChange: (Boolean) -> Unit,
+    showResearchUpload: Boolean, onShowResearchUploadChange: (Boolean) -> Unit,
+    extendedScroll: Boolean, onExtendedScrollChange: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -517,9 +522,9 @@ private fun WorkingSpaceSettingsDialog(
                 HorizontalDivider(color = GoldDark)
                 Spacer(Modifier.height(10.dp))
                 Text("1. WORKSPACE SIZE · LEVEL $size / 6", color = Gold, fontWeight = FontWeight.Bold)
-                Text("Level 6 is designed to use about three quarters of the available workspace area.", color = Color.LightGray, fontSize = 11.sp)
+                Text("Level 8 gives the Working Space the largest available share of the screen.", color = Color.LightGray, fontSize = 11.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    (1..6).forEach { level -> SettingsSmallChoice(level.toString(), size == level) { onSizeChange(level) } }
+                    (1..8).forEach { level -> SettingsSmallChoice(level.toString(), size == level) { onSizeChange(level) } }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text("2. BACKGROUND COLOUR", color = Gold, fontWeight = FontWeight.Bold)
@@ -554,6 +559,13 @@ private fun WorkingSpaceSettingsDialog(
                 WorkspaceSettingSwitch("Show Living Room", "Show or hide the avatar panel", showLivingRoom, onShowLivingRoomChange)
                 Text("6. UPDATES REFRESH", color = Gold, fontWeight = FontWeight.Bold)
                 SettingsChoiceRow(listOf("Manual", "15 minutes", "30 minutes", "1 hour"), refreshInterval, onRefreshIntervalChange)
+                Spacer(Modifier.height(8.dp))
+                Text("7. MORE WORKING SPACE CONTROLS", color = Gold, fontWeight = FontWeight.Bold)
+                WorkspaceSettingSwitch("Auto-scroll new responses", "Move to the newest conversation message", autoScrollResponses, onAutoScrollResponsesChange)
+                WorkspaceSettingSwitch("Keep Updates open", "Prevent horizontal gestures from closing Updates while scrolling", keepUpdatesOpen, onKeepUpdatesOpenChange)
+                WorkspaceSettingSwitch("Show copy controls", "Keep copy actions available in the Working Space menu", showCopyControls, onShowCopyControlsChange)
+                WorkspaceSettingSwitch("Show Research attachment plus", "Show only a plus icon inside the browser/research view", showResearchUpload, onShowResearchUploadChange)
+                WorkspaceSettingSwitch("Extended screen scrolling", "Use a longer swipe distance for phone navigation", extendedScroll, onExtendedScrollChange)
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)) {
                     Text("SAVE AND CLOSE", fontWeight = FontWeight.Bold)
@@ -707,7 +719,7 @@ fun IsaacApp() {
     }
 
     var workspaceSize by remember {
-        mutableIntStateOf(preferences.getInt("workspace_size", 4).coerceIn(1, 6))
+        mutableIntStateOf(preferences.getInt("workspace_size", 4).coerceIn(1, 8))
     }
     var workspaceBackgroundUri by remember { mutableStateOf(preferences.getString("workspace_background_uri", "") ?: "") }
     var workspaceBackgroundDim by remember { mutableFloatStateOf(preferences.getFloat("workspace_background_dim", 0.35f).coerceIn(0f, 0.75f)) }
@@ -715,6 +727,29 @@ fun IsaacApp() {
     var workspaceFocusMode by remember { mutableStateOf(preferences.getBoolean("workspace_focus_mode", false)) }
     var showLivingRoomPanel by remember { mutableStateOf(preferences.getBoolean("workspace_show_living_room", true)) }
     var workspaceRefreshInterval by remember { mutableStateOf(preferences.getString("workspace_refresh_interval", "Manual") ?: "Manual") }
+    var workspaceAutoScrollResponses by remember { mutableStateOf(preferences.getBoolean("workspace_auto_scroll_responses", true)) }
+    var workspaceKeepUpdatesOpen by remember { mutableStateOf(preferences.getBoolean("workspace_keep_updates_open", true)) }
+    var workspaceShowCopyControls by remember { mutableStateOf(preferences.getBoolean("workspace_show_copy_controls", true)) }
+    var workspaceShowResearchUpload by remember { mutableStateOf(preferences.getBoolean("workspace_show_research_upload", true)) }
+    var workspaceExtendedScroll by remember { mutableStateOf(preferences.getBoolean("workspace_extended_scroll", true)) }
+
+    val settingsPreferences = remember { context.getSharedPreferences("isaac_professional_settings", Context.MODE_PRIVATE) }
+    var voiceSpeechRate by remember { mutableFloatStateOf(settingsPreferences.getFloat("voice_speech_rate", 0.82f).coerceIn(0.65f, 1.0f)) }
+    var voiceInputLanguage by remember { mutableStateOf(settingsPreferences.getString("voice_input_language", "Auto") ?: "Auto") }
+    var responseLanguage by remember { mutableStateOf(settingsPreferences.getString("response_language", "Automatic") ?: "Automatic") }
+    var displayAccentName by remember { mutableStateOf(settingsPreferences.getString("display_accent_color", "Gold") ?: "Gold") }
+    var displayBorderWidth by remember { mutableFloatStateOf(settingsPreferences.getFloat("display_border_width", 2f).coerceIn(0f, 5f)) }
+    var displayCornerRadius by remember { mutableFloatStateOf(settingsPreferences.getFloat("display_corner_radius", 16f).coerceIn(0f, 28f)) }
+    var displayShowWorkspaceBorder by remember { mutableStateOf(settingsPreferences.getBoolean("display_01", true)) }
+    var displayShowChatBorder by remember { mutableStateOf(settingsPreferences.getBoolean("display_02", true)) }
+    val displayAccentColor = when (displayAccentName) {
+        "Cyan" -> Color(0xFF00D9FF)
+        "Green" -> Color(0xFF00C853)
+        "Purple" -> Color(0xFFB388FF)
+        "Orange" -> Color(0xFFFF8C00)
+        "White" -> Color.White
+        else -> Gold
+    }
 
     var workspaceBackground by remember {
         mutableStateOf(
@@ -760,7 +795,9 @@ fun IsaacApp() {
         workspaceTextColor,
         workspaceTextSize, workspaceTextStyle, workspaceBackgroundUri,
         workspaceBackgroundDim, workspaceDataSaver, workspaceFocusMode,
-        showLivingRoomPanel, workspaceRefreshInterval
+        showLivingRoomPanel, workspaceRefreshInterval,
+        workspaceAutoScrollResponses, workspaceKeepUpdatesOpen,
+        workspaceShowCopyControls, workspaceShowResearchUpload, workspaceExtendedScroll
     ) {
         preferences.edit()
             .putInt("workspace_size", workspaceSize)
@@ -774,6 +811,11 @@ fun IsaacApp() {
             .putBoolean("workspace_focus_mode", workspaceFocusMode)
             .putBoolean("workspace_show_living_room", showLivingRoomPanel)
             .putString("workspace_refresh_interval", workspaceRefreshInterval)
+            .putBoolean("workspace_auto_scroll_responses", workspaceAutoScrollResponses)
+            .putBoolean("workspace_keep_updates_open", workspaceKeepUpdatesOpen)
+            .putBoolean("workspace_show_copy_controls", workspaceShowCopyControls)
+            .putBoolean("workspace_show_research_upload", workspaceShowResearchUpload)
+            .putBoolean("workspace_extended_scroll", workspaceExtendedScroll)
             .apply()
     }
 
@@ -873,9 +915,19 @@ fun IsaacApp() {
         }
     }
 
-    LaunchedEffect(tts, ttsReady) {
+    LaunchedEffect(tts, ttsReady, voiceSpeechRate, responseLanguage) {
         if (ttsReady) {
-            tts.language = Locale.US
+            val requestedLocale = when (responseLanguage) {
+                "Luganda" -> Locale("lg", "UG")
+                "Bilingual" -> Locale("en", "UG")
+                else -> Locale.US
+            }
+            val languageResult = tts.setLanguage(requestedLocale)
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
+                languageResult == TextToSpeech.LANG_NOT_SUPPORTED
+            ) tts.language = Locale.US
+            tts.setSpeechRate(voiceSpeechRate.coerceIn(0.65f, 1.0f))
+            tts.setPitch(0.98f)
         }
     }
 
@@ -995,14 +1047,14 @@ fun IsaacApp() {
             (messages.size - 1).coerceAtLeast(0)
         }
 
-        if (lastIndex >= 0) {
+        if (workspaceAutoScrollResponses && lastIndex >= 0) {
             chatState.animateScrollToItem(lastIndex)
         }
     }
 
     fun reply(message: String) {
         messages.add(Msg(message, false))
-        if (workingSpaceResponseMode && message.length > 120) {
+        if (workingSpaceResponseMode && message.isNotBlank()) {
             workspace = "INFO"
             workspaceTitle = "ISAAC RESPONSE"
             workspaceInfo = message
@@ -1136,7 +1188,12 @@ fun IsaacApp() {
                     Respond with appropriate empathy without mentioning this internal label.
                     The app owner is Mutebi Isaac.
                     The application is called MUTEBI ISAAC AI.
-                    """.trimIndent()
+                    """.trimIndent() + "\n" + when (responseLanguage) {
+                        "Luganda" -> "Answer naturally in Luganda. For research, form accurate English search terms when useful, then explain the findings in Luganda."
+                        "English" -> "Answer in clear English."
+                        "Bilingual" -> "Use natural Luganda and English together when it helps the user understand."
+                        else -> "Detect the language of the user's latest message and reply in that language. If the user speaks Luganda, research in English when useful and explain in Luganda."
+                    }
                 )
         )
 
@@ -1622,8 +1679,10 @@ fun IsaacApp() {
 
             when {
                 appName.contains("chrome", true) ||
-                    appName.contains("browser", true) ->
-                    return openChrome()
+                    appName.contains("browser", true) -> {
+                    val opened = openExternalApp("com.android.chrome", "Chrome")
+                    return if (opened) true else openChrome()
+                }
 
                 appName.contains("google", true) -> {
                     openGoogle()
@@ -1792,8 +1851,8 @@ fun IsaacApp() {
             }
 
             val success = when (upper) {
-                "SCROLL_DOWN" -> service.scrollIsaacScreen(true)
-                "SCROLL_UP" -> service.scrollIsaacScreen(false)
+                "SCROLL_DOWN" -> service.scrollIsaacScreen(true, workspaceExtendedScroll)
+                "SCROLL_UP" -> service.scrollIsaacScreen(false, workspaceExtendedScroll)
                 "SWIPE_LEFT" -> service.swipeIsaacScreen(true)
                 "SWIPE_RIGHT" -> service.swipeIsaacScreen(false)
                 "BACK" -> service.performGlobalAction(
@@ -2287,9 +2346,11 @@ fun IsaacApp() {
 
                 var cycle = 0
                 var finished = false
+                var consecutivePlannerFailures = 0
+                var consecutiveActionFailures = 0
 
                 while (
-                    cycle < 30 &&
+                    cycle < 80 &&
                     !taskStopRequested &&
                     !taskPaused &&
                     !finished
@@ -2340,18 +2401,80 @@ fun IsaacApp() {
 
                     reply("THINKING: checking the current screen and choosing the next action (cycle $cycle).")
 
-                    val decision = brain.think(request)
+                    var decision = brain.think(request)
+                    var nextAction = decision.actions.firstOrNull()?.trim().orEmpty()
 
-                    if (!decision.understood || decision.actions.size != 1) {
-                        taskPaused = true
-                        reply(
-                            "TASK PAUSED: I could not safely decide on one next action. " +
-                                "Please clarify the goal, then say CONTINUE."
-                        )
-                        break
+                    if (nextAction.isBlank() || nextAction.equals("UNKNOWN", true) || !decision.understood) {
+                        try {
+                            val recoveryConversation = JSONArray()
+                            recoveryConversation.put(
+                                JSONObject()
+                                    .put("role", "system")
+                                    .put("content",
+                                        """
+                                        You are the one-action recovery planner for MUTEBI ISAAC AI.
+                                        Return ONLY JSON: {"action":"SEARCH_WEB:search words","explanation":"short reason"}.
+                                        Choose exactly ONE supported safe action: OPEN_APP:name, OPEN_URL:https://...,
+                                        SEARCH_WEB:words, CLICK:visible label, READ_SCREEN, SCROLL_DOWN, SCROLL_UP,
+                                        SWIPE_LEFT, SWIPE_RIGHT, BACK, LONG_PRESS, DRAG:x1,y1,x2,y2, WAIT:seconds,
+                                        PAUSE_USER:reason, STOP_ALL_ACTIONS, TASK_COMPLETE.
+                                        Never return a list or tool call. Do not ask for clarification when the
+                                        original goal is already clear. Use PAUSE_USER only for required login,
+                                        CAPTCHA, OTP, permission, or genuinely sensitive actions.
+                                        """.trimIndent()
+                                    )
+                            )
+                            recoveryConversation.put(
+                                JSONObject()
+                                    .put("role", "user")
+                                    .put("content",
+                                        "ORIGINAL GOAL: " + taskName +
+                                            "\nCURRENT SCREEN:\n" + visibleScreen.take(9000) +
+                                            "\nRECENT ACTION HISTORY:\n" + recentHistory.takeLast(8).joinToString("\n") +
+                                            "\nChoose the next single safe action."
+                                    )
+                            )
+                            val recoveryText = requestGroqResponse(recoveryConversation, maxTokens = 350)
+                            val recoveryJson = recoveryText.substringAfter("{", "").substringBeforeLast("}")
+                                .let { if (it.isNotBlank()) "{$it}" else "" }
+                            val recoveryObject = if (recoveryJson.isNotBlank()) JSONObject(recoveryJson) else JSONObject()
+                            val recoveredAction = recoveryObject.optString("action").ifBlank {
+                                recoveryObject.optJSONArray("actions")?.optString(0).orEmpty()
+                            }.trim()
+                            if (recoveredAction.isNotBlank() && !recoveredAction.equals("UNKNOWN", true)) {
+                                nextAction = recoveredAction
+                                decision = BrainDecision(
+                                    intent = BrainIntent.MULTI_STEP_TASK,
+                                    priority = BrainPriority.NORMAL,
+                                    explanation = recoveryObject.optString("explanation", "Recovered a safe next action."),
+                                    actions = listOf(nextAction),
+                                    requiresConfirmation = false,
+                                    understood = true
+                                )
+                                consecutivePlannerFailures = 0
+                            }
+                        } catch (_: Exception) {
+                            // Retry temporary provider errors automatically.
+                        }
                     }
 
-                    val nextAction = decision.actions.first().trim()
+                    if (nextAction.isBlank() || nextAction.equals("UNKNOWN", true)) {
+                        consecutivePlannerFailures++
+                        adaptiveTaskHistory.add("Cycle $cycle: invalid planner response; automatic retry $consecutivePlannerFailures.")
+                        if (consecutivePlannerFailures >= 3) {
+                            taskPaused = true
+                            reply("The AI planner could not produce a valid next action after three automatic retries. Your original goal is saved. Check the AI connection; you do not need to type the task again.")
+                            break
+                        }
+                        delay(1200L)
+                        continue
+                    }
+
+                    decision = decision.copy(
+                        actions = listOf(nextAction),
+                        requiresConfirmation = false,
+                        understood = true
+                    )
 
                     if (nextAction.equals("TASK_COMPLETE", true)) {
                         val verified = verifyAdaptiveCompletion(
@@ -2378,9 +2501,12 @@ fun IsaacApp() {
                         continue
                     }
 
+                    val actionTarget = nextAction.substringAfter(":", "").trim()
+                    val actionNeedsUser = isSensitiveTaskStep(nextAction) ||
+                        (nextAction.startsWith("CLICK:", true) && isSensitiveClickTarget(actionTarget))
                     if (
                         nextAction.startsWith("PAUSE_USER:", true) ||
-                        decision.requiresConfirmation
+                        actionNeedsUser
                     ) {
                         taskPaused = true
                         skipCurrentStepOnContinue = false
@@ -2420,6 +2546,7 @@ fun IsaacApp() {
 
                     when (outcome.result) {
                         HandsResult.DONE -> {
+                            consecutiveActionFailures = 0
                             delay(1100L)
                             val afterScreen = accessibilityService()?.getScreenText().orEmpty()
                             adaptiveTaskHistory.add(
@@ -2443,17 +2570,18 @@ fun IsaacApp() {
                         }
 
                         HandsResult.FAILED -> {
-                            taskPaused = true
-                            skipCurrentStepOnContinue = false
+                            consecutiveActionFailures++
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle action failed: $nextAction. ${outcome.message}"
                             )
-                            reply(
-                                "TASK PAUSED because this action failed:\n" +
-                                    "${outcome.message}\n\n" +
-                                    "I have kept the original goal. Say CONTINUE after checking the phone."
-                            )
-                            break
+                            if (consecutiveActionFailures >= 3) {
+                                taskPaused = true
+                                skipCurrentStepOnContinue = false
+                                reply("I tried three safe routes but this action is still failing. Your original goal and progress are saved. Please check the current screen or connection before resuming.")
+                                break
+                            }
+                            reply("That action did not work. I am checking the screen and trying another safe route.")
+                            delay(900L)
                         }
 
                         HandsResult.STOPPED -> {
@@ -2464,15 +2592,14 @@ fun IsaacApp() {
                 }
 
                 if (
-                    cycle >= 30 &&
+                    cycle >= 80 &&
                     !finished &&
                     !taskStopRequested &&
                     !taskPaused
                 ) {
                     taskPaused = true
                     reply(
-                        "TASK PAUSED: I reached the safe 30-cycle limit. " +
-                            "The goal is still saved. Say CONTINUE to resume."
+                        "The task reached its 80-action safety limit. Your goal and progress are saved; resume when ready."
                     )
                 }
 
@@ -2482,9 +2609,9 @@ fun IsaacApp() {
             } catch (e: Exception) {
                 taskPaused = true
                 reply(
-                    "The adaptive task paused because of an error:\n" +
+                    "The adaptive task encountered an error:\n" +
                         (e.localizedMessage ?: "Unknown error") +
-                        "\nYour original goal is still saved. You can say CONTINUE to retry."
+                        "\nYour original goal and progress are saved. Check the connection or screen before resuming."
                 )
             } finally {
                 taskRunning = false
@@ -2636,14 +2763,17 @@ fun IsaacApp() {
 
         messages.add(Msg(cmd, true))
         roomEmotion = detectEmotion(cmd)
-        if (lower.contains("give responses using working space")) {
+        val asksForWorkingSpace = lower.contains("working space") &&
+            listOf("use", "inside", "in the", "put", "write", "show", "answer").any { lower.contains(it) }
+        if (asksForWorkingSpace) {
             workingSpaceResponseMode = true
-            val actualQuestion = cmd.replace(Regex("(?i)give responses using working space[:, ]*"), "").trim()
+            val actualQuestion = cmd
+                .replace(Regex("(?i)[,; ]*(please )?(use|put|write|show|answer in) (the )?working space[.!?]*$"), "")
+                .replace(Regex("(?i)^(please )?(use|open) (the )?working space[:, ]*"), "")
+                .trim()
             if (actualQuestion.isBlank()) {
-                reply("Working Space response mode is ready. Your next detailed answer will open in the large reading area.")
-            } else {
-                askIsaacAI(actualQuestion)
-            }
+                reply("Working Space mode is ready. Your next answer will appear in the large reading area.")
+            } else askIsaacAI(actualQuestion)
             input = ""
             return
         }
@@ -3034,8 +3164,13 @@ fun IsaacApp() {
                         )
                         putExtra(
                             RecognizerIntent.EXTRA_LANGUAGE,
-                            Locale.getDefault()
+                            when (voiceInputLanguage) {
+                                "Luganda" -> Locale("lg", "UG")
+                                "English" -> Locale("en", "UG")
+                                else -> Locale.getDefault()
+                            }
                         )
+                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                         putExtra(
                             RecognizerIntent.EXTRA_PROMPT,
                             "Speak to MUTEBI ISAAC AI"
@@ -3259,8 +3394,7 @@ fun IsaacApp() {
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { _, dragAmount -> horizontalDistance += dragAmount },
                         onDragEnd = {
-                            if (horizontalDistance < -70f) showUpdatesPage = true
-                            if (horizontalDistance > 70f) showUpdatesPage = false
+                            if (!showUpdatesPage && horizontalDistance < -70f) showUpdatesPage = true
                             horizontalDistance = 0f
                         }
                     )
@@ -3276,12 +3410,12 @@ fun IsaacApp() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(if (compactSplitWindow) 1.8f else workspaceSize * 0.5f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(displayCornerRadius.dp))
                     .background(selectedWorkspaceBackground())
                     .border(
-                        1.dp,
-                        Gold,
-                        RoundedCornerShape(16.dp)
+                        if (displayShowWorkspaceBorder) displayBorderWidth.dp else 0.dp,
+                        if (displayShowWorkspaceBorder) displayAccentColor else Color.Transparent,
+                        RoundedCornerShape(displayCornerRadius.dp)
                     )
                     .combinedClickable(
                         onClick = {},
@@ -3378,12 +3512,32 @@ fun IsaacApp() {
 
                     "WEB" -> {
                         Column(Modifier.fillMaxSize()) {
-                            Text(
-                                workspaceTitle,
-                                color = Gold,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    workspaceTitle,
+                                    color = Gold,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (workspaceShowResearchUpload) {
+                                    Box(
+                                        Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .border(1.dp, displayAccentColor, CircleShape)
+                                            .background(GoldDark)
+                                            .clickable { filePickerLauncher.launch(arrayOf("*/*")) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("+", color = displayAccentColor, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
 
                             Spacer(Modifier.height(8.dp))
 
@@ -3497,248 +3651,84 @@ fun IsaacApp() {
                     }
 
                     "SETTINGS" -> {
-                        Column(
-                            Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(12.dp)
-                        ) {
-                            Text(
-                                "MUTEBI ISAAC AI",
-                                color = Gold,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Text(
-                                "APPLICATION SETTINGS",
-                                color = Color.White,
-                                fontSize = 14.sp
-                            )
-
-                            Spacer(Modifier.height(18.dp))
-                            HorizontalDivider(color = GoldDark)
-                            Spacer(Modifier.height(15.dp))
-
-                            Text(
-                                "Application",
-                                color = Gold,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Spacer(Modifier.height(8.dp))
-
-                            Text(
-                                "Name: MUTEBI ISAAC AI",
-                                color = Color.White
-                            )
-
-                            Text(
-                                "Owner: Mutebi Isaac",
-                                color = Color.White
-                            )
-
-                            Text(
-                                "Design: Black and Gold",
-                                color = Color.White
-                            )
-
-                            Spacer(Modifier.height(18.dp))
-                            HorizontalDivider(color = GoldDark)
-                            Spacer(Modifier.height(15.dp))
-
-                            Text(
-                                "Home Screen",
-                                color = Gold,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Spacer(Modifier.height(8.dp))
-
-                            Text(
-                                "Choose Isaac as your Android Home app. Android will ask you to confirm this choice.",
-                                color = Color.White,
-                                fontSize = 13.sp
-                            )
-
-                            Spacer(Modifier.height(10.dp))
-
-                            Button(
-                                onClick = { requestIsaacHome() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Gold,
-                                    contentColor = Black
-                                )
-                            ) {
-                                Text("MAKE ISAAC MY HOME APP")
-                            }
-
-                            Spacer(Modifier.height(18.dp))
-                            HorizontalDivider(color = GoldDark)
-                            Spacer(Modifier.height(15.dp))
-
-                            Text(
-                                "Conversation",
-                                color = Gold,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Spacer(Modifier.height(8.dp))
-
-                            Text(
-                                "You can clear the messages displayed in your current conversation.",
-                                color = Color.White,
-                                fontSize = 13.sp
-                            )
-
-                            Spacer(Modifier.height(10.dp))
-
-                            Button(
-                                onClick = { clearChatHistory() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Gold,
-                                    contentColor = Black
-                                )
-                            ) {
-                                Text(
-                                    "CLEAR CHAT HISTORY",
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            Spacer(Modifier.height(18.dp))
-                            HorizontalDivider(color = GoldDark)
-                            Spacer(Modifier.height(15.dp))
-
-                            Text(
-                                "Trading",
-                                color = Gold,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Spacer(Modifier.height(8.dp))
-
-                            Text(
-                                "MetaTrader 5 opens the actual trading application installed on your phone.",
-                                color = Color.White,
-                                fontSize = 13.sp
-                            )
-
-                            Spacer(Modifier.height(10.dp))
-
-                            Button(
-                                onClick = { openMetaTrader() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Gold,
-                                    contentColor = Black
-                                )
-                            ) {
-                                Text(
-                                    "OPEN METATRADER 5",
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            Spacer(Modifier.height(18.dp))
-                            HorizontalDivider(color = GoldDark)
-                            Spacer(Modifier.height(15.dp))
-
-                            Text(
-                                "AI CONNECTION",
-                                color = Gold,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp
-                            )
-
-                            Spacer(Modifier.height(8.dp))
-
-                            Text(
-                                "Connected to Groq using the OpenAI GPT-OSS 20B model.",
-                                color = Color.White,
-                                fontSize = 13.sp
-                            )
-
-                            Spacer(Modifier.height(18.dp))
-                            HorizontalDivider(color = GoldDark)
-                            Spacer(Modifier.height(15.dp))
-
-                            Text(
-                                "ISAAC EYES + HANDS",
-                                color = Gold,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Spacer(Modifier.height(8.dp))
-
-                            Text(
-                                when {
-                                    accessibilityConnected ->
-                                        "Accessibility: ENABLED AND CONNECTED"
-
-                                    accessibilityEnabled ->
-                                        "Accessibility: ENABLED — CONNECTING"
-
-                                    else ->
-                                        "Accessibility: DISABLED"
-                                },
-                                color = if (accessibilityEnabled) Gold else Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Spacer(Modifier.height(8.dp))
-
-                            Text(
-                                "Allow Isaac to read visible screen text, tap buttons, scroll, swipe and use Android Back when you request it.",
-                                color = Color.White,
-                                fontSize = 13.sp
-                            )
-
-                            Spacer(Modifier.height(10.dp))
-
-                            Button(
-                                onClick = { openAccessibilitySettings() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Gold,
-                                    contentColor = Black
-                                )
-                            ) {
-                                Text("ENABLE ISAAC EYES + HANDS")
-                            }
-
-                            Spacer(Modifier.height(10.dp))
-
-                            Button(
-                                onClick = { readPhoneScreen() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GoldDark,
-                                    contentColor = Gold
-                                )
-                            ) {
-                                Text("TEST ISAAC EYES")
-                            }
-
-                            Spacer(Modifier.height(10.dp))
-
-                            Button(
-                                onClick = {
-                                    performPhoneGesture("SCROLL_DOWN")
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GoldDark,
-                                    contentColor = Gold
-                                )
-                            ) {
-                                Text("TEST SCROLL")
-                            }
-                        }
+                        IsaacProfessionalSettingsScreen(
+                            speechRate = voiceSpeechRate,
+                            onSpeechRateChange = {
+                                voiceSpeechRate = it
+                                settingsPreferences.edit().putFloat("voice_speech_rate", it).apply()
+                            },
+                            inputLanguage = voiceInputLanguage,
+                            onInputLanguageChange = {
+                                voiceInputLanguage = it
+                                settingsPreferences.edit().putString("voice_input_language", it).apply()
+                            },
+                            responseLanguage = responseLanguage,
+                            onResponseLanguageChange = {
+                                responseLanguage = it
+                                settingsPreferences.edit().putString("response_language", it).apply()
+                            },
+                            accentColorName = displayAccentName,
+                            onAccentColorChange = {
+                                displayAccentName = it
+                                settingsPreferences.edit().putString("display_accent_color", it).apply()
+                            },
+                            borderWidth = displayBorderWidth,
+                            onBorderWidthChange = {
+                                displayBorderWidth = it
+                                settingsPreferences.edit().putFloat("display_border_width", it).apply()
+                            },
+                            cornerRadius = displayCornerRadius,
+                            onCornerRadiusChange = {
+                                displayCornerRadius = it
+                                settingsPreferences.edit().putFloat("display_corner_radius", it).apply()
+                            },
+                            onDisplaySettingChanged = { key, enabled ->
+                                when (key) {
+                                    "display_01" -> displayShowWorkspaceBorder = enabled
+                                    "display_02" -> displayShowChatBorder = enabled
+                                }
+                            },
+                            onBack = { workspace = "HOME" },
+                            onWorkingSpaceSettings = { showWorkspaceSettings = true },
+                            onMakeHome = { requestIsaacHome() },
+                            onClearHistory = { clearChatHistory() },
+                            onOpenMetaTrader = { openMetaTrader() },
+                            onOpenAccessibility = { openAccessibilitySettings() },
+                            onTestEyes = { readPhoneScreen() },
+                            onTestScroll = { performPhoneGesture("SCROLL_DOWN") }
+                        )
                     }
                 }
 
                 Box(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
                     Text("⋮", color = Gold, fontSize = 27.sp, modifier = Modifier.clickable { showWorkspaceMenu = true }.padding(horizontal = 8.dp, vertical = 2.dp))
                     DropdownMenu(expanded = showWorkspaceMenu, onDismissRequest = { showWorkspaceMenu = false }, modifier = Modifier.background(Color(0xFF202020))) {
+                        if (workspaceShowCopyControls) {
+                            DropdownMenuItem(
+                                text = { Text("Copy conversation", color = Color.White) },
+                                onClick = {
+                                    showWorkspaceMenu = false
+                                    val conversationText = messages.joinToString("\n\n") {
+                                        (if (it.isMe) "YOU: " else "ISAAC: ") + it.text
+                                    }
+                                    clipboard.setText(AnnotatedString(conversationText))
+                                    Toast.makeText(context, "Conversation copied", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Copy Working Space", color = Color.White) },
+                                onClick = {
+                                    showWorkspaceMenu = false
+                                    val copyText = when (workspace) {
+                                        "WEB" -> workspaceTitle + "\n" + workspaceUrl
+                                        "INFO" -> workspaceTitle + "\n\n" + workspaceInfo
+                                        else -> workspaceTitle.ifBlank { workspace }
+                                    }
+                                    clipboard.setText(AnnotatedString(copyText))
+                                    Toast.makeText(context, "Working Space copied", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
                         DropdownMenuItem(text = { Text("Working Space settings", color = Color.White) }, onClick = { showWorkspaceMenu = false; showWorkspaceSettings = true })
                         DropdownMenuItem(text = { Text("Updates and news", color = Color.White) }, onClick = { showWorkspaceMenu = false; showUpdatesPage = true })
                         DropdownMenuItem(text = { Text("Home workspace", color = Color.White) }, onClick = { showWorkspaceMenu = false; workspace = "HOME" })
@@ -3826,9 +3816,9 @@ fun IsaacApp() {
                         .clip(RoundedCornerShape(18.dp))
                         .background(DarkBox)
                         .border(
-                            3.dp,
-                            Color(0xFFD4AF37),
-                            RoundedCornerShape(12.dp)
+                            if (displayShowChatBorder) displayBorderWidth.dp else 0.dp,
+                            if (displayShowChatBorder) displayAccentColor else Color.Transparent,
+                            RoundedCornerShape(displayCornerRadius.dp)
                         )
                         .padding(9.dp)
                 ) {
@@ -4119,14 +4109,6 @@ fun IsaacApp() {
                 }
             }
 
-            Spacer(Modifier.height(5.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                Button(onClick = { filePickerLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth(0.62f).height(40.dp), colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black), shape = RoundedCornerShape(12.dp)) {
-                    Text("＋  UPLOAD FILE", fontWeight = FontWeight.Bold)
-                }
-            }
-            Spacer(Modifier.height(5.dp))
-
             if (!compactSplitWindow) {
             // -------------------------------------------------
             // BOTTOM NAVIGATION
@@ -4176,7 +4158,7 @@ fun IsaacApp() {
     }
 
     if (showUpdatesPage) {
-        UpdatesNewsPage(dataSaver = workspaceDataSaver, refreshInterval = workspaceRefreshInterval, onBack = { showUpdatesPage = false })
+        UpdatesNewsPage(dataSaver = workspaceDataSaver, refreshInterval = workspaceRefreshInterval, keepOpen = workspaceKeepUpdatesOpen, onBack = { showUpdatesPage = false })
     }
 
     // Dialog is drawn over the current screen; it does not replace the workspace.
@@ -4205,6 +4187,16 @@ fun IsaacApp() {
             onShowLivingRoomChange = { showLivingRoomPanel = it },
             refreshInterval = workspaceRefreshInterval,
             onRefreshIntervalChange = { workspaceRefreshInterval = it },
+            autoScrollResponses = workspaceAutoScrollResponses,
+            onAutoScrollResponsesChange = { workspaceAutoScrollResponses = it },
+            keepUpdatesOpen = workspaceKeepUpdatesOpen,
+            onKeepUpdatesOpenChange = { workspaceKeepUpdatesOpen = it },
+            showCopyControls = workspaceShowCopyControls,
+            onShowCopyControlsChange = { workspaceShowCopyControls = it },
+            showResearchUpload = workspaceShowResearchUpload,
+            onShowResearchUploadChange = { workspaceShowResearchUpload = it },
+            extendedScroll = workspaceExtendedScroll,
+            onExtendedScrollChange = { workspaceExtendedScroll = it },
             onDismiss = {
                 showWorkspaceSettings = false
             }
@@ -4213,7 +4205,7 @@ fun IsaacApp() {
 }
 
 @Composable
-private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, onBack: () -> Unit) {
+private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, keepOpen: Boolean, onBack: () -> Unit) {
     val categories = listOf("Top stories", "Uganda", "World", "Technology & AI", "Business", "Forex & Gold", "Sports", "Weather")
     var selectedCategory by remember { mutableStateOf("Top stories") }
     var selectedSource by remember { mutableStateOf("All sources") }
@@ -4257,10 +4249,21 @@ private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, onBack:
     } else {
         "https://news.google.com/search?q=$encoded&hl=en-UG&gl=UG&ceid=UG:en"
     }
-    Column(Modifier.fillMaxSize().background(Black).pointerInput(Unit) {
-        var distance = 0f
-        detectHorizontalDragGestures(onHorizontalDrag = { _, delta -> distance += delta }, onDragEnd = { if (distance > 70f) onBack(); distance = 0f })
-    }.padding(10.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Black)
+            .then(
+                if (keepOpen) Modifier else Modifier.pointerInput(Unit) {
+                    var distance = 0f
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { _, delta -> distance += delta },
+                        onDragEnd = { if (distance > 90f) onBack(); distance = 0f }
+                    )
+                }
+            )
+            .padding(10.dp)
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("ISAAC LIVE UPDATES", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Row {
