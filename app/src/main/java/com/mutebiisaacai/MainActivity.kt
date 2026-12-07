@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -694,6 +695,7 @@ private fun RowScope.SettingsSmallChoice(
 @Composable
 fun IsaacApp() {
     val context = LocalContext.current
+    val compactSplitWindow = LocalConfiguration.current.screenHeightDp < 360
     val coroutineScope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
 
@@ -3273,7 +3275,7 @@ fun IsaacApp() {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(workspaceSize * 0.5f)
+                    .weight(if (compactSplitWindow) 1.8f else workspaceSize * 0.5f)
                     .clip(RoundedCornerShape(16.dp))
                     .background(selectedWorkspaceBackground())
                     .border(
@@ -3814,7 +3816,7 @@ fun IsaacApp() {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(if (workspaceFocusMode) 0.55f else 0.88f),
+                    .weight(if (compactSplitWindow) 0.5f else if (workspaceFocusMode) 0.55f else 0.88f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(
@@ -3927,7 +3929,7 @@ fun IsaacApp() {
                     }
                 }
 
-                if (showLivingRoomPanel && !workspaceFocusMode) Box(
+                if (showLivingRoomPanel && !workspaceFocusMode && !compactSplitWindow) Box(
                     modifier = Modifier
                         .weight(0.95f)
                         .fillMaxHeight()
@@ -3997,6 +3999,7 @@ fun IsaacApp() {
                 }
             }
 
+            if (!compactSplitWindow) {
             Spacer(Modifier.height(8.dp))
 
             // -------------------------------------------------
@@ -4040,6 +4043,8 @@ fun IsaacApp() {
             }
 
             Spacer(Modifier.height(8.dp))
+
+            }
 
             // -------------------------------------------------
             // MESSAGE INPUT
@@ -4122,6 +4127,7 @@ fun IsaacApp() {
             }
             Spacer(Modifier.height(5.dp))
 
+            if (!compactSplitWindow) {
             // -------------------------------------------------
             // BOTTOM NAVIGATION
             // -------------------------------------------------
@@ -4164,6 +4170,7 @@ fun IsaacApp() {
                         openSettings()
                     }
                 )
+            }
             }
         }
     }
