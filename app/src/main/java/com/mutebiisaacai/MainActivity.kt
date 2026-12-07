@@ -3182,10 +3182,12 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     BackHandler(
-        enabled = showWorkspaceSettings || workspace != "HOME"
+        enabled = showWorkspaceSettings || showUpdatesPage || workspace != "HOME"
     ) {
         if (showWorkspaceSettings) {
             showWorkspaceSettings = false
+        } else if (showUpdatesPage) {
+            showUpdatesPage = false
         } else {
             workspace = "HOME"
         }
