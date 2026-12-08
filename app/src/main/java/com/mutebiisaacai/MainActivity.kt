@@ -3236,6 +3236,7 @@ fun IsaacApp() {
         messages.add(Msg(cmd, true))
         roomEmotion = detectEmotion(cmd)
         val asksForWorkingSpace = lower.contains("working space") &&
+            !isAgentTaskRequest(cmd) &&
             listOf("use", "inside", "in the", "put", "write", "show", "answer").any { lower.contains(it) }
         if (asksForWorkingSpace) {
             workingSpaceResponseMode = true
