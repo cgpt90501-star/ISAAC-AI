@@ -4519,7 +4519,7 @@ fun IsaacApp() {
     }
 
     if (showUpdatesPage) {
-        UpdatesNewsPage(dataSaver = workspaceDataSaver || advancedWorkspaceSettings["ws_pause_refresh"] == true, refreshInterval = workspaceRefreshInterval, keepOpen = workspaceKeepUpdatesOpen, onBack = { showUpdatesPage = false })
+        UpdatesNewsPage(dataSaver = workspaceDataSaver || advancedWorkspaceSettings["ws_pause_refresh"] == true, refreshInterval = workspaceRefreshInterval, keepOpen = workspaceKeepUpdatesOpen, browserZoom = advancedWorkspaceSettings["ws_browser_zoom"] != false, imagePreview = advancedWorkspaceSettings["ws_image_preview"] != false, mediaFit = advancedWorkspaceSettings["ws_media_fit"] != false, onBack = { showUpdatesPage = false })
     }
 
     // Dialog is drawn over the current screen; it does not replace the workspace.
@@ -4590,7 +4590,7 @@ fun IsaacApp() {
 }
 
 @Composable
-private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, keepOpen: Boolean, onBack: () -> Unit) {
+private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, keepOpen: Boolean, browserZoom: Boolean, imagePreview: Boolean, mediaFit: Boolean, onBack: () -> Unit) {
     val categories = listOf("Top stories", "Uganda", "World", "Technology & AI", "Business", "Forex & Gold", "Sports", "Weather")
     var selectedCategory by remember { mutableStateOf("Top stories") }
     var selectedSource by remember { mutableStateOf("All sources") }
@@ -4678,11 +4678,11 @@ private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, keepOpe
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.builtInZoomControls = advancedWorkspaceSettings["ws_browser_zoom"] != false
+                    settings.builtInZoomControls = browserZoom
                     settings.displayZoomControls = false
-                    settings.loadsImagesAutomatically = advancedWorkspaceSettings["ws_image_preview"] != false
-                    settings.loadWithOverviewMode = advancedWorkspaceSettings["ws_media_fit"] != false
-                    settings.useWideViewPort = advancedWorkspaceSettings["ws_media_fit"] != false
+                    settings.loadsImagesAutomatically = imagePreview
+                    settings.loadWithOverviewMode = mediaFit
+                    settings.useWideViewPort = mediaFit
                     webViewClient = WebViewClient()
                     loadUrl(newsUrl)
                 }
