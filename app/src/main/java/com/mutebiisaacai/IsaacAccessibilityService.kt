@@ -56,6 +56,13 @@ class IsaacAccessibilityService : AccessibilityService() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun releaseWindow(window: AccessibilityWindowInfo?) {
+        if (window != null && Build.VERSION.SDK_INT < 33) {
+            try { window.recycle() } catch (_: Exception) { }
+        }
+    }
+
     fun getActivePackageName(): String {
         val root = try { rootInActiveWindow } catch (_: Exception) { null }
         if (root != null) {
@@ -96,20 +103,24 @@ class IsaacAccessibilityService : AccessibilityService() {
             }
 
             for (window in visibleWindows) {
-                val root = try { window.root } catch (_: Exception) { null }
-                    ?: continue
                 try {
-                    val packageName = root.packageName?.toString().orEmpty()
-                        .ifBlank { "unknown" }
-                    lines.add(
-                        "WINDOW id=${window.id} type=${window.type} " +
-                            "active=${window.isActive} focused=${window.isFocused} " +
-                            "PACKAGE: $packageName"
-                    )
-                    collectSnapshot(root, lines, 0)
-                    inspectedWindows++
+                    val root = try { window.root } catch (_: Exception) { null }
+                        ?: continue
+                    try {
+                        val packageName = root.packageName?.toString().orEmpty()
+                            .ifBlank { "unknown" }
+                        lines.add(
+                            "WINDOW id=${window.id} type=${window.type} " +
+                                "active=${window.isActive} focused=${window.isFocused} " +
+                                "PACKAGE: $packageName"
+                        )
+                        collectSnapshot(root, lines, 0)
+                        inspectedWindows++
+                    } finally {
+                        releaseNode(root)
+                    }
                 } finally {
-                    releaseNode(root)
+                    releaseWindow(window)
                 }
                 if (lines.sumOf { it.length } >= 16000) break
             }
