@@ -1429,10 +1429,13 @@ fun IsaacApp() {
                 "The AI service is busy or has reached its usage limit. Please try again later."
             firebaseCode == FirebaseFunctionsException.Code.UNAVAILABLE ->
                 "The secure AI service is temporarily unavailable."
+            firebaseCode == FirebaseFunctionsException.Code.NOT_FOUND ||
+                firebaseCode == FirebaseFunctionsException.Code.UNIMPLEMENTED ->
+                "The secure AI backend has not been deployed yet. I will use web search until it is ready."
             message.contains("401") ||
                 message.contains("invalid_api_key", true) ||
                 message.contains("authentication", true) ->
-                "Groq rejected the API key. Please check the GROQ_KEY secret in GitHub and rebuild the APK."
+                "The secure AI server could not authenticate with Groq. The administrator must check the server-side secret."
 
             message.contains("429") ||
                 message.contains("rate_limit", true) ->
@@ -2817,6 +2820,12 @@ fun IsaacApp() {
                 lower == "setting" ||
                 lower == "open settings" ->
                 openSettings()
+
+            lower == "privacy" || lower == "privacy policy" ->
+                showWorkspace(
+                    "PRIVACY NOTICE",
+                    "ISAAC stores recent chat and paused task information on this phone. When you request an online AI answer, your message and relevant conversation context are sent securely to the ISAAC Firebase backend and Groq. If you request screen reading or phone control, accessible screen text is inspected. Selected PDFs, Office files and images are processed on this phone for text extraction before you ask ISAAC to analyse them. You can disable microphone and Accessibility permissions in Android Settings."
+                )
 
             lower.contains("tradingview") ||
                 lower.contains("trading view") ||
