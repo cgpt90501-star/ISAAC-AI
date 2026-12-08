@@ -216,7 +216,7 @@ class Brain(
             containsAny(text, "tell him", "tell her", "reply to", "reply", "send him", "send her") ->
                 BrainIntent.REPLY_MESSAGE
 
-            containsAny(text, "read it", "read the message", "read my messages", "read messages", "read latest message", "read notification") ->
+            containsAny(text, "read it", "read message", "read the message", "read my messages", "read messages", "read latest message", "read notification", "check my messages", "check messages", "any new messages", "unread messages", "what messages came in") ->
                 BrainIntent.READ_MESSAGES
 
             containsAny(text, "hello", "hi", "hey") ->
