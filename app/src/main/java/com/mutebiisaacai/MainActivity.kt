@@ -1136,6 +1136,24 @@ fun IsaacApp() {
     var skipCurrentStepOnContinue by remember { mutableStateOf(false) }
     var adaptiveTaskActive by remember { mutableStateOf(false) }
     val adaptiveTaskHistory = remember { mutableStateListOf<String>() }
+    val taskOrchestrator = remember { TaskOrchestrator(TaskCheckpointStore(context)) }
+    LaunchedEffect(Unit) {
+        val savedTask = taskOrchestrator.restore()
+        if (savedTask != null && (savedTask.status == GoalTaskStatus.ACTIVE || savedTask.status == GoalTaskStatus.PAUSED)) {
+            if (savedTask.status == GoalTaskStatus.ACTIVE) taskOrchestrator.pause()
+            taskName = savedTask.goal
+            adaptiveTaskActive = true
+            taskPaused = true
+            taskSteps.clear()
+            taskSteps.add("Saved adaptive task — resume to continue")
+            adaptiveTaskHistory.clear()
+            adaptiveTaskHistory.addAll(savedTask.history.mapIndexed { index, item ->
+                "Restored action ${index + 1}: ${item.action}; " +
+                    (if (item.succeeded) "succeeded" else "failed") +
+                    if (item.detail.isBlank()) "" else "; ${item.detail}"
+            })
+        }
+    }
     var currentTime by remember { mutableStateOf("") }
     var currentDate by remember { mutableStateOf("") }
 
@@ -1882,14 +1900,33 @@ fun IsaacApp() {
         isThinking = true
 
         val conversation = createChatConversation()
+        val understanding = TaskUnderstandingEngine.analyze(question)
+        conversation.optJSONObject(0)?.let { systemMessage ->
+            systemMessage.put("content", systemMessage.optString("content") +
+                "\n\nREQUEST ROUTING: ${understanding.route}. COMPLEXITY: ${understanding.complexity}. " +
+                "SUCCESS CRITERIA: ${understanding.successCriteria.joinToString("; ")}. " +
+                "When evidence inspection is required, do not invent observations or claim external material was inspected unless supplied.")
+        }
+        val groqProvider = object : IntelligenceProvider {
+            override val name: String = "Groq"
+            override suspend fun complete(prompt: String): String = requestGroqResponse(JSONArray(prompt))
+        }
+        val intelligenceRouter = IntelligenceRouter(listOf(groqProvider))
 
         coroutineScope.launch {
             try {
-                val answer = requestGroqResponse(conversation)
-                reply(answer)
-                speakIsaac(answer)
+                val result = intelligenceRouter.answer(conversation.toString())
+                reply(result.answer)
+                speakIsaac(result.answer)
             } catch (e: Exception) {
-                val error = groqErrorMessage(e)
+                val failureKind = IntelligenceRouter.classifyProviderFailure(e.message.orEmpty())
+                val error = when (failureKind) {
+                    ProviderFailureKind.QUOTA_OR_RATE_LIMIT -> "The configured AI provider has reached its usage limit. I have preserved the question, but no secondary AI provider is configured yet. Please try again when the limit resets."
+                    ProviderFailureKind.AUTHENTICATION -> "The configured AI provider rejected its credentials. The provider connection needs to be corrected."
+                    ProviderFailureKind.NETWORK -> "I cannot reach the configured AI provider. Check the internet connection and try again."
+                    ProviderFailureKind.SERVICE_UNAVAILABLE -> "The configured AI service is temporarily unavailable. Please try again shortly."
+                    else -> groqErrorMessage(e)
+                }
                 reply(error)
                 speakIsaac(error)
             } finally {
@@ -2766,6 +2803,7 @@ fun IsaacApp() {
                 var finished = false
                 var consecutivePlannerFailures = 0
                 var consecutiveActionFailures = 0
+                var consecutiveRepeatedActionBlocks = 0
                 var lastSuccessfulClickAction = ""
                 var lastClickScreenSnapshot = ""
 
@@ -2923,6 +2961,23 @@ fun IsaacApp() {
                         reply("I will not keep repeating a click that has not changed the screen. Please tap the requested control and say CONTINUE.")
                     }
 
+                    if (!nextAction.equals("TASK_COMPLETE", true) &&
+                        !nextAction.startsWith("PAUSE_USER:", true) &&
+                        !nextAction.equals("STOP_ALL_ACTIONS", true) &&
+                        !taskOrchestrator.canAttempt(nextAction, visibleScreen)
+                    ) {
+                        consecutiveRepeatedActionBlocks++
+                        adaptiveTaskHistory.add("Cycle $cycle: blocked repeated failed action '$nextAction' because the visible screen has not changed. Choose a different strategy.")
+                        if (consecutiveRepeatedActionBlocks >= 2) {
+                            taskPaused = true
+                            taskOrchestrator.pause()
+                            reply("I stopped a repeated action that was failing on the same screen. Your goal and progress are saved. Please inspect the screen or say CONTINUE after changing it.")
+                            break
+                        }
+                        delay(500L)
+                        continue
+                    }
+
                     decision = decision.copy(
                         actions = listOf(nextAction),
                         requiresConfirmation = false,
@@ -2940,6 +2995,7 @@ fun IsaacApp() {
                                     "I checked the visible screen for evidence of the result."
                             )
                             finished = true
+                            taskOrchestrator.complete()
                             adaptiveTaskActive = false
                             taskPaused = false
                         } else {
@@ -2962,6 +3018,7 @@ fun IsaacApp() {
                         actionNeedsUser
                     ) {
                         taskPaused = true
+                        taskOrchestrator.pause()
                         skipCurrentStepOnContinue = false
                         val reason = if (nextAction.startsWith("PAUSE_USER:", true)) {
                             nextAction.substringAfter(":").trim()
@@ -3000,6 +3057,8 @@ fun IsaacApp() {
                     when (outcome.result) {
                         HandsResult.DONE -> {
                             consecutiveActionFailures = 0
+                            consecutiveRepeatedActionBlocks = 0
+                            taskOrchestrator.record(nextAction, visibleScreen, true, outcome.message)
                             delay(1100L)
                             val afterScreen = accessibilityService()?.getScreenText().orEmpty()
                             if (nextAction.startsWith("CLICK:", true)) {
@@ -3021,6 +3080,7 @@ fun IsaacApp() {
 
                         HandsResult.NEED_CONFIRMATION -> {
                             taskPaused = true
+                            taskOrchestrator.pause()
                             skipCurrentStepOnContinue = false
                             reply(
                                 "SAFETY PAUSE: ${outcome.message}\n" +
@@ -3031,11 +3091,13 @@ fun IsaacApp() {
 
                         HandsResult.FAILED -> {
                             consecutiveActionFailures++
+                            taskOrchestrator.record(nextAction, visibleScreen, false, outcome.message)
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle action failed: $nextAction. ${outcome.message}"
                             )
                             if (consecutiveActionFailures >= 3) {
                                 taskPaused = true
+                                taskOrchestrator.pause()
                                 skipCurrentStepOnContinue = false
                                 reply("I tried three safe routes but this action is still failing. Your original goal and progress are saved. Please check the current screen or connection before resuming.")
                                 break
@@ -3058,16 +3120,20 @@ fun IsaacApp() {
                     !taskPaused
                 ) {
                     taskPaused = true
+                    taskOrchestrator.pause()
                     reply(
                         "The task reached its 80-action safety limit. Your goal and progress are saved; resume when ready."
                     )
                 }
 
                 if (taskStopRequested) {
+                    taskOrchestrator.cancel()
+                    taskOrchestrator.clear()
                     reply("The adaptive task has been stopped.")
                 }
             } catch (e: Exception) {
                 taskPaused = true
+                taskOrchestrator.pause()
                 reply(
                     "The adaptive task encountered an error:\n" +
                         (e.localizedMessage ?: "Unknown error") +
@@ -3110,6 +3176,7 @@ fun IsaacApp() {
         }
 
         taskName = cleanTask
+        taskOrchestrator.start(cleanTask)
         taskSteps.clear()
         currentTaskStep = 0
         adaptiveTaskHistory.clear()
@@ -3133,6 +3200,7 @@ fun IsaacApp() {
                 reply("I am already working through your task.")
                 return
             }
+            taskOrchestrator.resume()
             taskPaused = false
             taskStopRequested = false
             skipCurrentStepOnContinue = false
@@ -3177,6 +3245,8 @@ fun IsaacApp() {
         taskPaused = false
 
         if (!taskRunning) {
+            taskOrchestrator.cancel()
+            taskOrchestrator.clear()
             adaptiveTaskActive = false
             adaptiveTaskHistory.clear()
             taskSteps.clear()
