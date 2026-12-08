@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
@@ -423,11 +426,57 @@ private fun AvatarPresence(isListening: Boolean, subtitle: String) {
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(width = 190.dp, height = 170.dp)) {
         Box(Modifier.size(150.dp).scale(breathe).clip(CircleShape).background(LivingBlue.copy(alpha = glow * 0.22f)))
         Box(Modifier.size(116.dp).border(1.dp, LivingGold.copy(alpha = glow), CircleShape).padding(8.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xFF3C7197), Color(0xFF12263B), Color(0xFF091321)))), contentAlignment = Alignment.Center) {
-            Text("🙂", fontSize = 58.sp)
+            PixelVoxelAvatarFace()
         }
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (isListening) "● LISTENING" else "● PRESENT", color = if (isListening) Color(0xFFFF7D8D) else Color(0xFF8BE3BD), fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text(subtitle, color = Color.LightGray, fontSize = 9.sp)
+        }
+    }
+}
+
+@Composable
+private fun PixelVoxelAvatarFace() {
+    val pixels = listOf(
+        ".....HHH.....",
+        "....HHHHH....",
+        "...HHHHHHH...",
+        "..HHHHHHHHH..",
+        "..HSSSSSSSH..",
+        ".HSSSSSSSSSH.",
+        ".HSESSSSSESH.",
+        ".HSSSSSSSSSH.",
+        "..HSSMMSSSH..",
+        "...HSSSSSH...",
+        "....SSSSS....",
+        "....BBBBB....",
+        "...BBBBBBB...",
+        "..BBBBBBBBB..",
+        "..BB.....BB.."
+    )
+    val colors = mapOf(
+        'H' to Color(0xFF17131A),
+        'S' to Color(0xFF9B573C),
+        'E' to Color(0xFF171019),
+        'M' to Color(0xFF54252A),
+        'B' to Color(0xFF183A5A)
+    )
+    Canvas(Modifier.size(width = 96.dp, height = 104.dp)) {
+        val cell = 6.5.dp.toPx()
+        val gridWidth = 13 * cell
+        pixels.forEachIndexed { row, line ->
+            val rowWidth = line.length * cell
+            val left = (size.width - rowWidth) / 2f
+            line.forEachIndexed { column, pixel ->
+                val color = colors[pixel]
+                if (color != null) {
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(left + column * cell, row * cell),
+                        size = Size(cell - 0.5f, cell - 0.5f)
+                    )
+                }
+            }
         }
     }
 }
