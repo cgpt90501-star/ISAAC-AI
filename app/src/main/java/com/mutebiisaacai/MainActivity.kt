@@ -4280,7 +4280,7 @@ fun IsaacApp() {
                     }
                 }
 
-                if (showLivingRoomPanel && !workspaceFocusMode && !compactSplitWindow && workspace != "SETTINGS") Box(
+                if (showLivingRoomPanel && !workspaceFocusMode && !compactSplitWindow && workspace != "SETTINGS" && workspaceSize < 20) Box(
                     modifier = Modifier
                         .weight(0.95f)
                         .fillMaxHeight()
