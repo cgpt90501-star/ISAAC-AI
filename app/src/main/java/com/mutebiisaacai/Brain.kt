@@ -321,6 +321,7 @@ class Brain(
 
         val riskyIntents = setOf(
             BrainIntent.SEND_MESSAGE,
+            BrainIntent.REPLY_MESSAGE,
             BrainIntent.MAKE_CALL,
             BrainIntent.PAYMENT,
             BrainIntent.DELETE,
