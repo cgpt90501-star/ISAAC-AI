@@ -1,0 +1,316 @@
+package com.mutebi.isaacai
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.RemoteInput
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.speech.tts.TextToSpeech
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.ArrayDeque
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Notification-based communication bridge.
+ * Reads only content exposed by Android notifications; it does not bypass
+ * another app's private storage or open the source app to read.
+ */
+data class IsaacIncomingMessage(
+    val id: String,
+    val packageName: String,
+    val appName: String,
+    val sender: String,
+    val text: String,
+    val timestamp: Long,
+    val mediaMimeType: String = "",
+    val mediaUri: String = "",
+    val priority: String = "NORMAL",
+    val isRead: Boolean = false,
+    val canReply: Boolean = false
+)
+
+private data class IsaacReplyTarget(
+    val pendingIntent: PendingIntent,
+    val remoteInputs: Array<RemoteInput>
+)
+
+object IsaacMessageReaderStore {
+    private const val PREFS = "isaac_message_reader"
+    private const val HISTORY_KEY = "message_history"
+    private val lock = Any()
+    private var initialized = false
+    private val _messages = MutableStateFlow<List<IsaacIncomingMessage>>(emptyList())
+    val messages: StateFlow<List<IsaacIncomingMessage>> = _messages.asStateFlow()
+    private val replyTargets = ConcurrentHashMap<String, IsaacReplyTarget>()
+
+    fun initialize(context: Context) {
+        synchronized(lock) {
+            if (initialized) return
+            initialized = true
+            val raw = context.applicationContext
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(HISTORY_KEY, null) ?: return
+            val restored = mutableListOf<IsaacIncomingMessage>()
+            try {
+                val array = JSONArray(raw)
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    restored.add(
+                        IsaacIncomingMessage(
+                            id = item.optString("id"),
+                            packageName = item.optString("packageName"),
+                            appName = item.optString("appName"),
+                            sender = item.optString("sender"),
+                            text = item.optString("text"),
+                            timestamp = item.optLong("timestamp"),
+                            mediaMimeType = item.optString("mediaMimeType"),
+                            mediaUri = item.optString("mediaUri"),
+                            priority = item.optString("priority", "NORMAL"),
+                            isRead = item.optBoolean("isRead", false),
+                            canReply = item.optBoolean("canReply", false)
+                        )
+                    )
+                }
+            } catch (_: Exception) {
+                // Damaged history must not prevent notification listening.
+            }
+            _messages.value = restored.take(60)
+        }
+    }
+
+    fun add(
+        context: Context,
+        message: IsaacIncomingMessage,
+        replyAction: Notification.Action?
+    ): Boolean {
+        initialize(context)
+        synchronized(lock) {
+            if (_messages.value.any { it.id == message.id }) return false
+            val remoteInputs = replyAction?.remoteInputs
+            val pendingIntent = replyAction?.actionIntent
+            if (remoteInputs != null && remoteInputs.isNotEmpty() && pendingIntent != null) {
+                replyTargets[message.id] = IsaacReplyTarget(pendingIntent, remoteInputs)
+            }
+            _messages.value = (listOf(message) + _messages.value).take(60)
+            persist(context)
+            return true
+        }
+    }
+
+    fun markRead(context: Context, id: String) {
+        initialize(context)
+        synchronized(lock) {
+            _messages.value = _messages.value.map {
+                if (it.id == id) it.copy(isRead = true) else it
+            }
+            persist(context)
+        }
+    }
+
+    fun latestUnread(): IsaacIncomingMessage? =
+        _messages.value.firstOrNull { !it.isRead }
+
+    fun latestWithMedia(): IsaacIncomingMessage? =
+        _messages.value.firstOrNull {
+            it.mediaUri.isNotBlank() && it.mediaMimeType.startsWith("video/", true)
+        }
+
+    fun sendReply(context: Context, id: String, text: String): Boolean {
+        if (text.isBlank()) return false
+        val target = replyTargets[id] ?: return false
+        return try {
+            val fillInIntent = android.content.Intent()
+            val results = Bundle()
+            target.remoteInputs.forEach { input ->
+                results.putCharSequence(input.resultKey, text)
+            }
+            RemoteInput.addResultsToIntent(target.remoteInputs, fillInIntent, results)
+            target.pendingIntent.send(context, 0, fillInIntent)
+            markRead(context, id)
+            replyTargets.remove(id)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun persist(context: Context) {
+        val array = JSONArray()
+        _messages.value.forEach { item ->
+            array.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("packageName", item.packageName)
+                    .put("appName", item.appName)
+                    .put("sender", item.sender)
+                    .put("text", item.text)
+                    .put("timestamp", item.timestamp)
+                    .put("mediaMimeType", item.mediaMimeType)
+                    .put("mediaUri", item.mediaUri)
+                    .put("priority", item.priority)
+                    .put("isRead", item.isRead)
+                    .put("canReply", item.canReply)
+            )
+        }
+        context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(HISTORY_KEY, array.toString())
+            .apply()
+    }
+}
+
+class IsaacNotificationListenerService : NotificationListenerService() {
+    private var speech: TextToSpeech? = null
+    private var speechReady = false
+    private val queuedAnnouncements = ArrayDeque<String>()
+
+    override fun onCreate() {
+        super.onCreate()
+        IsaacMessageReaderStore.initialize(this)
+        speech = TextToSpeech(applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                speechReady = true
+                speech?.language = Locale.getDefault()
+                speech?.setSpeechRate(0.78f)
+                while (queuedAnnouncements.isNotEmpty()) {
+                    speakAnnouncement(queuedAnnouncements.removeFirst())
+                }
+            }
+        }
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        // Rebuild the local list without announcing old notifications again.
+        try {
+            activeNotifications?.forEach { sbn ->
+                captureNotification(sbn, announce = false)
+            }
+        } catch (_: Exception) {
+            // The listener may reconnect while Android is updating it.
+        }
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        captureNotification(sbn, announce = true)
+    }
+
+    private fun captureNotification(sbn: StatusBarNotification, announce: Boolean) {
+        try {
+            if (sbn.packageName == packageName) return
+            val notification = sbn.notification ?: return
+            if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
+            if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+            if (notification.category == Notification.CATEGORY_SERVICE) return
+
+            val prefs = getSharedPreferences("isaac_message_reader", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("message_reader_enabled", false)) return
+
+            val extras = notification.extras ?: Bundle()
+            @Suppress("DEPRECATION")
+            val messageBundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            val lastMessage = messageBundles?.lastOrNull() as? Bundle
+
+            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val ordinaryText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+                ?.takeIf { it.isNotBlank() }
+                ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+
+            val senderFromBundle = lastMessage?.getCharSequence("sender")?.toString()
+                ?: run {
+                    @Suppress("DEPRECATION")
+                    val person = lastMessage?.getParcelable("sender_person") as? android.app.Person
+                    person?.name?.toString()
+                }
+            val sender = senderFromBundle?.takeIf { it.isNotBlank() } ?: title
+            val body = lastMessage?.getCharSequence("text")?.toString()
+                ?.takeIf { it.isNotBlank() } ?: ordinaryText
+            @Suppress("DEPRECATION")
+            val mediaUri = lastMessage?.getParcelable("dataUri") as? Uri
+            val mediaMime = lastMessage?.getString("type")
+                ?: lastMessage?.getString("dataMimeType")
+                ?: ""
+            val timestamp = lastMessage?.getLong("time")?.takeIf { it > 0L } ?: sbn.postTime
+
+            val appLabel = try {
+                val app = packageManager.getApplicationInfo(sbn.packageName, 0)
+                packageManager.getApplicationLabel(app).toString()
+            } catch (_: Exception) {
+                sbn.packageName.substringAfterLast(".")
+            }
+
+            if (sender.isBlank() && body.isBlank() && mediaUri == null) return
+
+            val id = sbn.key + "|" + timestamp + "|" +
+                (sender + body + mediaUri).hashCode().toString()
+            val replyAction = notification.actions?.firstOrNull {
+                !it.remoteInputs.isNullOrEmpty() && it.actionIntent != null
+            }
+            val lower = body.lowercase(Locale.getDefault())
+            val priority = when {
+                listOf("emergency", "urgent", "as soon as possible").any { lower.contains(it) } -> "HIGH"
+                listOf("important", "appointment", "meeting today").any { lower.contains(it) } -> "IMPORTANT"
+                else -> "NORMAL"
+            }
+
+            val message = IsaacIncomingMessage(
+                id = id,
+                packageName = sbn.packageName,
+                appName = appLabel,
+                sender = sender.ifBlank { appLabel },
+                text = body,
+                timestamp = timestamp,
+                mediaMimeType = mediaMime,
+                mediaUri = mediaUri?.toString().orEmpty(),
+                priority = priority,
+                canReply = replyAction != null
+            )
+
+            val isNew = IsaacMessageReaderStore.add(this, message, replyAction)
+            if (announce && isNew &&
+                prefs.getBoolean("message_reader_announcements", true)
+            ) {
+                val announcement = if (body.isBlank()) {
+                    "Boss, you have a new notification from " + appLabel + ". Would you like me to check it?"
+                } else {
+                    "Boss, you have a new message notification from " + appLabel + ". Would you like me to read it?"
+                }
+                if (speechReady) speakAnnouncement(announcement)
+                else if (queuedAnnouncements.size < 5) queuedAnnouncements.addLast(announcement)
+            }
+        } catch (_: Exception) {
+            // One malformed notification must not stop the listener.
+        }
+    }
+
+    private fun speakAnnouncement(text: String) {
+        try {
+            speech?.speak(
+                text,
+                TextToSpeech.QUEUE_ADD,
+                null,
+                "ISAAC_NOTIFICATION_" + System.currentTimeMillis()
+            )
+        } catch (_: Exception) {
+            // Speech is optional; the notification remains available in the app.
+        }
+    }
+
+    override fun onDestroy() {
+        speech?.stop()
+        speech?.shutdown()
+        speech = null
+        speechReady = false
+        queuedAnnouncements.clear()
+        super.onDestroy()
+    }
+}
