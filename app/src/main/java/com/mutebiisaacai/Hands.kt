@@ -426,7 +426,7 @@ class Hands(
 
     private fun extractAppTarget(instruction: String): String {
         val match = Regex(
-            """(?i)\\b(?:open|launch|start|go\\s+to|switch\\s+to)\\s+(?:the\\s+)?(.+?)(?=\\s+(?:and|then|to|for|with)\\b|[,!?\\.]|$)"""
+            """(?i)\b(?:open|launch|start|go\s+to|switch\s+to)\s+(?:the\s+)?(.+?)(?=\s+(?:and|then|to|for|with)\b|[,!?\.]|$)"""
         ).find(instruction)?.groupValues?.getOrNull(1)?.trim()
 
         if (match.isNullOrBlank()) return instruction
