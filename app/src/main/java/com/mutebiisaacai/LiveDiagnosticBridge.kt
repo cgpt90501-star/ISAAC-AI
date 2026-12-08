@@ -1,6 +1,8 @@
 package com.mutebi.isaacai
 
 import android.content.Context
+import android.content.ComponentName
+import android.provider.Settings
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -71,14 +73,14 @@ private object IsaacDiagnosticBridge {
 fun LiveDiagnosticBridgeDialog(context: Context, onDismiss: () -> Unit) {
     val prefs = remember { context.getSharedPreferences("isaac_live_diagnostic_bridge", Context.MODE_PRIVATE) }
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
-    var pairingCode by remember { mutableStateOf(prefs.getString("pairing_code", "") ?: "") }
+    var pairingCode by remember { mutableStateOf("") }
     var session by remember { mutableStateOf<BridgeSession?>(null) }
     var remaining by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Not connected") }
     var diagnosis by remember { mutableStateOf("") }
     var consent by remember { mutableStateOf(false) }
-    val accessibilityEnabled = remember { isIsaacAccessibilityEnabled(context) }
+    val accessibilityEnabled = remember { isIsaacBridgeAccessibilityEnabled(context) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(session) {
@@ -109,7 +111,6 @@ fun LiveDiagnosticBridgeDialog(context: Context, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = pairingCode, onValueChange = {
                     pairingCode = it
-                    prefs.edit().putString("pairing_code", it).apply()
                 }, label = { Text("Private pairing code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -180,4 +181,12 @@ fun LiveDiagnosticBridgeDialog(context: Context, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("CLOSE", color = Color.LightGray) } }
     )
+}
+
+private fun isIsaacBridgeAccessibilityEnabled(context: Context): Boolean {
+    return try {
+        val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        val expected = ComponentName(context, IsaacAccessibilityService::class.java)
+        enabled.split(':').mapNotNull { ComponentName.unflattenFromString(it.trim()) }.any { it == expected }
+    } catch (_: Exception) { false }
 }
