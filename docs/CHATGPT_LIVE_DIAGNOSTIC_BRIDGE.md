@@ -8,12 +8,12 @@
 - This connects ISAAC to an OpenAI API model, not to the running ChatGPT Android app or this exact conversation. API usage is billed separately from a ChatGPT subscription.
 
 ## Stage 2: actual-phone self-test lab
-The new `ISAAC Self-Test Lab` launcher entry runs bounded tests on the real Android phone:
+Say **“test yourself”** (or “run self test” / “test ISAAC”) or tap the 🧪 dock shortcut to open the new `ISAAC Self-Test Lab`. It runs bounded tests on the real Android phone:
 - Opens Chrome and performs a harmless public Google search.
 - Opens YouTube, tests its search control, focused text entry and search submission.
 - Opens TikTok and tests reading and scrolling the visible feed.
 - Invokes the Google app search activity with the same harmless educational query.
-- Checks whether Android exposes an input-method keyboard window and split-screen divider/labelled close controls.
+- Checks speech-recognizer and microphone-permission readiness without recording audio, and whether Android exposes an input-method keyboard window and split-screen divider/labelled close controls.
 - Records outcomes, timestamps, device/app version and failure details in the app's private storage at `files/reports/ISAAC_TEST_FINDINGS.md`.
 - The user can upload the report to the GitHub branch `isaac-test-findings` using the authenticated report endpoint.
 
