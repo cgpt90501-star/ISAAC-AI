@@ -73,12 +73,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.functions.FirebaseFunctions
-import com.google.firebase.functions.FirebaseFunctionsException
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
 import androidx.core.content.ContextCompat
 import java.io.ByteArrayInputStream
 import java.util.zip.ZipInputStream
@@ -1325,37 +1327,53 @@ fun IsaacApp() {
     // GROQ CONNECTION
     // -----------------------------------------------------
 
+    val secureAiHttpClient = remember {
+        OkHttpClient.Builder()
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(95, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
+
     suspend fun requestGroqResponse(
         conversation: JSONArray,
         maxTokens: Int = 2048
-    ): String {
-        val auth = FirebaseAuth.getInstance()
-        if (auth.currentUser == null) auth.signInAnonymously().await()
+    ): String = withContext(Dispatchers.IO) {
+        val idToken = FirebaseAnonymousSession.getIdToken(context)
+        val payload = JSONObject()
+            .put(
+                "data",
+                JSONObject()
+                    .put("messages", conversation)
+                    .put("maxTokens", maxTokens.coerceIn(64, 2048))
+            )
+            .toString()
+        val request = Request.Builder()
+            .url("https://us-central1-mutebi-isaac-ai.cloudfunctions.net/chat")
+            .addHeader("Authorization", "Bearer $idToken")
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
 
-        val safeMessages = buildList {
-            for (index in 0 until conversation.length()) {
-                val item = conversation.optJSONObject(index) ?: continue
-                add(
-                    mapOf(
-                        "role" to item.optString("role", "user"),
-                        "content" to item.optString("content")
-                    )
+        secureAiHttpClient.newCall(request).execute().use { response ->
+            val responseBody = response.body?.string().orEmpty()
+            val root = runCatching { JSONObject(responseBody) }.getOrNull()
+                ?: throw IllegalStateException("The secure AI server returned an unreadable response.")
+            if (!response.isSuccessful) {
+                val error = root.optJSONObject("error")
+                val status = error?.optString("status").orEmpty()
+                val message = error?.optString("message").orEmpty()
+                throw IllegalStateException(
+                    listOf(status, message).filter { it.isNotBlank() }.joinToString(": ")
+                        .ifBlank { "Secure AI request failed with HTTP ${response.code}." }
                 )
             }
+            val content = root.optJSONObject("result")?.optString("content").orEmpty()
+            if (content.isBlank()) {
+                throw IllegalStateException("The secure AI service returned an empty answer.")
+            }
+            content.trim()
         }
-        if (safeMessages.isEmpty()) throw IllegalArgumentException("There is no message to send.")
-
-        val result = FirebaseFunctions.getInstance("us-central1")
-            .getHttpsCallable("chat")
-            .call(mapOf("messages" to safeMessages, "maxTokens" to maxTokens.coerceIn(64, 2048)))
-            .await()
-
-        val data = result.data as? Map<*, *>
-        val content = data?.get("content") as? String
-        if (content.isNullOrBlank()) {
-            throw IllegalStateException("The secure AI service returned an empty answer.")
-        }
-        return content.trim()
     }
 
     fun createChatConversation(): JSONArray {
@@ -1418,20 +1436,18 @@ fun IsaacApp() {
 
     fun groqErrorMessage(error: Exception): String {
         val message = error.message.orEmpty()
-        val firebaseCode = (error as? FirebaseFunctionsException)?.code
 
         return when {
-            firebaseCode == FirebaseFunctionsException.Code.UNAUTHENTICATED ->
-                "Anonymous Firebase sign-in is not enabled for the secure AI service yet."
-            firebaseCode == FirebaseFunctionsException.Code.FAILED_PRECONDITION ->
-                "The secure AI server key needs to be checked by the app administrator."
-            firebaseCode == FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED ->
-                "The AI service is busy or has reached its usage limit. Please try again later."
-            firebaseCode == FirebaseFunctionsException.Code.UNAVAILABLE ->
-                "The secure AI service is temporarily unavailable."
-            firebaseCode == FirebaseFunctionsException.Code.NOT_FOUND ||
-                firebaseCode == FirebaseFunctionsException.Code.UNIMPLEMENTED ->
+            message.contains("OPERATION_NOT_ALLOWED", true) ->
+                "Anonymous sign-in must be enabled in the Firebase project before online AI can work."
+            message.contains("NOT_FOUND", true) || message.contains("UNIMPLEMENTED", true) ->
                 "The secure AI backend has not been deployed yet. I will use web search until it is ready."
+            message.contains("FAILED_PRECONDITION", true) ->
+                "The secure AI server key needs to be checked by the app administrator."
+            message.contains("RESOURCE_EXHAUSTED", true) ->
+                "The AI service is busy or has reached its usage limit. Please try again later."
+            message.contains("UNAVAILABLE", true) ->
+                "The secure AI service is temporarily unavailable."
             message.contains("401") ||
                 message.contains("invalid_api_key", true) ||
                 message.contains("authentication", true) ->
@@ -2168,114 +2184,6 @@ fun IsaacApp() {
     }
 
     // -----------------------------------------------------
-    // BRAIN + HANDS CONNECTION
-    // -----------------------------------------------------
-
-    val isaacBrain = remember {
-        Brain(
-            BrainPlanner { prompt ->
-                val brainConversation = JSONArray().put(
-                    JSONObject().put("role", "user").put("content", prompt)
-                )
-                requestGroqResponse(brainConversation, maxTokens = 1200)
-            }
-        )
-    }
-
-    val isaacHands = remember {
-        Hands(
-            HandsExecutor { action ->
-                val target = action.target.trim()
-                val commandForHands = when (action.name) {
-                    "OPEN_APP" -> "OPEN_APP:$target"
-                    "SEARCH" -> "SEARCH_WEB:$target"
-                    "READ_SCREEN" -> "READ_SCREEN"
-                    "SCROLL" -> if (target.contains("down", true)) "SCROLL_DOWN" else "SCROLL_UP"
-                    "TYPE_TEXT" -> "TYPE_TEXT:$target"
-                    "BACK" -> "BACK"
-                    "STOP_ALL_ACTIONS", "STOP" -> "STOP_ALL_ACTIONS"
-                    else -> if (target.isBlank()) action.name else "${action.name}:$target"
-                }
-                val success = executeTaskAction(commandForHands)
-                HandsOutcome(
-                    if (success) HandsResult.DONE else HandsResult.FAILED,
-                    if (success) "Completed ${action.name}." else "Could not complete ${action.name}."
-                )
-            }
-        )
-    }
-
-    fun handleWithBrain(command: String) {
-        coroutineScope.launch {
-            try {
-                val service = accessibilityService()
-                val decision = isaacBrain.think(
-                    BrainRequest(
-                        instruction = command,
-                        screenText = service?.getScreenSnapshot().orEmpty(),
-                        appName = service?.getActivePackageName(),
-                        lastMessages = messages.takeLast(5).map {
-                            (if (it.isMe) "User: " else "ISAAC: ") + it.text
-                        }
-                    )
-                )
-
-                when (decision.intent) {
-                    BrainIntent.GREETING,
-                    BrainIntent.QUESTION,
-                    BrainIntent.UNKNOWN -> askIsaacAI(command)
-                    BrainIntent.MULTI_STEP_TASK -> runLongTask(command)
-                    BrainIntent.STOP -> stopLongTask()
-                    else -> {
-                        val normalizedActions = decision.actions.mapNotNull { raw ->
-                            val name = raw.substringBefore(":").trim().uppercase()
-                            val target = raw.substringAfter(":", "").trim()
-                            when (name) {
-                                "IDENTIFY_APP" -> null
-                                "OPEN_APP" -> "OPEN_APP:" + target.ifBlank {
-                                    Regex("(?i)\\b(?:open|launch|start)\\s+(?:the\\s+)?(.+)$")
-                                        .find(command)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-                                }
-                                "SEARCH" -> "SEARCH_WEB:" + target.ifBlank { command }
-                                "READ_SCREEN" -> "READ_SCREEN"
-                                "SCROLL" -> if (
-                                    target.contains("down", true) || command.contains("scroll down", true)
-                                ) "SCROLL_DOWN" else "SCROLL_UP"
-                                "TYPE_TEXT" -> "TYPE_TEXT:" + target.ifBlank { command }
-                                "BACK" -> "BACK"
-                                else -> if (raw.contains(":")) raw else null
-                            }
-                        }.filter { it.isNotBlank() }
-
-                        if (normalizedActions.isEmpty()) {
-                            askIsaacAI(command)
-                        } else {
-                            val preparedDecision = decision.copy(actions = normalizedActions)
-                            val outcome = isaacHands.doDecision(
-                                decision = preparedDecision,
-                                originalInstruction = command,
-                                confirmed = false,
-                                onProgress = { progress -> reply(progress) }
-                            )
-                            when (outcome.result) {
-                                HandsResult.DONE -> reply(outcome.message)
-                                HandsResult.NEED_CONFIRMATION ->
-                                    reply("I understood the request, but it may perform a sensitive action. I will not execute it automatically. Please handle that action yourself.")
-                                HandsResult.STOPPED -> reply("The action was stopped.")
-                                HandsResult.FAILED -> reply(outcome.message)
-                            }
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                val error = groqErrorMessage(e)
-                reply("$error\nI will open a web search so you can continue your research.")
-                openSearch(command)
-            }
-        }
-    }
-
-    // -----------------------------------------------------
     // TASK EXECUTION
     // -----------------------------------------------------
 
@@ -2569,6 +2477,114 @@ fun IsaacApp() {
         }
 
         reply("Your task has been cancelled.")
+    }
+
+    // -----------------------------------------------------
+    // BRAIN + HANDS CONNECTION
+    // -----------------------------------------------------
+
+    val isaacBrain = remember {
+        Brain(
+            BrainPlanner { prompt ->
+                val brainConversation = JSONArray().put(
+                    JSONObject().put("role", "user").put("content", prompt)
+                )
+                requestGroqResponse(brainConversation, maxTokens = 1200)
+            }
+        )
+    }
+
+    val isaacHands = remember {
+        Hands(
+            HandsExecutor { action ->
+                val target = action.target.trim()
+                val commandForHands = when (action.name) {
+                    "OPEN_APP" -> "OPEN_APP:$target"
+                    "SEARCH" -> "SEARCH_WEB:$target"
+                    "READ_SCREEN" -> "READ_SCREEN"
+                    "SCROLL" -> if (target.contains("down", true)) "SCROLL_DOWN" else "SCROLL_UP"
+                    "TYPE_TEXT" -> "TYPE_TEXT:$target"
+                    "BACK" -> "BACK"
+                    "STOP_ALL_ACTIONS", "STOP" -> "STOP_ALL_ACTIONS"
+                    else -> if (target.isBlank()) action.name else "${action.name}:$target"
+                }
+                val success = executeTaskAction(commandForHands)
+                HandsOutcome(
+                    if (success) HandsResult.DONE else HandsResult.FAILED,
+                    if (success) "Completed ${action.name}." else "Could not complete ${action.name}."
+                )
+            }
+        )
+    }
+
+    fun handleWithBrain(command: String) {
+        coroutineScope.launch {
+            try {
+                val service = accessibilityService()
+                val decision = isaacBrain.think(
+                    BrainRequest(
+                        instruction = command,
+                        screenText = service?.getScreenSnapshot().orEmpty(),
+                        appName = service?.getActivePackageName(),
+                        lastMessages = messages.takeLast(5).map {
+                            (if (it.isMe) "User: " else "ISAAC: ") + it.text
+                        }
+                    )
+                )
+
+                when (decision.intent) {
+                    BrainIntent.GREETING,
+                    BrainIntent.QUESTION,
+                    BrainIntent.UNKNOWN -> askIsaacAI(command)
+                    BrainIntent.MULTI_STEP_TASK -> runLongTask(command)
+                    BrainIntent.STOP -> stopLongTask()
+                    else -> {
+                        val normalizedActions = decision.actions.mapNotNull { raw ->
+                            val name = raw.substringBefore(":").trim().uppercase()
+                            val target = raw.substringAfter(":", "").trim()
+                            when (name) {
+                                "IDENTIFY_APP" -> null
+                                "OPEN_APP" -> "OPEN_APP:" + target.ifBlank {
+                                    Regex("(?i)\\b(?:open|launch|start)\\s+(?:the\\s+)?(.+)$")
+                                        .find(command)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                                }
+                                "SEARCH" -> "SEARCH_WEB:" + target.ifBlank { command }
+                                "READ_SCREEN" -> "READ_SCREEN"
+                                "SCROLL" -> if (
+                                    target.contains("down", true) || command.contains("scroll down", true)
+                                ) "SCROLL_DOWN" else "SCROLL_UP"
+                                "TYPE_TEXT" -> "TYPE_TEXT:" + target.ifBlank { command }
+                                "BACK" -> "BACK"
+                                else -> if (raw.contains(":")) raw else null
+                            }
+                        }.filter { it.isNotBlank() }
+
+                        if (normalizedActions.isEmpty()) {
+                            askIsaacAI(command)
+                        } else {
+                            val preparedDecision = decision.copy(actions = normalizedActions)
+                            val outcome = isaacHands.doDecision(
+                                decision = preparedDecision,
+                                originalInstruction = command,
+                                confirmed = false,
+                                onProgress = { progress -> reply(progress) }
+                            )
+                            when (outcome.result) {
+                                HandsResult.DONE -> reply(outcome.message)
+                                HandsResult.NEED_CONFIRMATION ->
+                                    reply("I understood the request, but it may perform a sensitive action. I will not execute it automatically. Please handle that action yourself.")
+                                HandsResult.STOPPED -> reply("The action was stopped.")
+                                HandsResult.FAILED -> reply(outcome.message)
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                val error = groqErrorMessage(e)
+                reply("$error\nI will open a web search so you can continue your research.")
+                openSearch(command)
+            }
+        }
     }
 
     // -----------------------------------------------------
