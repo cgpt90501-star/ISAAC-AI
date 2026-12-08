@@ -3,6 +3,7 @@ package com.mutebi.isaacai
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityOptions
+import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
@@ -22,6 +23,8 @@ import android.speech.tts.TextToSpeech
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ImageView
+import android.widget.MediaController
+import android.widget.VideoView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -791,7 +794,34 @@ fun IsaacApp() {
         )
     }
     val advancedWorkspaceSettings = remember { mutableStateMapOf<String, Boolean>() }
+    val messageReaderPreferences = remember { context.getSharedPreferences("isaac_message_reader", Context.MODE_PRIVATE) }
+    val messageReaderMessages by IsaacMessageReaderStore.messages.collectAsState()
+    val communicationBrain = remember { Brain() }
+    var messageReaderEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_reader_enabled", false)) }
+    var messageAnnouncementsEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_reader_announcements", true)) }
+    var notificationAccessGranted by remember { mutableStateOf(false) }
+    var pendingMessageReply by remember { mutableStateOf<IsaacIncomingMessage?>(null) }
+    var pendingMessageReplyText by remember { mutableStateOf("") }
+    var selectedMessageMediaUri by remember { mutableStateOf("") }
     var pendingAppLaunch by remember { mutableStateOf<InstalledApp?>(null) }
+    LaunchedEffect(Unit) {
+        IsaacMessageReaderStore.initialize(context)
+        while (true) {
+            notificationAccessGranted = if (Build.VERSION.SDK_INT >= 27) {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                manager.isNotificationListenerAccessGranted(
+                    ComponentName(context, IsaacNotificationListenerService::class.java)
+                )
+            } else false
+            delay(1200L)
+        }
+    }
+    LaunchedEffect(messageReaderEnabled, messageAnnouncementsEnabled) {
+        messageReaderPreferences.edit()
+            .putBoolean("message_reader_enabled", messageReaderEnabled)
+            .putBoolean("message_reader_announcements", messageAnnouncementsEnabled)
+            .apply()
+    }
     LaunchedEffect(Unit) {
         workspaceExtraSettings.forEach { setting ->
             advancedWorkspaceSettings[setting.key] = preferences.getBoolean(setting.key, setting.defaultEnabled)
@@ -1026,6 +1056,117 @@ fun IsaacApp() {
                 null,
                 "ISAAC_RESPONSE"
             )
+        }
+    }
+
+    fun openNotificationListenerSettings() {
+        try {
+            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Notification access settings are unavailable on this device.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun readIncomingMessage(message: IsaacIncomingMessage) {
+        val content = message.text.ifBlank { "This notification from " + message.appName + " did not include a readable message preview." }
+        val spoken = "Boss, a message from " + message.sender + " on " + message.appName + ". " + content
+        reply(spoken)
+        speakIsaac(spoken)
+        IsaacMessageReaderStore.markRead(context, message.id)
+    }
+
+    fun processCommunicationCommand(command: String) {
+        coroutineScope.launch {
+            val decision = communicationBrain.think(
+                BrainRequest(
+                    instruction = command,
+                    lastMessages = messageReaderMessages.take(5).map {
+                        it.appName + " / " + it.sender + ": " + it.text
+                    }
+                )
+            )
+            when (decision.intent) {
+                BrainIntent.READ_MESSAGES -> {
+                    val unread = IsaacMessageReaderStore.messages.value.filter { !it.isRead }
+                    val targets = if (command.contains("all", true) || command.contains("messages", true)) unread.take(8)
+                        else listOfNotNull(unread.firstOrNull() ?: IsaacMessageReaderStore.messages.value.firstOrNull())
+                    if (targets.isEmpty()) {
+                        val message = "Boss, you have no unread message previews at the moment."
+                        reply(message)
+                        speakIsaac(message)
+                    } else {
+                        targets.forEach { readIncomingMessage(it) }
+                        val remaining = (unread.size - targets.size).coerceAtLeast(0)
+                        if (remaining > 0) {
+                            val note = "Boss, I have read " + targets.size + " messages. You have " + remaining + " more unread messages."
+                            reply(note)
+                            speakIsaac(note)
+                        }
+                    }
+                }
+                BrainIntent.SUMMARIZE_MESSAGES -> {
+                    val unread = IsaacMessageReaderStore.messages.value.filter { !it.isRead }.take(20)
+                    if (unread.isEmpty()) {
+                        val message = "Boss, there are no unread message previews to summarize."
+                        reply(message)
+                        speakIsaac(message)
+                    } else {
+                        val sourceText = unread.joinToString("\n") {
+                            "App: " + it.appName + " | Sender: " + it.sender + " | Message: " + it.text
+                        }
+                        try {
+                            val summaryRequest = JSONArray()
+                                .put(JSONObject().put("role", "system").put("content", "Summarize the supplied phone notification previews accurately. Group by sender or app, identify questions and clear action items, do not invent missing context, and state when a notification has no message preview. Address the user as boss."))
+                                .put(JSONObject().put("role", "user").put("content", sourceText))
+                            val summary = requestGroqResponse(summaryRequest, maxTokens = 420)
+                            reply(summary)
+                            speakIsaac(summary)
+                        } catch (_: Exception) {
+                            val localSummary = "Boss, you have " + unread.size + " unread notification previews. " +
+                                unread.take(5).joinToString(". ") { it.appName + ", " + it.sender + ": " + it.text.take(100) }
+                            reply(localSummary)
+                            speakIsaac(localSummary)
+                        }
+                    }
+                }
+                BrainIntent.REPLY_MESSAGE -> {
+                    val target = IsaacMessageReaderStore.latestUnread()
+                        ?: IsaacMessageReaderStore.messages.value.firstOrNull()
+                    if (target == null) {
+                        reply("Boss, I cannot find a recent message to reply to.")
+                    } else if (!target.canReply) {
+                        reply("Boss, " + target.appName + " did not provide a supported quick-reply action for this notification. I will not open the app or send anything without your direction.")
+                    } else {
+                        val draft = command.replace(
+                            Regex("(?i)^(please\\s+)?(tell him|tell her|reply(?:\\s+to\\s+[^,]+)?|send him|send her)(?:\\s+that)?[,:; ]*"),
+                            ""
+                        ).trim()
+                        pendingMessageReply = target
+                        pendingMessageReplyText = draft
+                        if (draft.isBlank()) {
+                            reply("Boss, what would you like me to tell " + target.sender + "?")
+                        } else {
+                            val prompt = "Boss, I prepared this reply to " + target.sender + ": " + draft + ". Say 'send it' to send, or 'cancel reply' to discard it."
+                            reply(prompt)
+                            speakIsaac(prompt)
+                        }
+                    }
+                }
+                BrainIntent.PLAY_MEDIA -> {
+                    val media = IsaacMessageReaderStore.latestWithMedia()
+                    if (media == null) {
+                        val message = "Boss, I cannot find a video attachment that Android has made available to Second Self. Some apps show only a video notification preview, not the actual video file."
+                        reply(message)
+                        speakIsaac(message)
+                    } else {
+                        selectedMessageMediaUri = media.mediaUri
+                        workspace = "MESSAGE_MEDIA"
+                        reply("Boss, I am opening the accessible video in your Working Space.")
+                        speakIsaac("Boss, I am preparing the video in your Working Space.")
+                    }
+                }
+                else -> Unit
+            }
         }
     }
 
@@ -2959,6 +3100,61 @@ fun IsaacApp() {
             return
         }
 
+        if (lower in listOf("cancel reply", "discard reply", "never mind")) {
+            pendingMessageReply = null
+            pendingMessageReplyText = ""
+            messages.add(Msg(cmd, true))
+            reply("Okay boss, I discarded that reply. Nothing was sent.")
+            input = ""
+            return
+        }
+
+        if (lower in listOf("send it", "send the reply", "confirm send", "yes send")) {
+            val target = pendingMessageReply
+            val draft = pendingMessageReplyText
+            messages.add(Msg(cmd, true))
+            if (target == null || draft.isBlank()) {
+                reply("Boss, there is no prepared message waiting to be sent.")
+            } else if (IsaacMessageReaderStore.sendReply(context, target.id, draft)) {
+                val sent = "Boss, your reply was handed to " + target.appName + " using its notification quick-reply action."
+                reply(sent)
+                speakIsaac(sent)
+                pendingMessageReply = null
+                pendingMessageReplyText = ""
+            } else {
+                reply("Boss, the quick-reply action is no longer available or this app does not support sending from its notification. Nothing was sent.")
+            }
+            input = ""
+            return
+        }
+
+        if (pendingMessageReply != null && pendingMessageReplyText.isBlank() &&
+            lower !in listOf("stop", "cancel", "cancel reply")
+        ) {
+            pendingMessageReplyText = cmd
+            messages.add(Msg(cmd, true))
+            val prompt = "Boss, I prepared this reply: " + cmd + ". Say 'send it' to send, or 'cancel reply' to discard it."
+            reply(prompt)
+            speakIsaac(prompt)
+            input = ""
+            return
+        }
+
+        if (lower in listOf("open message reader", "message reader", "open messages", "communication intelligence")) {
+            messages.add(Msg(cmd, true))
+            workspace = "MESSAGE_READER"
+            reply("Boss, your Communication Intelligence workspace is ready.")
+            input = ""
+            return
+        }
+
+        if (listOf("read it", "read the message", "read my messages", "read messages", "read latest message", "read notification", "summarize my messages", "summarize messages", "summary of my messages", "play that video", "play the video", "play video", "tell him", "tell her", "reply to", "reply", "send him", "send her").any { lower.contains(it) }) {
+            messages.add(Msg(cmd, true))
+            processCommunicationCommand(cmd)
+            input = ""
+            return
+        }
+
         messages.add(Msg(cmd, true))
         roomEmotion = detectEmotion(cmd)
         val asksForWorkingSpace = lower.contains("working space") &&
@@ -3957,6 +4153,43 @@ fun IsaacApp() {
                         }
                     }
 
+                    "MESSAGE_READER" -> {
+                        IsaacMessageReaderScreen(
+                            messages = messageReaderMessages,
+                            hasNotificationAccess = notificationAccessGranted,
+                            enabled = messageReaderEnabled,
+                            announcementsEnabled = messageAnnouncementsEnabled,
+                            onEnabledChange = { messageReaderEnabled = it },
+                            onAnnouncementsChange = { messageAnnouncementsEnabled = it },
+                            onOpenAccessSettings = { openNotificationListenerSettings() },
+                            onRead = { readIncomingMessage(it) },
+                            onReply = {
+                                if (it.canReply) {
+                                    pendingMessageReply = it
+                                    pendingMessageReplyText = ""
+                                    reply("Boss, what would you like me to tell " + it.sender + "?")
+                                }
+                            },
+                            onPlay = {
+                                if (it.mediaUri.isNotBlank()) {
+                                    selectedMessageMediaUri = it.mediaUri
+                                    workspace = "MESSAGE_MEDIA"
+                                }
+                            },
+                            onSummarize = { processCommunicationCommand("summarize my messages") }
+                        )
+                    }
+
+                    "MESSAGE_MEDIA" -> {
+                        IsaacMessageMediaScreen(
+                            mediaUri = selectedMessageMediaUri,
+                            onBack = { workspace = "MESSAGE_READER" },
+                            onPlaybackError = {
+                                Toast.makeText(context, "This app did not grant access to the video file.", Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    }
+
                     "CHAT" -> {
                         Column(
                             Modifier.fillMaxSize(),
@@ -4090,6 +4323,7 @@ fun IsaacApp() {
                                 }
                             )
                         }
+                        DropdownMenuItem(text = { Text("Message Reader", color = Color.White) }, onClick = { showWorkspaceMenu = false; workspace = "MESSAGE_READER" })
                         DropdownMenuItem(text = { Text("Working Space settings", color = Color.White) }, onClick = { showWorkspaceMenu = false; showWorkspaceSettings = true })
                         DropdownMenuItem(text = { Text("Updates and news", color = Color.White) }, onClick = { showWorkspaceMenu = false; showUpdatesPage = true })
                         DropdownMenuItem(text = { Text("Home workspace", color = Color.White) }, onClick = { showWorkspaceMenu = false; workspace = "HOME" })
@@ -4523,6 +4757,38 @@ fun IsaacApp() {
     }
 
     // Dialog is drawn over the current screen; it does not replace the workspace.
+    if (pendingMessageReply != null && pendingMessageReplyText.isNotBlank()) {
+        val target = pendingMessageReply!!
+        AlertDialog(
+            onDismissRequest = {
+                pendingMessageReply = null
+                pendingMessageReplyText = ""
+            },
+            title = { Text("Confirm reply to " + target.sender, color = Gold) },
+            text = { Text(pendingMessageReplyText, color = Color.White) },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (IsaacMessageReaderStore.sendReply(context, target.id, pendingMessageReplyText)) {
+                        reply("Boss, your reply was handed to " + target.appName + " using its quick-reply action.")
+                        speakIsaac("Reply sent, boss.")
+                    } else {
+                        reply("Boss, the app no longer exposes a quick-reply action. Nothing was sent.")
+                    }
+                    pendingMessageReply = null
+                    pendingMessageReplyText = ""
+                }) { Text("SEND REPLY", color = Gold) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingMessageReply = null
+                    pendingMessageReplyText = ""
+                    reply("Reply cancelled. Nothing was sent.")
+                }) { Text("CANCEL", color = Color.LightGray) }
+            },
+            containerColor = Color(0xFF171717)
+        )
+    }
+
     if (pendingAppLaunch != null) {
         val app = pendingAppLaunch!!
         AlertDialog(
