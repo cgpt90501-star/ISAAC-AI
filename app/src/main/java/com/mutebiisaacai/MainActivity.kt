@@ -2632,7 +2632,7 @@ fun IsaacApp() {
                 "TYPE_TEXT" -> {
                     val exactText = action.target.trim()
                     if (exactText.isNotBlank() &&
-                        (after.text.contains(exactText, true) ||
+                        (after.activeAppText.contains(exactText, true) ||
                             after.focusedField.contains(exactText, true))
                     ) {
                         return true to "The exact requested text is visible in the focused field."
@@ -2640,9 +2640,9 @@ fun IsaacApp() {
                 }
 
                 "READ_SCREEN" -> {
-                    if (after.text.isNotBlank() &&
-                        !after.text.startsWith("I cannot access", true) &&
-                        !after.text.startsWith("No readable text", true)
+                    if (after.activeAppText.isNotBlank() &&
+                        !after.activeAppText.startsWith("I cannot access", true) &&
+                        !after.activeAppText.startsWith("No readable text", true)
                     ) {
                         return true to "Eyes returned readable screen content."
                     }
@@ -2923,7 +2923,9 @@ fun IsaacApp() {
                     }
 
                     val screenSnapshot = service.captureSnapshot()
-                    val visibleScreen = screenSnapshot.text
+                    val visibleScreen = screenSnapshot.activeAppText.ifBlank {
+                        screenSnapshot.text
+                    }
                     val unusableScreen = visibleScreen.isBlank() ||
                         visibleScreen.contains(
                             "I cannot access the current screen",
@@ -3113,7 +3115,9 @@ fun IsaacApp() {
                         HandsResult.DONE -> {
                             consecutiveActionFailures = 0
                             delay(1100L)
-                            val afterScreen = accessibilityService()?.getScreenText().orEmpty()
+                            val afterScreen = accessibilityService()?.captureSnapshot()?.let {
+                                it.activeAppText.ifBlank { it.text }
+                            }.orEmpty()
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle action: $nextAction\n" +
                                     "Result: ${outcome.message}\n" +
