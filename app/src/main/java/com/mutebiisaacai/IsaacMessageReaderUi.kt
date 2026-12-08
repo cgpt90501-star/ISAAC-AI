@@ -117,6 +117,12 @@ fun IsaacMessageReaderScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF332A13), contentColor = MessageGold)
             ) { Text("SUMMARIZE", fontSize = 10.sp) }
         }
+        Text(
+            "Privacy: notification previews are kept in this app's private storage. When you request a summary, the selected previews are sent to your configured Groq AI provider.",
+            color = Color.LightGray,
+            fontSize = 9.sp,
+            modifier = Modifier.padding(bottom = 5.dp)
+        )
         if (messages.isEmpty()) {
             Text("No notifications have been collected yet.", color = Color.LightGray, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
         } else {
