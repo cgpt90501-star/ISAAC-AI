@@ -219,7 +219,7 @@ class Brain(
             containsAny(text, "read it", "read message", "read the message", "read my messages", "read messages", "read latest message", "read notification", "check my messages", "check messages", "any new messages", "unread messages", "what messages came in") ->
                 BrainIntent.READ_MESSAGES
 
-            containsAny(text, "hello", "hi", "hey") ->
+            Regex("\\b(hello|hi|hey)\\b").containsMatchIn(text) ->
                 BrainIntent.GREETING
 
             containsAny(text, "open", "launch", "start") ->
@@ -284,10 +284,62 @@ class Brain(
                 else ->
                     "Offline interpretation of the instruction."
             },
-            actions = listOf(intent.name),
+            actions = listOf(buildFallbackAction(request, intent)),
             requiresConfirmation = risky,
             understood = intent != BrainIntent.UNKNOWN
         )
+    }
+
+    private fun buildFallbackAction(
+        request: BrainRequest,
+        intent: BrainIntent
+    ): String {
+        val goal = request.instruction
+            .substringAfter("ORIGINAL USER GOAL:", request.instruction)
+            .substringBefore("Continue toward")
+            .trim()
+        val normalizedGoal = normalize(goal)
+        val screen = request.screenText
+
+        return when (intent) {
+            BrainIntent.OPEN_APP -> when {
+                normalizedGoal.contains("whatsapp business") ||
+                    normalizedGoal.contains("business wa") ->
+                    "OPEN_APP:WhatsApp Business"
+                normalizedGoal.contains("whatsapp") -> "OPEN_APP:WhatsApp"
+                normalizedGoal.contains("youtube") -> "OPEN_APP:YouTube"
+                normalizedGoal.contains("google keep") ||
+                    normalizedGoal.contains("google notes") ->
+                    "OPEN_APP:Google Keep"
+                normalizedGoal.contains("chrome") ||
+                    normalizedGoal.contains("browser") ->
+                    "OPEN_APP:Chrome"
+                normalizedGoal.contains("camera") -> "OPEN_APP:Camera"
+                normalizedGoal.contains("metatrader") ||
+                    normalizedGoal.contains("mt5") ->
+                    "OPEN_APP:MetaTrader 5"
+                normalizedGoal.contains("tradingview") ->
+                    "OPEN_APP:TradingView"
+                else -> "UNKNOWN"
+            }
+
+            BrainIntent.SEARCH -> {
+                val wantsYouTube = normalizedGoal.contains("youtube")
+                val youtubeVisible = screen.contains(
+                    "APP WINDOW: com.google.android.youtube",
+                    ignoreCase = true
+                )
+                when {
+                    wantsYouTube && !youtubeVisible -> "OPEN_APP:YouTube"
+                    wantsYouTube && screen.contains("Search YouTube", true) ->
+                        "CLICK:Search YouTube"
+                    wantsYouTube -> "READ_SCREEN"
+                    else -> "SEARCH_WEB:" + goal
+                }
+            }
+
+            else -> intent.name
+        }
     }
 
     fun createPlan(instruction: String): List<BrainTask> {
