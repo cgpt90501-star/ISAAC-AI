@@ -2043,15 +2043,23 @@ fun IsaacApp() {
                 reply(accessibilityUnavailableMessage())
                 return false
             }
+            val beforeRevision = service.getScreenRevision()
             val before = service.getScreenSnapshot()
             val typed = service.typeIntoFocusedField(value)
             if (!typed) {
                 reply("I could not enter text because no focused editable field was available. I will not type into a guessed location.")
                 return false
             }
-            delay(350L)
+            delay(450L)
+            val afterRevision = service.getScreenRevision()
             val after = service.getScreenSnapshot()
-            reply("I entered the requested text into the focused field. Current screen checked:\n$after")
+            if (after.isBlank() || (afterRevision <= beforeRevision && after == before)) {
+                taskPaused = true
+                skipCurrentStepOnContinue = true
+                reply("I sent the text to the focused field, but I could not verify a screen or accessibility change. I am pausing instead of assuming the text was entered.")
+                return false
+            }
+            reply("I entered text into the focused field and detected an accessibility/screen update. Current screen checked:\n$after")
             return true
         }
 
@@ -2062,13 +2070,23 @@ fun IsaacApp() {
                 reply(accessibilityUnavailableMessage())
                 return false
             }
+            val beforeRevision = service.getScreenRevision()
+            val before = service.getScreenSnapshot()
             val pressed = service.pressKeyboardSearch()
             if (!pressed) {
                 reply("I could not identify one unique Search/Go/Done action on the visible keyboard. I stopped rather than tapping a guessed position.")
                 return false
             }
-            delay(700L)
-            reply("I submitted the keyboard action and checked the resulting screen:\n" + service.getScreenSnapshot())
+            delay(800L)
+            val afterRevision = service.getScreenRevision()
+            val after = service.getScreenSnapshot()
+            if (after.isBlank() || (afterRevision <= beforeRevision && after == before)) {
+                taskPaused = true
+                skipCurrentStepOnContinue = true
+                reply("I sent the keyboard action, but I could not verify that the screen responded. I am pausing instead of assuming the search or submission succeeded.")
+                return false
+            }
+            reply("I submitted the keyboard action and detected an accessibility/screen update. Current screen checked:\n$after")
             return true
         }
 
