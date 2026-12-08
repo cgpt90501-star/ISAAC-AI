@@ -2140,7 +2140,7 @@ fun IsaacApp() {
                 return false
             }
 
-            reply("I performed $upper and detected an accessibility/screen change. Current screen checked:\\n$afterSnapshot")
+            reply("I performed $upper and detected an accessibility/screen change. Current screen checked:\n$afterSnapshot")
             return true
         }
 
@@ -2187,7 +2187,7 @@ fun IsaacApp() {
                 return false
             }
 
-            reply("I performed the drag gesture and detected an accessibility/screen change. Current screen checked:\\n$afterSnapshot")
+            reply("I performed the drag gesture and detected an accessibility/screen change. Current screen checked:\n$afterSnapshot")
             return true
         }
 
