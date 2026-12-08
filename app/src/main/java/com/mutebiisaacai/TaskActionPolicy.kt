@@ -71,6 +71,18 @@ internal object TaskActionPolicy {
     }
 
     internal fun extractSearchQuery(goal: String): String? {
+        val webQuoted = Regex(
+            """(?is)\bsearch\s+(?:the\s+)?(?:web|internet|online|google)\s+for\s+["“'‘](.+?)["”'’]"""
+        ).find(goal)?.groupValues?.getOrNull(1)?.trim()
+
+        if (!webQuoted.isNullOrBlank()) return webQuoted
+
+        val appQuoted = Regex(
+            """(?is)\bsearch\s+(?:in\s+|on\s+)?(?:tiktok|youtube|google|chrome|whatsapp|instagram|facebook|telegram)\s+for\s+["“'‘](.+?)["”'’]"""
+        ).find(goal)?.groupValues?.getOrNull(1)?.trim()
+
+        if (!appQuoted.isNullOrBlank()) return appQuoted
+
         val quoted = Regex(
             """(?is)\b(?:search|look\s+for|find)\s+(?:for\s+)?["“'‘](.+?)["”'’]"""
         ).find(goal)?.groupValues?.getOrNull(1)?.trim()
