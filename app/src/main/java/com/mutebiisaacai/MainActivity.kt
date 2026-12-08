@@ -2502,7 +2502,9 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     fun normalizedScreenSnapshot(value: String): String =
-        value.replace(Regex("\\s+"), " ").trim()
+        value.substringBefore("APP WINDOW: com.mutebi.isaacai")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
     fun isSupportedAdaptiveAction(rawAction: String): Boolean {
         val action = rawAction.trim()
