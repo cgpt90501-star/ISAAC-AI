@@ -1508,9 +1508,10 @@ fun IsaacApp() {
                 reply("No camera application is available.")
                 false
             } else {
-                context.startActivity(
-                    Intent.createChooser(intent, "Open Camera")
-                )
+                // Launch Android's resolved camera directly. A chooser can
+                // create duplicate camera entries and interrupt automation.
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
                 reply("Opening camera.")
                 true
             }
@@ -3419,7 +3420,20 @@ fun IsaacApp() {
 
         // One installed package may publish several launcher activities.
         // Show one entry per app package to prevent duplicate app tiles.
-        discoveredApps.distinctBy { it.packageName }
+        val dockPackageNames = setOf(
+            "com.whatsapp",
+            "com.android.chrome",
+            "net.metaquotes.metatrader5",
+            "com.openai.chatgpt"
+        )
+        discoveredApps
+            .distinctBy { it.packageName }
+            .filterNot { app ->
+                app.packageName in dockPackageNames ||
+                    app.label.equals("Camera", ignoreCase = true) ||
+                    app.label.equals("Google", ignoreCase = true) ||
+                    app.label.equals("TradingView", ignoreCase = true)
+            }
             .sortedBy { it.label.lowercase(Locale.getDefault()) }
     }
 
@@ -4250,7 +4264,7 @@ fun IsaacApp() {
                 }
             }
 
-            if (!compactSplitWindow && workspace != "SETTINGS") {
+            if (!compactSplitWindow && workspace != "SETTINGS" && workspaceSize < 20) {
             Spacer(Modifier.height(8.dp))
 
             // -------------------------------------------------
@@ -4301,7 +4315,7 @@ fun IsaacApp() {
             // MESSAGE INPUT
             // -------------------------------------------------
 
-            Row(
+            if (workspaceSize < 20 || workspace == "SETTINGS") Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -4370,7 +4384,7 @@ fun IsaacApp() {
                 }
             }
 
-            if (!compactSplitWindow && workspace != "SETTINGS") {
+            if (!compactSplitWindow && workspace != "SETTINGS" && workspaceSize < 20) {
             // -------------------------------------------------
             // BOTTOM NAVIGATION
             // -------------------------------------------------
