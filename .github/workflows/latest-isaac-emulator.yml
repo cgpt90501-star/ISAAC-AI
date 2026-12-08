@@ -4,7 +4,7 @@ on:
   push:
     branches: [ workspace-emulator-validation-2026-12-08, latest-isaac-emulator-validation-2026-12-08, living-room-three-spaces-2026-12-08 ]
   pull_request:
-    branches: [ workspace-polish-2026-12-08 ]
+    branches: [ workspace-polish-2026-12-08, workspace-emulator-validation-2026-12-08 ]
   workflow_dispatch:
 
 permissions:
