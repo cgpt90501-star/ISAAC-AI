@@ -16,7 +16,8 @@ This feature is being introduced as a separate Compose screen so the existing Br
 - Future addition: in-room embedded browser/results renderer so research can remain visible beside the avatar instead of leaving the room.
 
 ## Room 3 — Creative Editing Studio
-- Camera launch and Android document/media picker entry points.
+- Photo-camera launch, a video-capture intent, and Android document/media picker entry points.
+- Returned video URI is retained when the camera app supplies one; otherwise the user can select the saved recording from Files/Gallery.
 - Media selection state and a preview/workbench layout.
 - Future additions: in-app CameraX photo/video capture with result returned to the room, media thumbnail grid, trim/crop/rotate, exposure/colour, background removal, captions, audio, timeline, undo/redo, non-destructive edits, export quality and explicit save/share confirmation.
 - Original files must remain untouched until the user approves an exported copy.
