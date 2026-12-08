@@ -43,7 +43,13 @@ data class HandsAction(
 
 data class HandsOutcome(
     val result: HandsResult,
-    val message: String
+    val message: String,
+    /**
+     * DONE is accepted only when Eyes has checked the resulting phone state.
+     * Dispatching a tap or launch request alone is not completion evidence.
+     */
+    val eyesVerified: Boolean = false,
+    val evidence: String = ""
 )
 
 /**
@@ -306,8 +312,16 @@ class Hands(
                     }
 
                     HandsResult.DONE -> {
+                        if (!outcome.eyesVerified) {
+                            return HandsOutcome(
+                                HandsResult.FAILED,
+                                "Eyes did not verify the result of ${action.name}; " +
+                                    "the action was not marked complete."
+                            )
+                        }
                         onProgress(
-                            "Completed: ${action.name}"
+                            "Verified by Eyes: ${action.name}" +
+                                if (outcome.evidence.isBlank()) "" else " — ${outcome.evidence}"
                         )
                     }
                 }
