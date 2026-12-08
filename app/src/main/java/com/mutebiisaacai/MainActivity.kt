@@ -521,7 +521,7 @@ private fun WorkingSpaceSettingsDialog(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 470.dp),
+            modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.92f),
             shape = RoundedCornerShape(12.dp), color = Color(0xFF171717),
             border = androidx.compose.foundation.BorderStroke(1.dp, Gold)
         ) {
