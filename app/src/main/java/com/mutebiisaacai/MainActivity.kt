@@ -19,6 +19,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.RecognizerIntent
+import android.speech.RecognitionListener
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -1009,6 +1011,8 @@ fun IsaacApp() {
     var isThinking by remember { mutableStateOf(false) }
     var aiRequestCount by remember { mutableIntStateOf(0) }
     var voiceEnabled by remember { mutableStateOf(true) }
+    var voiceResearchMode by remember { mutableStateOf(false) }
+    var isListening by remember { mutableStateOf(false) }
     var lampOn by remember { mutableStateOf(true) }
     var tvOn by remember { mutableStateOf(false) }
     var fanOn by remember { mutableStateOf(false) }
@@ -1732,24 +1736,24 @@ fun IsaacApp() {
     }
 
     fun openCamera(): Boolean {
-        return try {
-            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-
-            if (intent.resolveActivity(context.packageManager) == null) {
-                reply("No camera application is available.")
-                false
-            } else {
-                // Launch Android's resolved camera directly. A chooser can
-                // create duplicate camera entries and interrupt automation.
+        val cameraIntents = listOf(
+            Intent(MediaStore.ACTION_IMAGE_CAPTURE),
+            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CAMERA)
+        )
+        for (intent in cameraIntents) {
+            try {
+                if (intent.resolveActivity(context.packageManager) == null) continue
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
-                reply("Opening camera.")
-                true
+                reply("Opening the camera.")
+                return true
+            } catch (_: Exception) {
+                // Try the next standard Android camera entry point.
             }
-        } catch (_: Exception) {
-            reply("Unable to open camera.")
-            false
         }
+        reply("I could not find an available camera app on this phone.")
+        return false
     }
 
     fun openSearch(query: String) {
@@ -1770,6 +1774,12 @@ fun IsaacApp() {
 
     fun openWhatsApp(): Boolean =
         openExternalApp("com.whatsapp", "WHATSAPP")
+
+    fun openWhatsAppBusiness(): Boolean =
+        openExternalApp("com.whatsapp.w4b", "WHATSAPP BUSINESS")
+
+    fun openGoogleKeep(): Boolean =
+        openExternalApp("com.google.android.keep", "GOOGLE KEEP")
 
     fun openMetaTrader(): Boolean =
         openExternalApp("net.metaquotes.metatrader5", "METATRADER 5")
@@ -1973,10 +1983,20 @@ fun IsaacApp() {
                     return if (opened) true else openChrome()
                 }
 
+                appName.contains("google keep", true) ||
+                    appName.contains("google notes", true) ||
+                    appName.equals("keep", true) ->
+                    return openGoogleKeep()
+
                 appName.contains("google", true) -> {
                     openGoogle()
                     return true
                 }
+
+                appName.contains("whatsapp business", true) ||
+                    appName.contains("business whatsapp", true) ||
+                    appName.equals("business wa", true) ->
+                    return openWhatsAppBusiness()
 
                 appName.contains("chatgpt", true) ->
                     return openExternalApp(
@@ -2482,6 +2502,40 @@ fun IsaacApp() {
     // then Brain replans from the real result.
     // -----------------------------------------------------
 
+    fun isSupportedAdaptiveAction(rawAction: String): Boolean {
+        val action = rawAction.trim()
+        val upper = action.uppercase(Locale.ROOT)
+        val exactActions = setOf(
+            "READ_SCREEN", "SCROLL_DOWN", "SCROLL_UP",
+            "SWIPE_LEFT", "SWIPE_RIGHT", "BACK", "LONG_PRESS",
+            "STOP_ALL_ACTIONS", "TASK_COMPLETE"
+        )
+        if (upper in exactActions) return true
+        val prefixes = listOf(
+            "OPEN_APP:", "OPEN_URL:", "SEARCH_WEB:", "CLICK:",
+            "TYPE_TEXT:", "PAUSE_USER:", "DRAG:", "WAIT:"
+        )
+        return prefixes.any { upper.startsWith(it) && action.substringAfter(":").isNotBlank() }
+    }
+
+    fun alreadyOpenAppFollowUp(action: String, screen: String): String? {
+        if (!action.startsWith("OPEN_APP:", true)) return null
+        val app = action.substringAfter(":").trim().lowercase(Locale.ROOT)
+        val packageName = when {
+            app.contains("youtube") -> "com.google.android.youtube"
+            app.contains("chrome") || app.contains("browser") -> "com.android.chrome"
+            app.contains("whatsapp business") || app.contains("business whatsapp") || app == "business wa" -> "com.whatsapp.w4b"
+            app.contains("whatsapp") -> "com.whatsapp"
+            app.contains("google keep") || app.contains("google notes") || app == "keep" -> "com.google.android.keep"
+            app.contains("metatrader") || app.contains("meta trader") || app == "mt5" -> "net.metaquotes.metatrader5"
+            else -> null
+        } ?: return null
+        if (!screen.contains("APP WINDOW: " + packageName, ignoreCase = true)) return null
+        return if (packageName == "com.google.android.youtube" &&
+            screen.contains("Search YouTube", ignoreCase = true)
+        ) "CLICK:Search YouTube" else "READ_SCREEN"
+    }
+
     suspend fun verifyAdaptiveCompletion(
         visibleScreen: String,
         history: List<String>
@@ -2582,8 +2636,10 @@ fun IsaacApp() {
                                     accurate English search terms when useful, but preserve
                                     the user's original intent and report in the selected language.
 
-                                    IMPORTANT: choose ONLY ONE next action per response.
-                                    Do not produce a multi-step list. For an in-app search, open the app, inspect it, click its visible search field, enter the user's exact search words with TYPE_TEXT, submit using the visible Search control, and inspect the results. If the user names YouTube or another installed app as the destination, use that app's own search interface instead of replacing it with a Google search. For MetaTrader requests, open MetaTrader and navigate using the labels actually visible on its screen. After that action
+                                    IMPORTANT: choose ONLY ONE supported next action per response.
+                                    Never return GREETING, QUESTION, OPEN_APP by itself, or any other Brain intent as an action. Actions must use the exact supported formats below.
+                                    Do not repeat OPEN_APP when the target package is already visible in the CURRENT SCREEN. If the requested app is already open, move to the next task step using its visible controls.
+                                    Do not produce a multi-step list. For an in-app search, open the app only if it is not already visible, inspect it, click its visible search field, enter the user's exact search words with TYPE_TEXT, submit using the visible Search control, and inspect the results. If the user names YouTube or another installed app as the destination, use that app's own search interface instead of replacing it with a Google search. For note-taking tasks, use the requested notes app, create a new note, enter a clear title and the requested researched content, then verify the saved note is visible. For MetaTrader requests, open MetaTrader and navigate using the labels actually visible on its screen. After that action
                                     is executed, the phone screen will be observed again
                                     and you will receive another planning turn.
 
@@ -2723,7 +2779,7 @@ fun IsaacApp() {
                     var decision = brain.think(request)
                     var nextAction = decision.actions.firstOrNull()?.trim().orEmpty()
 
-                    if (nextAction.isBlank() || nextAction.equals("UNKNOWN", true) || !decision.understood) {
+                    if (nextAction.isBlank() || !isSupportedAdaptiveAction(nextAction) || !decision.understood) {
                         try {
                             val recoveryConversation = JSONArray()
                             recoveryConversation.put(
@@ -2761,7 +2817,7 @@ fun IsaacApp() {
                             val recoveredAction = recoveryObject.optString("action").ifBlank {
                                 recoveryObject.optJSONArray("actions")?.optString(0).orEmpty()
                             }.trim()
-                            if (recoveredAction.isNotBlank() && !recoveredAction.equals("UNKNOWN", true)) {
+                            if (recoveredAction.isNotBlank() && isSupportedAdaptiveAction(recoveredAction)) {
                                 nextAction = recoveredAction
                                 decision = BrainDecision(
                                     intent = BrainIntent.MULTI_STEP_TASK,
@@ -2778,7 +2834,7 @@ fun IsaacApp() {
                         }
                     }
 
-                    if (nextAction.isBlank() || nextAction.equals("UNKNOWN", true)) {
+                    if (nextAction.isBlank() || !isSupportedAdaptiveAction(nextAction)) {
                         consecutivePlannerFailures++
                         adaptiveTaskHistory.add("Cycle $cycle: invalid planner response; automatic retry $consecutivePlannerFailures.")
                         if (consecutivePlannerFailures >= 3) {
@@ -2788,6 +2844,21 @@ fun IsaacApp() {
                         }
                         delay(1200L)
                         continue
+                    }
+
+                    val alreadyOpenFollowUp = alreadyOpenAppFollowUp(nextAction, visibleScreen)
+                    if (alreadyOpenFollowUp != null) {
+                        adaptiveTaskHistory.add(
+                            "Cycle " + cycle + ": skipped duplicate app launch because the target is already visible. Next action: " + alreadyOpenFollowUp
+                        )
+                        nextAction = alreadyOpenFollowUp
+                        decision = decision.copy(
+                            explanation = "The requested app is already open, so I am using its current screen.",
+                            actions = listOf(nextAction),
+                            requiresConfirmation = false,
+                            understood = true
+                        )
+                        reply("The requested app is already open. I am continuing from its current screen.")
                     }
 
                     decision = decision.copy(
@@ -3063,11 +3134,11 @@ fun IsaacApp() {
         if (value in directCommands) return false
 
         val goalVerb = Regex(
-            "\\b(find|search|look for|watch|show me|bring|take me|navigate|see|check|read|reach|until)\\b",
+            "\\b(find|search|look for|watch|show me|bring|take me|navigate|see|check|read|reach|until|open|copy|paste|write|save|create|store|collect|gather|research|put|enter)\\b",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(value)
         val outcomeTarget = Regex(
-            "\\b(video|videos|football|match|versus|vs|youtube|market|steps|link|website|page|results|live|news|messages)\\b",
+            "\\b(video|videos|football|match|versus|vs|youtube|market|steps|link|website|page|results|live|news|messages|research|notes?|google keep|keep|information|article|document|browser|chrome|internet|science|study|studies)\\b",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(value)
         return goalVerb && outcomeTarget
@@ -3380,6 +3451,12 @@ fun IsaacApp() {
                 lower == "mt5" ->
                 openMetaTrader()
 
+            lower in listOf("open whatsapp business", "whatsapp business", "open business wa", "business wa") ->
+                openWhatsAppBusiness()
+
+            lower in listOf("open google keep", "google keep", "open google notes", "google notes") ->
+                openGoogleKeep()
+
             lower == "open whatsapp" ||
                 lower == "whatsapp" ->
                 openWhatsApp()
@@ -3538,16 +3615,76 @@ fun IsaacApp() {
     // VOICE RECOGNITION
     // -----------------------------------------------------
 
-    val speechLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
+    val speechRecognizer = remember(context) {
+        try {
+            if (SpeechRecognizer.isRecognitionAvailable(context)) {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
 
-            if (!spoken.isNullOrBlank()) {
-                sendCommand(spoken)
+    DisposableEffect(speechRecognizer) {
+        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                isListening = true
+            }
+            override fun onBeginningOfSpeech() {
+                isListening = true
+            }
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() {
+                isListening = false
+            }
+            override fun onError(error: Int) {
+                isListening = false
+                voiceResearchMode = false
+                val message = when (error) {
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        "Microphone permission is missing. Please allow microphone access."
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                        "Voice recognition is busy. Please try again."
+                    SpeechRecognizer.ERROR_NETWORK,
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                        "Voice recognition could not connect. Check your internet and try again."
+                    SpeechRecognizer.ERROR_NO_MATCH,
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                        "I did not catch that. Please tap the microphone and speak again."
+                    else -> "Voice recognition stopped. Please try again."
+                }
+                reply(message)
+            }
+            override fun onResults(results: Bundle?) {
+                isListening = false
+                val spoken = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                if (spoken.isNullOrBlank()) {
+                    voiceResearchMode = false
+                    reply("I did not receive any speech. Please try again.")
+                    return
+                }
+                if (voiceResearchMode) {
+                    voiceResearchMode = false
+                    messages.add(Msg(spoken, true))
+                    openSearch(spoken)
+                    input = ""
+                } else {
+                    sendCommand(spoken)
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+        onDispose {
+            try {
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+            } catch (_: Exception) {
+                // Android may already have released the recognizer.
             }
         }
     }
@@ -3556,37 +3693,44 @@ fun IsaacApp() {
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
-            if (granted) {
-                val speechIntent =
-                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(
-                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                        )
-                        putExtra(
-                            RecognizerIntent.EXTRA_LANGUAGE,
-                            when (voiceInputLanguage) {
-                                "Luganda" -> Locale("lg", "UG")
-                                "English" -> Locale("en", "UG")
-                                else -> Locale.getDefault()
-                            }
-                        )
-                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                        putExtra(
-                            RecognizerIntent.EXTRA_PROMPT,
-                            "Speak to MUTEBI ISAAC AI"
-                        )
-                    }
-
-                try {
-                    speechLauncher.launch(speechIntent)
-                } catch (_: Exception) {
-                    reply("No speech recognition service is available.")
-                }
-            } else {
+            if (!granted) {
+                voiceResearchMode = false
                 reply("Microphone permission is required for voice commands.")
+            } else if (speechRecognizer == null) {
+                voiceResearchMode = false
+                reply("No Android speech-recognition service is available on this phone.")
+            } else {
+                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE,
+                        when (voiceInputLanguage) {
+                            "Luganda" -> Locale("lg", "UG")
+                            "English" -> Locale("en", "UG")
+                            else -> Locale.getDefault()
+                        }
+                    )
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to MUTEBI ISAAC AI")
+                }
+                try {
+                    speechRecognizer.cancel()
+                    speechRecognizer.startListening(speechIntent)
+                    isListening = true
+                    reply(if (voiceResearchMode) "Listening for your research query..." else "Listening...")
+                } catch (_: Exception) {
+                    isListening = false
+                    voiceResearchMode = false
+                    reply("I could not start voice recognition. Please try again.")
+                }
             }
         }
+
+    fun requestIsaacVoiceInput(researchMode: Boolean = false) {
+        voiceResearchMode = researchMode
+        microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
 
     // -----------------------------------------------------
     // ANDROID HOME ROLE
@@ -4010,7 +4154,7 @@ fun IsaacApp() {
 
                             if (advancedWorkspaceSettings["ws_home_talk"] != false) Button(
                                 onClick = {
-                                    microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    requestIsaacVoiceInput(false)
                                 },
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
                                 shape = RoundedCornerShape(15.dp),
@@ -4656,6 +4800,7 @@ fun IsaacApp() {
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 52.dp, max = 144.dp)
                         .clip(RoundedCornerShape(30.dp))
                         .border(
                             1.dp,
@@ -4669,7 +4814,9 @@ fun IsaacApp() {
                         unfocusedTextColor = Color.White,
                         cursorColor = Gold
                     ),
-                    singleLine = true
+                    singleLine = false,
+                    minLines = 1,
+                    maxLines = 5
                 )
 
                 Spacer(Modifier.width(5.dp))
@@ -4681,13 +4828,11 @@ fun IsaacApp() {
                         .border(1.dp, Gold, CircleShape)
                         .background(GoldDark)
                         .clickable {
-                            microphonePermissionLauncher.launch(
-                                Manifest.permission.RECORD_AUDIO
-                            )
+                            requestIsaacVoiceInput(workspace == "WEB")
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("🎙", fontSize = 21.sp)
+                    Text(if (isListening) "●" else "🎙", fontSize = 21.sp)
                 }
 
                 Spacer(Modifier.width(5.dp))
