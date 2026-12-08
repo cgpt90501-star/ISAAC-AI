@@ -2501,6 +2501,9 @@ fun IsaacApp() {
     // then Brain replans from the real result.
     // -----------------------------------------------------
 
+    fun normalizedScreenSnapshot(value: String): String =
+        value.replace(Regex("\\s+"), " ").trim()
+
     fun isSupportedAdaptiveAction(rawAction: String): Boolean {
         val action = rawAction.trim()
         val upper = action.uppercase(Locale.ROOT)
@@ -2722,6 +2725,8 @@ fun IsaacApp() {
                 var finished = false
                 var consecutivePlannerFailures = 0
                 var consecutiveActionFailures = 0
+                var lastSuccessfulClickAction = ""
+                var lastClickScreenSnapshot = ""
 
                 while (
                     cycle < 80 &&
@@ -2860,6 +2865,23 @@ fun IsaacApp() {
                         reply("The requested app is already open. I am continuing from its current screen.")
                     }
 
+                    if (
+                        nextAction.startsWith("CLICK:", true) &&
+                        nextAction.equals(lastSuccessfulClickAction, ignoreCase = true) &&
+                        lastClickScreenSnapshot.isNotBlank() &&
+                        normalizedScreenSnapshot(visibleScreen) == normalizedScreenSnapshot(lastClickScreenSnapshot)
+                    ) {
+                        val blockedClick = nextAction.substringAfter(":").trim()
+                        nextAction = "PAUSE_USER:I already tried selecting '$blockedClick', but the visible screen did not change. Please tap that control yourself, then say CONTINUE so I can inspect the new screen."
+                        decision = decision.copy(
+                            explanation = "The same click produced no visible progress, so I am asking for help instead of repeating it.",
+                            actions = listOf(nextAction),
+                            requiresConfirmation = false,
+                            understood = true
+                        )
+                        reply("I will not keep repeating a click that has not changed the screen. Please tap the requested control and say CONTINUE.")
+                    }
+
                     decision = decision.copy(
                         actions = listOf(nextAction),
                         requiresConfirmation = false,
@@ -2939,6 +2961,13 @@ fun IsaacApp() {
                             consecutiveActionFailures = 0
                             delay(1100L)
                             val afterScreen = accessibilityService()?.getScreenText().orEmpty()
+                            if (nextAction.startsWith("CLICK:", true)) {
+                                lastSuccessfulClickAction = nextAction
+                                lastClickScreenSnapshot = afterScreen
+                            } else {
+                                lastSuccessfulClickAction = ""
+                                lastClickScreenSnapshot = ""
+                            }
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle action: $nextAction\n" +
                                     "Result: ${outcome.message}\n" +
