@@ -1215,6 +1215,8 @@ fun IsaacApp() {
     var roomEmotion by remember { mutableStateOf("NEUTRAL") }
     var uploadedFileName by remember { mutableStateOf("") }
     var uploadedFileContext by remember { mutableStateOf("") }
+    var uploadedFileUri by remember { mutableStateOf<Uri?>(null) }
+    var uploadedFileMimeType by remember { mutableStateOf("") }
     var openMediaPickerRequested by remember { mutableStateOf(false) }
 
     val videoCaptureLauncher = rememberLauncherForActivityResult(
@@ -1224,6 +1226,8 @@ fun IsaacApp() {
             val capturedUri = result.data?.data
             if (capturedUri != null) {
                 uploadedFileName = "Recorded video"
+                uploadedFileUri = capturedUri
+                uploadedFileMimeType = "video/*"
                 uploadedFileContext = "Video captured and returned by the camera: $capturedUri"
                 Toast.makeText(context, "Video returned to the Editing Studio.", Toast.LENGTH_SHORT).show()
             } else {
@@ -3900,6 +3904,8 @@ fun IsaacApp() {
                 val mimeType =
                     context.contentResolver.getType(uri) ?: "unknown file type"
 
+                uploadedFileUri = uri
+                uploadedFileMimeType = mimeType
                 uploadedFileName = fileName
 
                 uploadedFileContext = withContext(Dispatchers.IO) {
@@ -4256,6 +4262,8 @@ fun IsaacApp() {
             tvOn = tvOn,
             fanOn = fanOn,
             selectedMediaName = uploadedFileName,
+            selectedMediaUri = uploadedFileUri,
+            selectedMediaType = uploadedFileMimeType,
             onVoiceToggle = { toggleRoomVoice() },
             onVoiceInput = { requestIsaacVoiceInput(false) },
             onResearchVoiceInput = { requestIsaacVoiceInput(true) },
