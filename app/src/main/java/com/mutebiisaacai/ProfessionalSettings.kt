@@ -317,7 +317,7 @@ fun IsaacProfessionalSettingsScreen(
                 Column(Modifier.padding(10.dp)) {
                     Text("VOICE & LANGUAGE", color = Color(0xFFFFD700), fontWeight = FontWeight.Bold)
                     Text("Speech speed · ${"%.2f".format(speechRate)}", color = Color.White, fontSize = 12.sp)
-                    Slider(value = speechRate, onValueChange = onSpeechRateChange, valueRange = 0.65f..1.0f)
+                    Slider(value = speechRate, onValueChange = onSpeechRateChange, valueRange = 0.55f..1.0f)
                     Text("Input language", color = Color.LightGray, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         listOf("Auto", "English", "Luganda").forEach { choice ->
