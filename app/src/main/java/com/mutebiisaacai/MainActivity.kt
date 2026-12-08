@@ -84,6 +84,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -1037,7 +1038,7 @@ fun IsaacApp() {
             val now = Date()
 
             currentTime = SimpleDateFormat(
-                "hh:mm:ss a",
+                "h:mm",
                 Locale.getDefault()
             ).format(now)
 
@@ -1046,7 +1047,7 @@ fun IsaacApp() {
                 Locale.getDefault()
             ).format(now)
 
-            delay(1000L)
+            delay(30_000L)
         }
     }
 
@@ -3557,62 +3558,209 @@ fun IsaacApp() {
                 }
                 when (workspace) {
                     "HOME" -> {
+                        val hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                        val greeting = when {
+                            hourOfDay < 12 -> "Good morning"
+                            hourOfDay < 17 -> "Good afternoon"
+                            else -> "Good evening"
+                        }
+
                         Column(
-                            Modifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(
-                                currentTime,
-                                color = selectedWorkspaceTextColor(true),
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Text(
-                                currentDate,
-                                color = selectedWorkspaceTextColor(),
-                                fontSize = workspaceTextSize.sp
-                            )
-
-                            Spacer(Modifier.height(18.dp))
-
-                            Text("🎙", fontSize = 45.sp)
-
-                            Text(
-                                "Welcome",
-                                color = selectedWorkspaceTextColor(true),
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Text(
-                                "Your AI Assistant is Ready",
-                                color = selectedWorkspaceTextColor(),
-                                fontSize = workspaceTextSize.sp
-                            )
-
-                            Spacer(Modifier.height(22.dp))
-
-                            Box(
-                                Modifier
-                                    .size(100.dp)
-                                    .border(1.dp, Gold, CircleShape),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
+                                Column {
+                                    Text(
+                                        "MUTEBI ISAAC AI",
+                                        color = Gold,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.4.sp
+                                    )
+                                    Text(
+                                        "YOUR PERSONAL AI SPACE",
+                                        color = Color.LightGray,
+                                        fontSize = 9.sp,
+                                        letterSpacing = 1.sp
+                                    )
+                                }
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color(0xFF153526))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        "●  READY",
+                                        color = Color(0xFF8BE0AE),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(23.dp))
+                                    .background(Color(0xFF101827))
+                                    .border(1.dp, Color(0xFF263A56), RoundedCornerShape(23.dp))
+                                    .padding(horizontal = 18.dp, vertical = 16.dp)
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        "LOCAL TIME",
+                                        color = Color(0xFFB7C7DC),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.5.sp
+                                    )
+                                    Text(
+                                        "✦  LIVE CLOCK",
+                                        color = Color(0xFFFFD98A),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Spacer(Modifier.height(5.dp))
                                 Text(
-                                    "✧",
-                                    color = Gold,
-                                    fontSize = 45.sp
+                                    currentTime,
+                                    color = Color.White,
+                                    fontSize = 54.sp,
+                                    lineHeight = 58.sp,
+                                    fontWeight = FontWeight.Light,
+                                    fontFamily = FontFamily.SansSerif
+                                )
+                                Text(
+                                    currentDate,
+                                    color = Color(0xFFB7C7DC),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(Color(0xFF293A50))
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    "A little more time for what matters.",
+                                    color = Color(0xFFD6E0ED),
+                                    fontSize = 11.sp
                                 )
                             }
 
-                            Spacer(Modifier.height(15.dp))
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(54.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF242015))
+                                        .border(1.5.dp, Gold, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("✧", color = Gold, fontSize = 31.sp)
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        greeting,
+                                        color = selectedWorkspaceTextColor(),
+                                        fontSize = 13.sp
+                                    )
+                                    Text(
+                                        "Welcome back",
+                                        color = selectedWorkspaceTextColor(true),
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "What would you like to get done today?",
+                                        color = selectedWorkspaceTextColor(),
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                },
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                shape = RoundedCornerShape(15.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Gold,
+                                    contentColor = Black
+                                )
+                            ) {
+                                Text("🎙   TALK TO ISAAC", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            }
+
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(15.dp))
+                                        .background(Color(0xFF151D19))
+                                        .border(1.dp, Color(0xFF284B37), RoundedCornerShape(15.dp))
+                                        .padding(11.dp)
+                                ) {
+                                    Text("AI ASSISTANT", color = Color(0xFFB7C7DC), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.height(5.dp))
+                                    Text("●  READY", color = Color(0xFF8BE0AE), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Ask, learn and create", color = Color.LightGray, fontSize = 9.sp)
+                                }
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(15.dp))
+                                        .background(Color(0xFF171B26))
+                                        .border(1.dp, Color(0xFF303C59), RoundedCornerShape(15.dp))
+                                        .padding(11.dp)
+                                ) {
+                                    Text("PHONE CONTROL", color = Color(0xFFB7C7DC), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.height(5.dp))
+                                    Text(
+                                        if (accessibilityEnabled) "●  ENABLED" else "○  SETUP NEEDED",
+                                        color = if (accessibilityEnabled) Color(0xFF8BE0AE) else Color(0xFFFFC36A),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        if (accessibilityConnected) "Service connected" else "Accessibility service",
+                                        color = Color.LightGray,
+                                        fontSize = 9.sp
+                                    )
+                                }
+                            }
 
                             Text(
-                                "Ready to assist you anytime, 24/7",
-                                color = selectedWorkspaceTextColor(),
-                                fontSize = workspaceTextSize.sp
+                                "Your assistant. Your workspace. Your day.",
+                                color = Color(0xFF9A9A9A),
+                                fontSize = 10.sp,
+                                letterSpacing = 0.3.sp,
+                                modifier = Modifier.padding(top = 1.dp, bottom = 4.dp)
                             )
                         }
                     }
