@@ -60,10 +60,10 @@ internal object TaskActionPolicy {
         val destinations = knownApps.filter { app ->
             val escaped = Regex.escape(app)
             val patterns = listOf(
-                """(?i)\\b(?:open|launch|start|go\\s+to|switch\\s+to)\\s+(?:the\\s+)?$escaped\\b""",
-                """(?i)\\b(?:in|on|using|through)\\s+(?:the\\s+)?$escaped\\b""",
-                """(?i)\\bsearch\\s+(?:in|on)\\s+(?:the\\s+)?$escaped\\b""",
-                """(?i)\\bsearch\\s+$escaped\\s+for\\b"""
+                """(?i)\b(?:open|launch|start|go\s+to|switch\s+to)\s+(?:the\s+)?$escaped\b""",
+                """(?i)\b(?:in|on|using|through)\s+(?:the\s+)?$escaped\b""",
+                """(?i)\bsearch\s+(?:in|on)\s+(?:the\s+)?$escaped\b""",
+                """(?i)\bsearch\s+$escaped\s+for\b"""
             )
             patterns.any { Regex(it).containsMatchIn(goal) }
         }
@@ -72,19 +72,19 @@ internal object TaskActionPolicy {
 
     internal fun extractSearchQuery(goal: String): String? {
         val quoted = Regex(
-            """(?is)\\b(?:search|look\\s+for|find)\\s+(?:for\\s+)?["“'‘](.+?)["”'’]"""
+            """(?is)\b(?:search|look\s+for|find)\s+(?:for\s+)?["“'‘](.+?)["”'’]"""
         ).find(goal)?.groupValues?.getOrNull(1)?.trim()
 
         if (!quoted.isNullOrBlank()) return quoted
 
         val appSearch = Regex(
-            """(?is)\\bsearch\\s+(?:in\\s+|on\\s+)?(?:tiktok|youtube|google|chrome|whatsapp|instagram|facebook|telegram)\\s+for\\s+(.+?)(?=\\s+and\\s+(?:then\\s+)?(?:play|open|watch|click|scroll|tap)\\b|[.!?]|$)"""
+            """(?is)\bsearch\s+(?:in\s+|on\s+)?(?:tiktok|youtube|google|chrome|whatsapp|instagram|facebook|telegram)\s+for\s+(.+?)(?=\s+and\s+(?:then\s+)?(?:play|open|watch|click|scroll|tap)\b|[.!?]|$)"""
         ).find(goal)?.groupValues?.getOrNull(1)?.trim()
 
         if (!appSearch.isNullOrBlank()) return appSearch
 
         val plain = Regex(
-            """(?is)\\b(?:search\\s+for|look\\s+for|find)\\s+(.+?)(?=\\s+(?:in|on|using)\\s+(?:the\\s+)?(?:tiktok|youtube|google|chrome|whatsapp|instagram|facebook|telegram)\\b|\\s+on\\s+(?:the\\s+)?(?:web|internet)\\b|\\s+and\\s+(?:then\\s+)?(?:play|open|watch|click|scroll|tap)\\b|[.!?]|$)"""
+            """(?is)\b(?:search\s+for|look\s+for|find)\s+(.+?)(?=\s+(?:in|on|using)\s+(?:the\s+)?(?:tiktok|youtube|google|chrome|whatsapp|instagram|facebook|telegram)\b|\s+on\s+(?:the\s+)?(?:web|internet)\b|\s+and\s+(?:then\s+)?(?:play|open|watch|click|scroll|tap)\b|[.!?]|$)"""
         ).find(goal)?.groupValues?.getOrNull(1)?.trim()
 
         return plain?.takeIf { it.isNotBlank() }
