@@ -45,7 +45,7 @@ jobs:
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
         run: |
           printf '%s' "$GROQ_KEY" > "$RUNNER_TEMP/groq-key.txt"
-          firebase functions:secrets:set GROQ_KEY --data-file "$RUNNER_TEMP/groq-key.txt" --project mutebi-isaac-ai --force
+          firebase functions:secrets:set GROQ_KEY --data-file "$RUNNER_TEMP/groq-key.txt" --project mutebi-isaac-ai
 
       - name: Deploy secure AI function
         run: firebase deploy --only functions:chat --project mutebi-isaac-ai --non-interactive
