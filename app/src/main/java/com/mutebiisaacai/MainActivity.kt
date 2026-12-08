@@ -2577,10 +2577,10 @@ fun IsaacApp() {
                     ${taskName}
 
                     EXECUTION HISTORY:
-                    ${history.takeLast(12).joinToString("\n")}
+                    ${history.takeLast(8).joinToString("\n")}
 
                     VISIBLE SCREEN:
-                    ${visibleScreen}
+                    ${visibleScreen.take(6000)}
                     """.trimIndent()
                 )
         )
@@ -2588,7 +2588,7 @@ fun IsaacApp() {
         return try {
             val response = requestGroqResponse(
                 verificationConversation,
-                maxTokens = 300
+                maxTokens = 180
             )
             val json = response
                 .substringAfter("{", "")
@@ -2693,7 +2693,7 @@ fun IsaacApp() {
                                 .put("role", "user")
                                 .put("content", prompt)
                         )
-                        requestGroqResponse(plannerConversation, maxTokens = 500)
+                        requestGroqResponse(plannerConversation, maxTokens = 350)
                     }
                 )
 
@@ -2773,11 +2773,11 @@ fun IsaacApp() {
                         instruction =
                             "ORIGINAL USER GOAL: $taskName. " +
                             "Continue toward this exact outcome. Choose exactly one safe next action based on the current screen.",
-                        screenText = visibleScreen.take(10000),
+                        screenText = visibleScreen.take(6500),
                         appName = null,
                         lastMessages = listOf(
                             "ORIGINAL USER GOAL: ${taskName}"
-                        ) + recentHistory.takeLast(8)
+                        ) + recentHistory.takeLast(4).map { it.take(900) }
                     )
 
                     reply("THINKING: checking the current screen and choosing the next action (cycle $cycle).")
@@ -2811,12 +2811,12 @@ fun IsaacApp() {
                                     .put("role", "user")
                                     .put("content",
                                         "ORIGINAL GOAL: " + taskName +
-                                            "\nCURRENT SCREEN:\n" + visibleScreen.take(9000) +
-                                            "\nRECENT ACTION HISTORY:\n" + recentHistory.takeLast(8).joinToString("\n") +
+                                            "\nCURRENT SCREEN:\n" + visibleScreen.take(5500) +
+                                            "\nRECENT ACTION HISTORY:\n" + recentHistory.takeLast(4).joinToString("\n") +
                                             "\nChoose the next single safe action."
                                     )
                             )
-                            val recoveryText = requestGroqResponse(recoveryConversation, maxTokens = 350)
+                            val recoveryText = requestGroqResponse(recoveryConversation, maxTokens = 250)
                             val recoveryJson = recoveryText.substringAfter("{", "").substringBeforeLast("}")
                                 .let { if (it.isNotBlank()) "{$it}" else "" }
                             val recoveryObject = if (recoveryJson.isNotBlank()) JSONObject(recoveryJson) else JSONObject()
