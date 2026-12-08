@@ -74,4 +74,33 @@ class TaskActionPolicyTest {
             )
         )
     }
+    @Test
+    fun webSearchAboutTikTokIsNotMistakenForAnInAppDestination() {
+        assertTrue(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Search the web for TikTok trends",
+                "SEARCH_WEB",
+                "TikTok trends"
+            )
+        )
+    }
+
+    @Test
+    fun searchForPhraseOnTikTokMustStayInsideTikTok() {
+        assertFalse(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Search for cat videos on TikTok",
+                "SEARCH_WEB",
+                "cat videos"
+            )
+        )
+        assertTrue(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Search for cat videos on TikTok",
+                "TYPE_TEXT",
+                "cat videos"
+            )
+        )
+    }
+
 }
