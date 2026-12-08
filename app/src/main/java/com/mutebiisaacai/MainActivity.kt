@@ -19,6 +19,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.RecognizerIntent
+import android.speech.RecognitionListener
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -61,6 +63,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -257,7 +261,197 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme {
-                IsaacApp()
+                var showWelcome by remember { mutableStateOf(true) }
+                LaunchedEffect(Unit) {
+                    delay(2800L)
+                    showWelcome = false
+                }
+                Box(Modifier.fillMaxSize()) {
+                    IsaacApp()
+                    if (showWelcome) {
+                        MIWelcomeSplash(onFinished = { showWelcome = false })
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------
+// MI AI WELCOME SPLASH
+// ---------------------------------------------------------
+
+@Composable
+private fun MIWelcomeSplash(onFinished: () -> Unit) {
+    val motion = rememberInfiniteTransition(label = "mi_welcome_motion")
+    val logoScale by motion.animateFloat(
+        initialValue = 0.97f,
+        targetValue = 1.035f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "logo_breathe"
+    )
+    val glowAlpha by motion.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.78f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1100),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "logo_glow"
+    )
+    val dotOne by motion.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        label = "loading_dot_one"
+    )
+    val dotTwo by motion.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650, delayMillis = 180), RepeatMode.Reverse),
+        label = "loading_dot_two"
+    )
+    val dotThree by motion.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650, delayMillis = 360), RepeatMode.Reverse),
+        label = "loading_dot_three"
+    )
+    LaunchedEffect(Unit) {
+        delay(2800L)
+        onFinished()
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF123D8B),
+                        Color(0xFF071A42),
+                        Color(0xFF020817)
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        // Subtle animated orbital rings give the welcome screen depth.
+        Box(
+            Modifier
+                .size(310.dp)
+                .graphicsLayer { alpha = glowAlpha * 0.55f }
+                .border(1.dp, Color(0xFF168BFF), CircleShape)
+        )
+        Box(
+            Modifier
+                .size(270.dp)
+                .border(1.dp, Color(0xFFD6AD45).copy(alpha = glowAlpha), CircleShape)
+        )
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 25.dp, vertical = 34.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                "✦  MI AI  ✦",
+                color = Color(0xFFFFD76B),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 4.sp
+            )
+            Spacer(Modifier.height(18.dp))
+            Image(
+                painter = painterResource(R.drawable.ic_isaac_launcher),
+                contentDescription = "MI AI gold and blue emblem",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(176.dp)
+                    .graphicsLayer {
+                        scaleX = logoScale
+                        scaleY = logoScale
+                        shadowElevation = 24.dp.toPx() * glowAlpha
+                    }
+            )
+            Spacer(Modifier.height(26.dp))
+            Text(
+                "WELCOME TO",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 3.sp
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "MI AI",
+                color = Color(0xFFFFD76B),
+                fontSize = 42.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 3.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "An AI bot created by Mutebi Isaac.",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Feel free to ask any question, and you'll receive a helpful answer.",
+                color = Color(0xFFE3ECFF),
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Spacer(Modifier.height(27.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(dotOne, dotTwo, dotThree).forEach { alpha ->
+                    Box(
+                        Modifier
+                            .size(11.dp)
+                            .graphicsLayer {
+                                this.alpha = alpha
+                                scaleX = 0.85f + alpha * 0.35f
+                                scaleY = 0.85f + alpha * 0.35f
+                            }
+                            .background(Color(0xFF42C8FF), CircleShape)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "PREPARING YOUR AI EXPERIENCE...",
+                color = Color(0xFFB9D8FF),
+                fontSize = 10.sp,
+                letterSpacing = 1.5.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(34.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xFFB98720))
+                    .border(1.dp, Color(0xFFFFE39A), RoundedCornerShape(22.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "ONLY THE BEST IS GOOD ENOUGH.",
+                    color = Color(0xFF08142D),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
+                )
             }
         }
     }
@@ -1009,6 +1203,8 @@ fun IsaacApp() {
     var isThinking by remember { mutableStateOf(false) }
     var aiRequestCount by remember { mutableIntStateOf(0) }
     var voiceEnabled by remember { mutableStateOf(true) }
+    var voiceResearchMode by remember { mutableStateOf(false) }
+    var isListening by remember { mutableStateOf(false) }
     var lampOn by remember { mutableStateOf(true) }
     var tvOn by remember { mutableStateOf(false) }
     var fanOn by remember { mutableStateOf(false) }
@@ -1732,24 +1928,23 @@ fun IsaacApp() {
     }
 
     fun openCamera(): Boolean {
-        return try {
-            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-
-            if (intent.resolveActivity(context.packageManager) == null) {
-                reply("No camera application is available.")
-                false
-            } else {
-                // Launch Android's resolved camera directly. A chooser can
-                // create duplicate camera entries and interrupt automation.
+        val cameraIntents = listOf(
+            Intent(MediaStore.ACTION_IMAGE_CAPTURE),
+            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+        )
+        for (intent in cameraIntents) {
+            try {
+                if (intent.resolveActivity(context.packageManager) == null) continue
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
-                reply("Opening camera.")
-                true
+                reply("Opening the camera.")
+                return true
+            } catch (_: Exception) {
+                // Try the next standard Android camera entry point.
             }
-        } catch (_: Exception) {
-            reply("Unable to open camera.")
-            false
         }
+        reply("I could not find an available camera app on this phone.")
+        return false
     }
 
     fun openSearch(query: String) {
@@ -1770,6 +1965,12 @@ fun IsaacApp() {
 
     fun openWhatsApp(): Boolean =
         openExternalApp("com.whatsapp", "WHATSAPP")
+
+    fun openWhatsAppBusiness(): Boolean =
+        openExternalApp("com.whatsapp.w4b", "WHATSAPP BUSINESS")
+
+    fun openGoogleKeep(): Boolean =
+        openExternalApp("com.google.android.keep", "GOOGLE KEEP")
 
     fun openMetaTrader(): Boolean =
         openExternalApp("net.metaquotes.metatrader5", "METATRADER 5")
@@ -1973,10 +2174,20 @@ fun IsaacApp() {
                     return if (opened) true else openChrome()
                 }
 
+                appName.contains("google keep", true) ||
+                    appName.contains("google notes", true) ||
+                    appName.equals("keep", true) ->
+                    return openGoogleKeep()
+
                 appName.contains("google", true) -> {
                     openGoogle()
                     return true
                 }
+
+                appName.contains("whatsapp business", true) ||
+                    appName.contains("business whatsapp", true) ||
+                    appName.equals("business wa", true) ->
+                    return openWhatsAppBusiness()
 
                 appName.contains("chatgpt", true) ->
                     return openExternalApp(
@@ -2482,6 +2693,45 @@ fun IsaacApp() {
     // then Brain replans from the real result.
     // -----------------------------------------------------
 
+    fun normalizedScreenSnapshot(value: String): String =
+        value.substringBefore("APP WINDOW: com.mutebi.isaacai")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    fun isSupportedAdaptiveAction(rawAction: String): Boolean {
+        val action = rawAction.trim()
+        val upper = action.uppercase(Locale.ROOT)
+        val exactActions = setOf(
+            "READ_SCREEN", "SCROLL_DOWN", "SCROLL_UP",
+            "SWIPE_LEFT", "SWIPE_RIGHT", "BACK", "LONG_PRESS",
+            "STOP_ALL_ACTIONS", "TASK_COMPLETE"
+        )
+        if (upper in exactActions) return true
+        val prefixes = listOf(
+            "OPEN_APP:", "OPEN_URL:", "SEARCH_WEB:", "CLICK:",
+            "TYPE_TEXT:", "PAUSE_USER:", "DRAG:", "WAIT:"
+        )
+        return prefixes.any { upper.startsWith(it) && action.substringAfter(":").isNotBlank() }
+    }
+
+    fun alreadyOpenAppFollowUp(action: String, screen: String): String? {
+        if (!action.startsWith("OPEN_APP:", true)) return null
+        val app = action.substringAfter(":").trim().lowercase(Locale.ROOT)
+        val packageName = when {
+            app.contains("youtube") -> "com.google.android.youtube"
+            app.contains("chrome") || app.contains("browser") -> "com.android.chrome"
+            app.contains("whatsapp business") || app.contains("business whatsapp") || app == "business wa" -> "com.whatsapp.w4b"
+            app.contains("whatsapp") -> "com.whatsapp"
+            app.contains("google keep") || app.contains("google notes") || app == "keep" -> "com.google.android.keep"
+            app.contains("metatrader") || app.contains("meta trader") || app == "mt5" -> "net.metaquotes.metatrader5"
+            else -> null
+        } ?: return null
+        if (!screen.contains("APP WINDOW: " + packageName, ignoreCase = true)) return null
+        return if (packageName == "com.google.android.youtube" &&
+            screen.contains("Search YouTube", ignoreCase = true)
+        ) "CLICK:Search YouTube" else "READ_SCREEN"
+    }
+
     suspend fun verifyAdaptiveCompletion(
         visibleScreen: String,
         history: List<String>
@@ -2519,10 +2769,10 @@ fun IsaacApp() {
                     ${taskName}
 
                     EXECUTION HISTORY:
-                    ${history.takeLast(12).joinToString("\n")}
+                    ${history.takeLast(8).joinToString("\n")}
 
                     VISIBLE SCREEN:
-                    ${visibleScreen}
+                    ${visibleScreen.take(6000)}
                     """.trimIndent()
                 )
         )
@@ -2530,7 +2780,7 @@ fun IsaacApp() {
         return try {
             val response = requestGroqResponse(
                 verificationConversation,
-                maxTokens = 300
+                maxTokens = 180
             )
             val json = response
                 .substringAfter("{", "")
@@ -2582,8 +2832,10 @@ fun IsaacApp() {
                                     accurate English search terms when useful, but preserve
                                     the user's original intent and report in the selected language.
 
-                                    IMPORTANT: choose ONLY ONE next action per response.
-                                    Do not produce a multi-step list. For an in-app search, open the app, inspect it, click its visible search field, enter the user's exact search words with TYPE_TEXT, submit using the visible Search control, and inspect the results. If the user names YouTube or another installed app as the destination, use that app's own search interface instead of replacing it with a Google search. For MetaTrader requests, open MetaTrader and navigate using the labels actually visible on its screen. After that action
+                                    IMPORTANT: choose ONLY ONE supported next action per response.
+                                    Never return GREETING, QUESTION, OPEN_APP by itself, or any other Brain intent as an action. Actions must use the exact supported formats below.
+                                    Do not repeat OPEN_APP when the target package is already visible in the CURRENT SCREEN. If the requested app is already open, move to the next task step using its visible controls.
+                                    Do not produce a multi-step list. For an in-app search, open the app only if it is not already visible, inspect it, click its visible search field, enter the user's exact search words with TYPE_TEXT, submit using the visible Search control, and inspect the results. If the user asks to play the first result, click the first visible matching result only after the results are displayed, then verify that the player is actually playing before reporting completion. If the user names YouTube or another installed app as the destination, use that app's own search interface instead of replacing it with a Google search. For research requests that explicitly say to use Isaac's Working Space, prefer SEARCH_WEB or OPEN_URL so pages open inside Isaac's embedded browser; do not launch external Chrome for that request. For note-taking tasks, use the requested notes app, create a new note, enter a clear title and the requested researched content, then verify the saved note is visible. For MetaTrader requests, open MetaTrader and navigate using the labels actually visible on its screen. After that action
                                     is executed, the phone screen will be observed again
                                     and you will receive another planning turn.
 
@@ -2633,7 +2885,7 @@ fun IsaacApp() {
                                 .put("role", "user")
                                 .put("content", prompt)
                         )
-                        requestGroqResponse(plannerConversation, maxTokens = 500)
+                        requestGroqResponse(plannerConversation, maxTokens = 350)
                     }
                 )
 
@@ -2667,6 +2919,8 @@ fun IsaacApp() {
                 var finished = false
                 var consecutivePlannerFailures = 0
                 var consecutiveActionFailures = 0
+                var lastSuccessfulClickAction = ""
+                var lastClickScreenSnapshot = ""
 
                 while (
                     cycle < 80 &&
@@ -2711,11 +2965,11 @@ fun IsaacApp() {
                         instruction =
                             "ORIGINAL USER GOAL: $taskName. " +
                             "Continue toward this exact outcome. Choose exactly one safe next action based on the current screen.",
-                        screenText = visibleScreen.take(10000),
+                        screenText = visibleScreen.take(6500),
                         appName = null,
                         lastMessages = listOf(
                             "ORIGINAL USER GOAL: ${taskName}"
-                        ) + recentHistory.takeLast(8)
+                        ) + recentHistory.takeLast(4).map { it.take(900) }
                     )
 
                     reply("THINKING: checking the current screen and choosing the next action (cycle $cycle).")
@@ -2723,7 +2977,7 @@ fun IsaacApp() {
                     var decision = brain.think(request)
                     var nextAction = decision.actions.firstOrNull()?.trim().orEmpty()
 
-                    if (nextAction.isBlank() || nextAction.equals("UNKNOWN", true) || !decision.understood) {
+                    if (nextAction.isBlank() || !isSupportedAdaptiveAction(nextAction) || !decision.understood) {
                         try {
                             val recoveryConversation = JSONArray()
                             recoveryConversation.put(
@@ -2749,19 +3003,19 @@ fun IsaacApp() {
                                     .put("role", "user")
                                     .put("content",
                                         "ORIGINAL GOAL: " + taskName +
-                                            "\nCURRENT SCREEN:\n" + visibleScreen.take(9000) +
-                                            "\nRECENT ACTION HISTORY:\n" + recentHistory.takeLast(8).joinToString("\n") +
+                                            "\nCURRENT SCREEN:\n" + visibleScreen.take(5500) +
+                                            "\nRECENT ACTION HISTORY:\n" + recentHistory.takeLast(4).joinToString("\n") +
                                             "\nChoose the next single safe action."
                                     )
                             )
-                            val recoveryText = requestGroqResponse(recoveryConversation, maxTokens = 350)
+                            val recoveryText = requestGroqResponse(recoveryConversation, maxTokens = 250)
                             val recoveryJson = recoveryText.substringAfter("{", "").substringBeforeLast("}")
                                 .let { if (it.isNotBlank()) "{$it}" else "" }
                             val recoveryObject = if (recoveryJson.isNotBlank()) JSONObject(recoveryJson) else JSONObject()
                             val recoveredAction = recoveryObject.optString("action").ifBlank {
                                 recoveryObject.optJSONArray("actions")?.optString(0).orEmpty()
                             }.trim()
-                            if (recoveredAction.isNotBlank() && !recoveredAction.equals("UNKNOWN", true)) {
+                            if (recoveredAction.isNotBlank() && isSupportedAdaptiveAction(recoveredAction)) {
                                 nextAction = recoveredAction
                                 decision = BrainDecision(
                                     intent = BrainIntent.MULTI_STEP_TASK,
@@ -2778,7 +3032,7 @@ fun IsaacApp() {
                         }
                     }
 
-                    if (nextAction.isBlank() || nextAction.equals("UNKNOWN", true)) {
+                    if (nextAction.isBlank() || !isSupportedAdaptiveAction(nextAction)) {
                         consecutivePlannerFailures++
                         adaptiveTaskHistory.add("Cycle $cycle: invalid planner response; automatic retry $consecutivePlannerFailures.")
                         if (consecutivePlannerFailures >= 3) {
@@ -2788,6 +3042,38 @@ fun IsaacApp() {
                         }
                         delay(1200L)
                         continue
+                    }
+
+                    val alreadyOpenFollowUp = alreadyOpenAppFollowUp(nextAction, visibleScreen)
+                    if (alreadyOpenFollowUp != null) {
+                        adaptiveTaskHistory.add(
+                            "Cycle " + cycle + ": skipped duplicate app launch because the target is already visible. Next action: " + alreadyOpenFollowUp
+                        )
+                        nextAction = alreadyOpenFollowUp
+                        decision = decision.copy(
+                            explanation = "The requested app is already open, so I am using its current screen.",
+                            actions = listOf(nextAction),
+                            requiresConfirmation = false,
+                            understood = true
+                        )
+                        reply("The requested app is already open. I am continuing from its current screen.")
+                    }
+
+                    if (
+                        nextAction.startsWith("CLICK:", true) &&
+                        nextAction.equals(lastSuccessfulClickAction, ignoreCase = true) &&
+                        lastClickScreenSnapshot.isNotBlank() &&
+                        normalizedScreenSnapshot(visibleScreen) == normalizedScreenSnapshot(lastClickScreenSnapshot)
+                    ) {
+                        val blockedClick = nextAction.substringAfter(":").trim()
+                        nextAction = "PAUSE_USER:I already tried selecting '$blockedClick', but the visible screen did not change. Please tap that control yourself, then say CONTINUE so I can inspect the new screen."
+                        decision = decision.copy(
+                            explanation = "The same click produced no visible progress, so I am asking for help instead of repeating it.",
+                            actions = listOf(nextAction),
+                            requiresConfirmation = false,
+                            understood = true
+                        )
+                        reply("I will not keep repeating a click that has not changed the screen. Please tap the requested control and say CONTINUE.")
                     }
 
                     decision = decision.copy(
@@ -2869,6 +3155,13 @@ fun IsaacApp() {
                             consecutiveActionFailures = 0
                             delay(1100L)
                             val afterScreen = accessibilityService()?.getScreenText().orEmpty()
+                            if (nextAction.startsWith("CLICK:", true)) {
+                                lastSuccessfulClickAction = nextAction
+                                lastClickScreenSnapshot = afterScreen
+                            } else {
+                                lastSuccessfulClickAction = ""
+                                lastClickScreenSnapshot = ""
+                            }
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle action: $nextAction\n" +
                                     "Result: ${outcome.message}\n" +
@@ -3055,19 +3348,21 @@ fun IsaacApp() {
     fun isAgentTaskRequest(command: String): Boolean {
         val value = command.lowercase(Locale.getDefault()).trim()
         val directCommands = setOf(
-            "whatsapp", "open whatsapp", "open camera", "camera",
-            "open chrome", "chrome", "open google", "google",
-            "open settings", "settings", "open metatrader 5",
-            "open meta trader 5", "mt5", "open tradingview"
+            "whatsapp", "open whatsapp", "open whatsapp business",
+            "whatsapp business", "open business wa", "business wa",
+            "open google keep", "google keep", "open google notes", "google notes",
+            "open camera", "camera", "open chrome", "chrome",
+            "open google", "google", "open settings", "settings",
+            "open metatrader 5", "open meta trader 5", "mt5", "open tradingview"
         )
         if (value in directCommands) return false
 
         val goalVerb = Regex(
-            "\\b(find|search|look for|watch|show me|bring|take me|navigate|see|check|read|reach|until)\\b",
+            "\\b(find|search|look for|watch|show me|bring|take me|navigate|see|check|read|reach|until|open|copy|paste|write|save|create|store|collect|gather|research|put|enter)\\b",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(value)
         val outcomeTarget = Regex(
-            "\\b(video|videos|football|match|versus|vs|youtube|market|steps|link|website|page|results|live|news|messages)\\b",
+            "\\b(video|videos|football|match|versus|vs|youtube|market|steps|link|website|page|results|live|news|messages|research|notes?|google keep|keep|information|article|document|browser|chrome|internet|science|study|studies)\\b",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(value)
         return goalVerb && outcomeTarget
@@ -3164,6 +3459,7 @@ fun IsaacApp() {
         messages.add(Msg(cmd, true))
         roomEmotion = detectEmotion(cmd)
         val asksForWorkingSpace = lower.contains("working space") &&
+            !isAgentTaskRequest(cmd) &&
             listOf("use", "inside", "in the", "put", "write", "show", "answer").any { lower.contains(it) }
         if (asksForWorkingSpace) {
             workingSpaceResponseMode = true
@@ -3274,9 +3570,9 @@ fun IsaacApp() {
                 return
             }
 
-            lower.contains("open youtube") ||
-                lower.contains("watch youtube") -> {
-                openChrome("https://www.youtube.com")
+            lower in listOf("open youtube", "watch youtube", "launch youtube") -> {
+                val openedApp = installedAppOpener?.invoke("YouTube") ?: false
+                if (!openedApp) openChrome("https://www.youtube.com")
                 input = ""
                 return
             }
@@ -3379,6 +3675,12 @@ fun IsaacApp() {
                 lower.contains("meta trader") ||
                 lower == "mt5" ->
                 openMetaTrader()
+
+            lower in listOf("open whatsapp business", "whatsapp business", "open business wa", "business wa") ->
+                openWhatsAppBusiness()
+
+            lower in listOf("open google keep", "google keep", "open google notes", "google notes") ->
+                openGoogleKeep()
 
             lower == "open whatsapp" ||
                 lower == "whatsapp" ->
@@ -3538,16 +3840,76 @@ fun IsaacApp() {
     // VOICE RECOGNITION
     // -----------------------------------------------------
 
-    val speechLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
+    val speechRecognizer = remember(context) {
+        try {
+            if (SpeechRecognizer.isRecognitionAvailable(context)) {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
 
-            if (!spoken.isNullOrBlank()) {
-                sendCommand(spoken)
+    DisposableEffect(speechRecognizer) {
+        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                isListening = true
+            }
+            override fun onBeginningOfSpeech() {
+                isListening = true
+            }
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() {
+                isListening = false
+            }
+            override fun onError(error: Int) {
+                isListening = false
+                voiceResearchMode = false
+                val message = when (error) {
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        "Microphone permission is missing. Please allow microphone access."
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                        "Voice recognition is busy. Please try again."
+                    SpeechRecognizer.ERROR_NETWORK,
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                        "Voice recognition could not connect. Check your internet and try again."
+                    SpeechRecognizer.ERROR_NO_MATCH,
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                        "I did not catch that. Please tap the microphone and speak again."
+                    else -> "Voice recognition stopped. Please try again."
+                }
+                reply(message)
+            }
+            override fun onResults(results: Bundle?) {
+                isListening = false
+                val spoken = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                if (spoken.isNullOrBlank()) {
+                    voiceResearchMode = false
+                    reply("I did not receive any speech. Please try again.")
+                    return
+                }
+                if (voiceResearchMode) {
+                    voiceResearchMode = false
+                    messages.add(Msg(spoken, true))
+                    openSearch(spoken)
+                    input = ""
+                } else {
+                    sendCommand(spoken)
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+        onDispose {
+            try {
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+            } catch (_: Exception) {
+                // Android may already have released the recognizer.
             }
         }
     }
@@ -3556,37 +3918,44 @@ fun IsaacApp() {
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
-            if (granted) {
-                val speechIntent =
-                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(
-                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                        )
-                        putExtra(
-                            RecognizerIntent.EXTRA_LANGUAGE,
-                            when (voiceInputLanguage) {
-                                "Luganda" -> Locale("lg", "UG")
-                                "English" -> Locale("en", "UG")
-                                else -> Locale.getDefault()
-                            }
-                        )
-                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                        putExtra(
-                            RecognizerIntent.EXTRA_PROMPT,
-                            "Speak to MUTEBI ISAAC AI"
-                        )
-                    }
-
-                try {
-                    speechLauncher.launch(speechIntent)
-                } catch (_: Exception) {
-                    reply("No speech recognition service is available.")
-                }
-            } else {
+            if (!granted) {
+                voiceResearchMode = false
                 reply("Microphone permission is required for voice commands.")
+            } else if (speechRecognizer == null) {
+                voiceResearchMode = false
+                reply("No Android speech-recognition service is available on this phone.")
+            } else {
+                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE,
+                        when (voiceInputLanguage) {
+                            "Luganda" -> Locale("lg", "UG")
+                            "English" -> Locale("en", "UG")
+                            else -> Locale.getDefault()
+                        }
+                    )
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to MUTEBI ISAAC AI")
+                }
+                try {
+                    speechRecognizer.cancel()
+                    speechRecognizer.startListening(speechIntent)
+                    isListening = true
+                    reply(if (voiceResearchMode) "Listening for your research query..." else "Listening...")
+                } catch (_: Exception) {
+                    isListening = false
+                    voiceResearchMode = false
+                    reply("I could not start voice recognition. Please try again.")
+                }
             }
         }
+
+    fun requestIsaacVoiceInput(researchMode: Boolean = false) {
+        voiceResearchMode = researchMode
+        microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
 
     // -----------------------------------------------------
     // ANDROID HOME ROLE
@@ -4010,7 +4379,7 @@ fun IsaacApp() {
 
                             if (advancedWorkspaceSettings["ws_home_talk"] != false) Button(
                                 onClick = {
-                                    microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    requestIsaacVoiceInput(false)
                                 },
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
                                 shape = RoundedCornerShape(15.dp),
@@ -4656,6 +5025,7 @@ fun IsaacApp() {
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 52.dp, max = 144.dp)
                         .clip(RoundedCornerShape(30.dp))
                         .border(
                             1.dp,
@@ -4669,7 +5039,9 @@ fun IsaacApp() {
                         unfocusedTextColor = Color.White,
                         cursorColor = Gold
                     ),
-                    singleLine = true
+                    singleLine = false,
+                    minLines = 1,
+                    maxLines = 5
                 )
 
                 Spacer(Modifier.width(5.dp))
@@ -4681,13 +5053,11 @@ fun IsaacApp() {
                         .border(1.dp, Gold, CircleShape)
                         .background(GoldDark)
                         .clickable {
-                            microphonePermissionLauncher.launch(
-                                Manifest.permission.RECORD_AUDIO
-                            )
+                            requestIsaacVoiceInput(true)
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("🎙", fontSize = 21.sp)
+                    Text(if (isListening) "●" else "🎙", fontSize = 21.sp)
                 }
 
                 Spacer(Modifier.width(5.dp))
