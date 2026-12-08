@@ -207,6 +207,8 @@ class Hands(
             activeJob = currentJob
         }
 
+        val verifiedEvidence = mutableListOf<String>()
+
         try {
 
             for ((index, rawAction) in actions.withIndex()) {
@@ -319,6 +321,9 @@ class Hands(
                                     "the action was not marked complete."
                             )
                         }
+                        verifiedEvidence.add(
+                            outcome.evidence.ifBlank { "${action.name} changed the observed screen." }
+                        )
                         onProgress(
                             "Verified by Eyes: ${action.name}" +
                                 if (outcome.evidence.isBlank()) "" else " — ${outcome.evidence}"
@@ -329,7 +334,9 @@ class Hands(
 
             return HandsOutcome(
                 HandsResult.DONE,
-                "All Brain instructions executed successfully."
+                "All Brain instructions were executed and verified by Eyes.",
+                eyesVerified = verifiedEvidence.isNotEmpty(),
+                evidence = verifiedEvidence.joinToString("; ")
             )
 
         } catch (e: CancellationException) {
