@@ -498,7 +498,6 @@ private fun RoomButton(
     }
 }
 
-@Composable
 // WORKING SPACE SETTINGS POPUP
 // ---------------------------------------------------------
 
