@@ -6,6 +6,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,11 +24,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
@@ -43,6 +49,7 @@ private val LivingGold = Color(0xFFFFD36A)
 private val LivingBlue = Color(0xFF63C7FF)
 private val LivingBackground = Color(0xFF07111F)
 private val LivingPanel = Color(0xD9162638)
+private const val IsaacAvatarPortraitBase64 = "iVBORw0KGgoAAAANSUhEUgAAAIAAAADECAMAAABgKdmDAAAAwFBMVEXwl2gAAAD4rpETDBDYdU/RZjOrTiv8xqxhKByrYlWTMxX1nL2..."
 
 @Composable
 // This composable is the single replacement UI mounted at the existing LIVING_ROOM route.
@@ -407,6 +414,12 @@ fun IsaacLivingRoomMiniPreview() {
 
 @Composable
 private fun AvatarPresence(isListening: Boolean, subtitle: String) {
+    val portrait = remember {
+        runCatching {
+            val bytes = Base64.decode(IsaacAvatarPortraitBase64, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }.getOrNull()
+    }
     val transition = rememberInfiniteTransition(label = "avatar_presence")
     val breathe by transition.animateFloat(
         initialValue = 0.96f,
@@ -423,7 +436,11 @@ private fun AvatarPresence(isListening: Boolean, subtitle: String) {
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(width = 190.dp, height = 170.dp)) {
         Box(Modifier.size(150.dp).scale(breathe).clip(CircleShape).background(LivingBlue.copy(alpha = glow * 0.22f)))
         Box(Modifier.size(116.dp).border(1.dp, LivingGold.copy(alpha = glow), CircleShape).padding(8.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xFF3C7197), Color(0xFF12263B), Color(0xFF091321)))), contentAlignment = Alignment.Center) {
-            Text("🙂", fontSize = 58.sp)
+            if (portrait != null) {
+                Image(bitmap = portrait, contentDescription = "Isaac avatar portrait", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().scale(breathe))
+            } else {
+                Text("🙂", fontSize = 58.sp)
+            }
         }
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (isListening) "● LISTENING" else "● PRESENT", color = if (isListening) Color(0xFFFF7D8D) else Color(0xFF8BE3BD), fontSize = 9.sp, fontWeight = FontWeight.Bold)
