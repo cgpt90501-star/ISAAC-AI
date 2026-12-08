@@ -744,7 +744,7 @@ fun IsaacApp() {
     var workspaceExtendedScroll by remember { mutableStateOf(preferences.getBoolean("workspace_extended_scroll", true)) }
 
     val settingsPreferences = remember { context.getSharedPreferences("isaac_professional_settings", Context.MODE_PRIVATE) }
-    var voiceSpeechRate by remember { mutableFloatStateOf(settingsPreferences.getFloat("voice_speech_rate", 0.82f).coerceIn(0.65f, 1.0f)) }
+    var voiceSpeechRate by remember { mutableFloatStateOf(settingsPreferences.getFloat("voice_speech_rate", 0.76f).coerceIn(0.55f, 1.0f)) }
     var voiceInputLanguage by remember { mutableStateOf(settingsPreferences.getString("voice_input_language", "Auto") ?: "Auto") }
     var responseLanguage by remember { mutableStateOf(settingsPreferences.getString("response_language", "Automatic") ?: "Automatic") }
     var displayAccentName by remember { mutableStateOf(settingsPreferences.getString("display_accent_color", "Gold") ?: "Gold") }
@@ -936,7 +936,7 @@ fun IsaacApp() {
             if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
                 languageResult == TextToSpeech.LANG_NOT_SUPPORTED
             ) tts.language = Locale.US
-            tts.setSpeechRate(voiceSpeechRate.coerceIn(0.65f, 1.0f))
+            tts.setSpeechRate(voiceSpeechRate.coerceIn(0.55f, 1.0f))
             tts.setPitch(0.98f)
         }
     }
