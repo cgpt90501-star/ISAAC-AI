@@ -63,6 +63,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -259,7 +261,197 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme {
-                IsaacApp()
+                var showWelcome by remember { mutableStateOf(true) }
+                LaunchedEffect(Unit) {
+                    delay(2800L)
+                    showWelcome = false
+                }
+                Box(Modifier.fillMaxSize()) {
+                    IsaacApp()
+                    if (showWelcome) {
+                        MIWelcomeSplash(onFinished = { showWelcome = false })
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------
+// MI AI WELCOME SPLASH
+// ---------------------------------------------------------
+
+@Composable
+private fun MIWelcomeSplash(onFinished: () -> Unit) {
+    val motion = rememberInfiniteTransition(label = "mi_welcome_motion")
+    val logoScale by motion.animateFloat(
+        initialValue = 0.97f,
+        targetValue = 1.035f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "logo_breathe"
+    )
+    val glowAlpha by motion.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.78f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1100),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "logo_glow"
+    )
+    val dotOne by motion.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        label = "loading_dot_one"
+    )
+    val dotTwo by motion.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650, delayMillis = 180), RepeatMode.Reverse),
+        label = "loading_dot_two"
+    )
+    val dotThree by motion.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650, delayMillis = 360), RepeatMode.Reverse),
+        label = "loading_dot_three"
+    )
+    LaunchedEffect(Unit) {
+        delay(2800L)
+        onFinished()
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF123D8B),
+                        Color(0xFF071A42),
+                        Color(0xFF020817)
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        // Subtle animated orbital rings give the welcome screen depth.
+        Box(
+            Modifier
+                .size(310.dp)
+                .graphicsLayer { alpha = glowAlpha * 0.55f }
+                .border(1.dp, Color(0xFF168BFF), CircleShape)
+        )
+        Box(
+            Modifier
+                .size(270.dp)
+                .border(1.dp, Color(0xFFD6AD45).copy(alpha = glowAlpha), CircleShape)
+        )
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 25.dp, vertical = 34.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                "✦  MI AI  ✦",
+                color = Color(0xFFFFD76B),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 4.sp
+            )
+            Spacer(Modifier.height(18.dp))
+            Image(
+                painter = painterResource(R.drawable.ic_isaac_launcher),
+                contentDescription = "MI AI gold and blue emblem",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(176.dp)
+                    .graphicsLayer {
+                        scaleX = logoScale
+                        scaleY = logoScale
+                        shadowElevation = 24.dp.toPx() * glowAlpha
+                    }
+            )
+            Spacer(Modifier.height(26.dp))
+            Text(
+                "WELCOME TO",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 3.sp
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "MI AI",
+                color = Color(0xFFFFD76B),
+                fontSize = 42.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 3.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "An AI bot created by Mutebi Isaac.",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Feel free to ask any question, and you'll receive a helpful answer.",
+                color = Color(0xFFE3ECFF),
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Spacer(Modifier.height(27.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(dotOne, dotTwo, dotThree).forEach { alpha ->
+                    Box(
+                        Modifier
+                            .size(11.dp)
+                            .graphicsLayer {
+                                this.alpha = alpha
+                                scaleX = 0.85f + alpha * 0.35f
+                                scaleY = 0.85f + alpha * 0.35f
+                            }
+                            .background(Color(0xFF42C8FF), CircleShape)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "PREPARING YOUR AI EXPERIENCE...",
+                color = Color(0xFFB9D8FF),
+                fontSize = 10.sp,
+                letterSpacing = 1.5.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(34.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xFFB98720))
+                    .border(1.dp, Color(0xFFFFE39A), RoundedCornerShape(22.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "ONLY THE BEST IS GOOD ENOUGH.",
+                    color = Color(0xFF08142D),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
+                )
             }
         }
     }
