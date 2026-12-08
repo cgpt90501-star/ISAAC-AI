@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -126,7 +127,7 @@ fun IsaacMessageReaderScreen(
         if (messages.isEmpty()) {
             Text("No notifications have been collected yet.", color = Color.LightGray, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
         } else {
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 items(messages, key = { it.id }) { message ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MessagePanel),
@@ -178,6 +179,7 @@ fun IsaacMessageMediaScreen(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
                 VideoView(context).apply {
+                    tag = mediaUri
                     player = this
                     setMediaController(MediaController(context).also { it.setAnchorView(this) })
                     setOnErrorListener { _, _, _ ->
