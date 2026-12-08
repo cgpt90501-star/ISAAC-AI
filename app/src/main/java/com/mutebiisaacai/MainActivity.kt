@@ -1419,8 +1419,17 @@ fun IsaacApp() {
 
     fun groqErrorMessage(error: Exception): String {
         val message = error.message.orEmpty()
+        val firebaseCode = (error as? FirebaseFunctionsException)?.code
 
         return when {
+            firebaseCode == FirebaseFunctionsException.Code.UNAUTHENTICATED ->
+                "Anonymous Firebase sign-in is not enabled for the secure AI service yet."
+            firebaseCode == FirebaseFunctionsException.Code.FAILED_PRECONDITION ->
+                "The secure AI server key needs to be checked by the app administrator."
+            firebaseCode == FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED ->
+                "The AI service is busy or has reached its usage limit. Please try again later."
+            firebaseCode == FirebaseFunctionsException.Code.UNAVAILABLE ->
+                "The secure AI service is temporarily unavailable."
             message.contains("401") ||
                 message.contains("invalid_api_key", true) ||
                 message.contains("authentication", true) ->
@@ -1728,7 +1737,8 @@ fun IsaacApp() {
                 speakIsaac(answer)
             } catch (e: Exception) {
                 val error = groqErrorMessage(e)
-                reply(error)
+                reply("$error\\nI am opening a web search as a fallback so you can continue researching.")
+                openSearch(question)
                 speakIsaac(error)
             } finally {
                 aiRequestCount = (aiRequestCount - 1).coerceAtLeast(0)
@@ -2176,6 +2186,15 @@ fun IsaacApp() {
             return
         }
 
+        try {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, IsaacTaskForegroundService::class.java)
+            )
+        } catch (e: Exception) {
+            reply("Android could not start the task notification service: ${e.localizedMessage ?: "unknown error"}. The task will stay in the foreground only.")
+        }
+
         taskRunning = true
 
         coroutineScope.launch {
@@ -2227,6 +2246,7 @@ fun IsaacApp() {
                 )
             } finally {
                 taskRunning = false
+                context.stopService(Intent(context, IsaacTaskForegroundService::class.java))
 
                 if (taskStopRequested) {
                     taskSteps.clear()
@@ -2748,7 +2768,7 @@ fun IsaacApp() {
                 clearChatHistory()
 
             else ->
-                askIsaacAI(cmd)
+                handleWithBrain(cmd)
         }
 
         input = ""
@@ -2799,27 +2819,33 @@ fun IsaacApp() {
 
                 uploadedFileName = fileName
 
-                uploadedFileContext = withContext(Dispatchers.IO) {
-                    try {
-                        if (
-                            mimeType.startsWith("text/") ||
+                uploadedFileContext = try {
+                    when {
+                        mimeType.startsWith("text/") ||
                             fileName.endsWith(".txt", true) ||
                             fileName.endsWith(".csv", true) ||
                             fileName.endsWith(".json", true) ||
                             fileName.endsWith(".xml", true) ||
-                            fileName.endsWith(".md", true)
-                        ) {
-                            context.contentResolver
-                                .openInputStream(uri)
-                                ?.bufferedReader()
-                                ?.use { it.readText().take(40000) }
-                                ?: "The file could not be read."
-                        } else {
-                            "File type: $mimeType. The file has been selected, but this version of the application does not extract its full contents automatically. The current text-only AI model may not be able to interpret this file's visual or PDF contents."
-                        }
-                    } catch (e: Exception) {
-                        "The file was selected, but its contents could not be read: ${e.localizedMessage}"
+                            fileName.endsWith(".md", true) ->
+                            withContext(Dispatchers.IO) {
+                                context.contentResolver.openInputStream(uri)
+                                    ?.bufferedReader()
+                                    ?.use { it.readText().take(40000) }
+                                    ?: "The file could not be read."
+                            }
+                        fileName.endsWith(".pdf", true) || mimeType == "application/pdf" ->
+                            extractPdfText(context, uri)
+                        fileName.endsWith(".docx", true) ||
+                            fileName.endsWith(".xlsx", true) ||
+                            fileName.endsWith(".pptx", true) ->
+                            extractOfficeText(context, uri, fileName)
+                        mimeType.startsWith("image/") ->
+                            extractImageText(context, uri)
+                        else ->
+                            "File type: $mimeType. This file format is not yet supported for text extraction."
                     }
+                } catch (e: Exception) {
+                    "The file was selected, but its contents could not be read: ${e.localizedMessage}"
                 }
 
                 reply(
