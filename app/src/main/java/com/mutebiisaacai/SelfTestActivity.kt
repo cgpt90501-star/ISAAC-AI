@@ -1,6 +1,9 @@
 package com.mutebi.isaacai
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -84,6 +87,12 @@ class SelfTestActivity : ComponentActivity() {
             return saveReport(runId, time, results)
         }
         add("Accessibility service", "PASS", "Connected.")
+        val voiceAvailable = runCatching {
+            packageManager.resolveActivity(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0) != null
+        }.getOrDefault(false)
+        val microphoneGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        add("Voice readiness", if (voiceAvailable && microphoneGranted) "PASS" else "PARTIAL",
+            "Speech recognizer available=$voiceAvailable; microphone permission granted=$microphoneGranted. No audio is recorded by this readiness check.")
 
         suspend fun openApp(pkg: String, label: String): Boolean {
             val launch = packageManager.getLaunchIntentForPackage(pkg)
@@ -131,7 +140,7 @@ class SelfTestActivity : ComponentActivity() {
             service.pressBack()
         }
 
-        if (openApp("com.zhiliaoapp.musically", "TikTok")) {
+        if (openApp("com.zhiliaoapp.musically", "TikTok") || openApp("com.ss.android.ugc.trill", "TikTok")) {
             val before = service.getScreenText()
             val scrolled = service.scrollScreenForward()
             delay(1500)
