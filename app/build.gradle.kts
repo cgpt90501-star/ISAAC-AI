@@ -46,13 +46,11 @@ dependencies {
     implementation("androidx.activity:activity:1.10.1")
     implementation("androidx.activity:activity-compose:1.10.1")
 
-    // Firebase - ONLY AppCheck, NO firebase-ai (NO Gemini)
+    // Firebase authentication and callable Cloud Functions for the secure AI proxy
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-functions")
 
-    // Groq needs this - THIS WAS MISSING
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
 
