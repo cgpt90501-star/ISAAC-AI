@@ -8,6 +8,10 @@ enum class BrainIntent {
     CLOSE_APP,
     SEARCH,
     SEND_MESSAGE,
+    READ_MESSAGES,
+    SUMMARIZE_MESSAGES,
+    REPLY_MESSAGE,
+    PLAY_MEDIA,
     MAKE_CALL,
     READ_SCREEN,
     SCROLL,
@@ -203,6 +207,18 @@ class Brain(
         val text = normalize(request.instruction)
 
         val intent = when {
+            containsAny(text, "summarize my messages", "summarize messages", "summary of my messages", "what are my messages about") ->
+                BrainIntent.SUMMARIZE_MESSAGES
+
+            containsAny(text, "play that video", "play the video", "play video", "play the audio", "play that audio") ->
+                BrainIntent.PLAY_MEDIA
+
+            containsAny(text, "tell him", "tell her", "reply to", "reply", "send him", "send her") ->
+                BrainIntent.REPLY_MESSAGE
+
+            containsAny(text, "read it", "read the message", "read my messages", "read messages", "read latest message", "read notification") ->
+                BrainIntent.READ_MESSAGES
+
             containsAny(text, "hello", "hi", "hey") ->
                 BrainIntent.GREETING
 
