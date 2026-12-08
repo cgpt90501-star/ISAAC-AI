@@ -2,7 +2,6 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.gms.google-services")
 }
 
 val groqKey = System.getenv("GROQ_KEY") ?: ""
@@ -47,10 +46,6 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity:1.10.1")
     implementation("androidx.activity:activity-compose:1.10.1")
-
-    // Firebase - ONLY AppCheck, NO firebase-ai (NO Gemini)
-    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
-    implementation("com.google.firebase:firebase-appcheck-debug")
 
     // Groq needs this - THIS WAS MISSING
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
