@@ -2344,7 +2344,7 @@ fun IsaacApp() {
                                     the user's original intent and report in the selected language.
 
                                     IMPORTANT: choose ONLY ONE next action per response.
-                                    Do not produce a multi-step list. For an in-app search, open the app, inspect it, click its visible search field, enter the user's exact search words with TYPE_TEXT, submit using the visible Search control, and inspect the results. After that action
+                                    Do not produce a multi-step list. For an in-app search, open the app, inspect it, click its visible search field, enter the user's exact search words with TYPE_TEXT, submit using the visible Search control, and inspect the results. If the user names YouTube or another installed app as the destination, use that app's own search interface instead of replacing it with a Google search. For MetaTrader requests, open MetaTrader and navigate using the labels actually visible on its screen. After that action
                                     is executed, the phone screen will be observed again
                                     and you will receive another planning turn.
 
