@@ -32,6 +32,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import android.net.Uri
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ImageView
+import android.widget.MediaController
+import android.widget.VideoView
+import android.net.Uri
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +58,8 @@ fun IsaacThreeRoomExperience(
     tvOn: Boolean,
     fanOn: Boolean,
     selectedMediaName: String,
+    selectedMediaUri: Uri?,
+    selectedMediaType: String,
     onBack: () -> Unit,
     onVoiceToggle: () -> Unit,
     onVoiceInput: () -> Unit,
@@ -121,6 +127,8 @@ fun IsaacThreeRoomExperience(
                 )
                 "EDITING" -> EditingRoom(
                     selectedMediaName = selectedMediaName,
+                    selectedMediaUri = selectedMediaUri,
+                    selectedMediaType = selectedMediaType,
                     onCamera = onCamera,
                     onRecordVideo = onRecordVideo,
                     onChooseMedia = onChooseMedia,
@@ -310,6 +318,8 @@ private fun ResearchRoom(
 @Composable
 private fun EditingRoom(
     selectedMediaName: String,
+    selectedMediaUri: Uri?,
+    selectedMediaType: String,
     onCamera: () -> Unit,
     onRecordVideo: () -> Unit,
     onChooseMedia: () -> Unit,
@@ -332,9 +342,38 @@ private fun EditingRoom(
             Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("MEDIA PREVIEW", color = Color(0xFFD0B0FF), fontSize = 11.sp, fontWeight = FontWeight.Black)
                 Spacer(Modifier.height(15.dp))
-                Text(if (selectedMediaName.isBlank()) "▣" else "▶", color = Color.White, fontSize = 38.sp)
-                Text(if (selectedMediaName.isBlank()) "No photo or video selected" else selectedMediaName, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text("Selected media will be shown here when the editor preview is connected.", color = Color.LightGray, fontSize = 10.sp, textAlign = TextAlign.Center)
+                if (selectedMediaUri != null && selectedMediaType.startsWith("image/")) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(190.dp),
+                        factory = { viewContext -> ImageView(viewContext).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
+                        update = { imageView ->
+                            if (imageView.tag != selectedMediaUri.toString()) {
+                                imageView.tag = selectedMediaUri.toString()
+                                imageView.setImageURI(selectedMediaUri)
+                            }
+                        }
+                    )
+                } else if (selectedMediaUri != null && selectedMediaType.startsWith("video/")) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(190.dp),
+                        factory = { viewContext ->
+                            VideoView(viewContext).apply {
+                                setMediaController(MediaController(viewContext))
+                                setVideoURI(selectedMediaUri)
+                            }
+                        },
+                        update = { videoView ->
+                            if (videoView.tag != selectedMediaUri.toString()) {
+                                videoView.tag = selectedMediaUri.toString()
+                                videoView.setVideoURI(selectedMediaUri)
+                            }
+                        }
+                    )
+                } else {
+                    Text(if (selectedMediaName.isBlank()) "▣" else "📄", color = Color.White, fontSize = 38.sp)
+                    Text(if (selectedMediaName.isBlank()) "No photo or video selected" else selectedMediaName, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    Text("Selected file is ready for the next editing step.", color = Color.LightGray, fontSize = 10.sp, textAlign = TextAlign.Center)
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
