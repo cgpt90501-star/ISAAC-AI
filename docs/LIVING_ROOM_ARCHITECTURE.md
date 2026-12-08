@@ -1,6 +1,6 @@
 # Second Self — Three Living Rooms Architecture
 
-This feature is being introduced as a separate Compose screen so the existing Brain, Hands, accessibility protection and Working Space remain intact.
+The three spaces are integrated into the app's existing Living Room entry and navigation; this is a replacement of the old Living Room experience, not a second independent Living Room. The old unused LivingRoomScreen implementation has been removed. Brain, Hands, accessibility protection and the Working Space remain intact.
 
 ## Room 1 — Conversation Living Room
 - Voice-first conversation, gentle spoken replies and a visible listening state.
@@ -31,4 +31,4 @@ This feature is being introduced as a separate Compose screen so the existing Br
 - Privacy indicators and a clear camera/microphone stop control.
 
 ## 3D implementation gate
-The repository currently uses AGP 8.9.2, Kotlin 2.1.20, compileSdk 35 and Java 17. The current SceneView 4.79.0 release requires a newer toolchain (AGP 9.4+, Kotlin 2.3+, compileSdk 37 and Java 21). Do not add that version to this app without a deliberate toolchain upgrade. The 3D stage must be introduced with a SceneView release proven compatible with the selected toolchain, a licensed/owned GLB avatar and room assets, a device performance check, and a 2D fallback. This initial screen is a functional navigation and interaction foundation, not a completed 3D human avatar or full video editor.
+The repository currently uses AGP 8.9.2, Kotlin 2.1.20, compileSdk 35 and Java 17. The current SceneView 4.79.0 release requires a newer toolchain (AGP 9.4+, Kotlin 2.3+, compileSdk 37 and Java 21). Do not add that version to this app without a deliberate toolchain upgrade. The user already has a saved stylized portrait that can serve as the identity reference for the avatar; it should be used as the source for the head/face texture rather than substituting an unrelated AI face. A single 2D portrait is not itself a rigged 3D head/body: it still needs a UV-matched head texture, a compatible rigged body model, facial blendshapes or equivalent expression controls, and animation clips. The 3D stage must be introduced with a SceneView release proven compatible with the selected toolchain, user-approved/owned GLB avatar and room assets, a device performance check, and a 2D fallback. This initial screen is a functional navigation and interaction foundation, not a completed 3D human avatar or full video editor.
