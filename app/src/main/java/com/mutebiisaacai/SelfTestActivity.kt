@@ -30,6 +30,8 @@ class SelfTestActivity : ComponentActivity() {
             MaterialTheme {
                 var busy by remember { mutableStateOf(false) }
                 var report by remember { mutableStateOf("") }
+                var endpoint by remember { mutableStateOf("") }
+                var pairingCode by remember { mutableStateOf("") }
                 var status by remember { mutableStateOf("Ready. Start only when beside your phone.") }
                 val scope = rememberCoroutineScope()
                 Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
@@ -37,6 +39,8 @@ class SelfTestActivity : ComponentActivity() {
                     Text("Actual-phone tests: YouTube, TikTok, Chrome, Google and split-screen.")
                     Spacer(Modifier.height(10.dp))
                     Text("Harmless public searches, screen reading and scrolling only. No messages, calls, posts, likes, follows, purchases, payments, trades, deletions or account changes.")
+                    OutlinedTextField(endpoint, { endpoint = it }, label = { Text("Secure Cloudflare Worker URL") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(pairingCode, { pairingCode = it }, label = { Text("Private pairing code") }, modifier = Modifier.fillMaxWidth())
                     Button(enabled = !busy, onClick = {
                         busy = true
                         status = "Testing real apps. Keep the phone undisturbed."
@@ -46,6 +50,15 @@ class SelfTestActivity : ComponentActivity() {
                             finally { busy = false }
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "TESTING…" else "START SELF-TEST") }
+                    Button(enabled = !busy && report.isNotBlank() && endpoint.startsWith("https://") && pairingCode.length >= 8,
+                        onClick = {
+                            busy = true
+                            scope.launch {
+                                try { status = SelfTestReportUploader.upload(endpoint, pairingCode, report) }
+                                catch (e: Exception) { status = "Upload failed: ${e.message ?: e.javaClass.simpleName}" }
+                                finally { busy = false }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("SEND FINDINGS TO GITHUB") }
                     OutlinedButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth()) { Text("CLOSE") }
                     Text("STATUS: $status")
                     if (report.isNotBlank()) Text(report, style = MaterialTheme.typography.bodySmall)
