@@ -8,7 +8,7 @@ enum class ProviderFailureKind {
 
 data class IntelligenceResult(val provider: String, val answer: String)
 
-fun interface IntelligenceProvider {
+interface IntelligenceProvider {
     val name: String
     suspend fun complete(prompt: String): String
 }
