@@ -95,6 +95,169 @@ private val Black = Color(0xFF050505)
 private val DarkBox = Color(0xFF111111)
 private val GoldDark = Color(0xFF332A13)
 
+private fun parseOfficeXml(bytes: ByteArray): org.w3c.dom.Document {
+    val factory = DocumentBuilderFactory.newInstance().apply {
+        isExpandEntityReferences = false
+        isXIncludeAware = false
+        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        setFeature("http://xml.org/sax/features/external-general-entities", false)
+        setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+    }
+    return factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+}
+
+private fun collectOfficeText(document: org.w3c.dom.Document): String {
+    val output = StringBuilder()
+    val nodes = document.getElementsByTagName("*")
+    for (index in 0 until nodes.length) {
+        val node = nodes.item(index)
+        if (node.nodeName == "w:t" || node.nodeName == "a:t" ||
+            node.nodeName == "t" || node.nodeName.endsWith(":t")
+        ) {
+            output.append(node.textContent).append(' ')
+        }
+    }
+    return output.toString()
+}
+
+private suspend fun extractOfficeText(context: Context, uri: Uri, fileName: String): String =
+    withContext(Dispatchers.IO) {
+        val entries = linkedMapOf<String, ByteArray>()
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: return@withContext "The selected Office document could not be opened."
+        ZipInputStream(stream).use { zip ->
+            var entry = zip.nextEntry
+            var totalBytes = 0L
+            while (entry != null && totalBytes < 12_000_000L) {
+                if (!entry.isDirectory && entry.name.endsWith(".xml", true)) {
+                    val relevant = entry.name.startsWith("word/") ||
+                        entry.name.startsWith("ppt/slides/") ||
+                        entry.name.startsWith("xl/")
+                    if (relevant) {
+                        val bytes = zip.readBytes()
+                        totalBytes += bytes.size
+                        if (bytes.size <= 4_000_000) entries[entry.name] = bytes
+                    }
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+
+        val lower = fileName.lowercase(Locale.ROOT)
+        val output = StringBuilder()
+        when {
+            lower.endsWith(".docx") -> {
+                val xml = entries["word/document.xml"]
+                    ?: return@withContext "The Word document has no readable text content."
+                output.append(collectOfficeText(parseOfficeXml(xml)))
+            }
+            lower.endsWith(".pptx") -> {
+                entries.filterKeys { it.matches(Regex("ppt/slides/slide[0-9]+\\.xml")) }
+                    .toSortedMap().forEach { (name, xml) ->
+                        output.append("\\n--- ").append(name.substringAfterLast('/')).append(" ---\\n")
+                        output.append(collectOfficeText(parseOfficeXml(xml)))
+                    }
+            }
+            lower.endsWith(".xlsx") -> {
+                val shared = mutableListOf<String>()
+                entries["xl/sharedStrings.xml"]?.let { xml ->
+                    val document = parseOfficeXml(xml)
+                    val items = document.getElementsByTagName("si")
+                    for (index in 0 until items.length) {
+                        val item = items.item(index)
+                        val value = StringBuilder()
+                        fun collect(node: org.w3c.dom.Node) {
+                            if (node.nodeName == "t" || node.nodeName.endsWith(":t")) {
+                                value.append(node.textContent)
+                            }
+                            val children = node.childNodes
+                            for (childIndex in 0 until children.length) collect(children.item(childIndex))
+                        }
+                        collect(item)
+                        shared.add(value.toString())
+                    }
+                }
+                val sheet = entries.entries.firstOrNull {
+                    it.key.matches(Regex("xl/worksheets/sheet[0-9]+\\.xml"))
+                }?.value ?: return@withContext "The spreadsheet contains no readable worksheet."
+                val document = parseOfficeXml(sheet)
+                val cells = document.getElementsByTagName("c")
+                for (index in 0 until cells.length) {
+                    val cell = cells.item(index) as? org.w3c.dom.Element ?: continue
+                    val values = cell.getElementsByTagName("v")
+                    if (values.length > 0) {
+                        val raw = values.item(0).textContent.orEmpty()
+                        val value = if (cell.getAttribute("t") == "s") {
+                            shared.getOrNull(raw.toIntOrNull() ?: -1) ?: raw
+                        } else raw
+                        output.append(value).append('\\t')
+                    }
+                    if (cell.getAttribute("r").startsWith("A", true) && index > 0) {
+                        output.append('\\n')
+                    }
+                }
+            }
+        }
+        output.toString().take(40000).ifBlank {
+            "The Office file opened, but no readable text was found."
+        }
+    }
+
+private suspend fun extractPdfText(context: Context, uri: Uri): String =
+    withContext(Dispatchers.IO) {
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
+            ?: return@withContext "The selected PDF could not be opened."
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            PdfRenderer(descriptor).use { renderer ->
+                val output = StringBuilder()
+                val pageLimit = renderer.pageCount.coerceAtMost(12)
+                for (index in 0 until pageLimit) {
+                    val page = renderer.openPage(index)
+                    try {
+                        val scale = minOf(1400f / page.width, 1800f / page.height, 2f)
+                        val bitmap = Bitmap.createBitmap(
+                            (page.width * scale).toInt().coerceAtLeast(1),
+                            (page.height * scale).toInt().coerceAtLeast(1),
+                            Bitmap.Config.ARGB_8888
+                        )
+                        try {
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val recognized = recognizer.process(InputImage.fromBitmap(bitmap, 0)).await()
+                            if (recognized.text.isNotBlank()) {
+                                output.append("\\n--- PDF page ").append(index + 1).append(" ---\\n")
+                                    .append(recognized.text)
+                            }
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    } finally {
+                        page.close()
+                    }
+                    if (output.length >= 40000) break
+                }
+                output.toString().take(40000).ifBlank {
+                    "No readable text was detected in the first $pageLimit PDF pages."
+                }
+            }
+        } finally {
+            recognizer.close()
+            descriptor.close()
+        }
+    }
+
+private suspend fun extractImageText(context: Context, uri: Uri): String =
+    withContext(Dispatchers.IO) {
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            recognizer.process(InputImage.fromFilePath(context, uri)).await().text.take(40000)
+                .ifBlank { "No readable text was detected in this image." }
+        } finally {
+            recognizer.close()
+        }
+    }
+
 private const val GROQ_MODEL = "openai/gpt-oss-20b"
 
 data class Msg(val text: String, val isMe: Boolean)
