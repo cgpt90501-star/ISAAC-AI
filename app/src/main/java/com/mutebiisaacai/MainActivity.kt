@@ -2842,7 +2842,7 @@ fun IsaacApp() {
                 val hands = Hands(
                     HandsExecutor { action ->
                         if (
-                            action.name in setOf("OPEN_APP", "SEARCH_WEB", "TYPE_TEXT") &&
+                            action.name in setOf("OPEN_APP", "SEARCH_WEB", "TYPE_TEXT", "CLICK") &&
                             !TaskActionPolicy.isCompatibleWithGoal(
                                 taskName,
                                 action.name,
