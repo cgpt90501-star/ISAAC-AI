@@ -498,200 +498,6 @@ private fun RoomButton(
     }
 }
 
-@Composable
-private fun IsaacLivingRoomScreen(
-    voiceEnabled: Boolean,
-    onVoiceToggle: () -> Unit,
-    onBack: () -> Unit,
-    onSit: () -> Unit,
-    onStand: () -> Unit,
-    onWave: () -> Unit,
-    onDance: () -> Unit,
-    onTvToggle: () -> Unit,
-    onLightToggle: () -> Unit,
-    onFanToggle: () -> Unit,
-    onSofa: () -> Unit,
-    onTradingView: () -> Unit,
-    onYouTube: () -> Unit,
-    lampOn: Boolean,
-    tvOn: Boolean,
-    fanOn: Boolean,
-    action: String
-) {
-    val transition = rememberInfiniteTransition(label = "room_animation")
-
-    val fanRotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "fan_rotation"
-    )
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Black)
-    ) {
-        IsaacLivingRoomImage()
-
-        if (!lampOn) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.48f))
-            )
-        }
-
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(12.dp)
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RoomButton("← HOME", onBack)
-
-                Text(
-                    "MUTEBI ISAAC",
-                    color = Gold,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                RoomButton(
-                    if (voiceEnabled) "🔊" else "🔇",
-                    onVoiceToggle
-                )
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceAround
-            ) {
-                Text(
-                    if (tvOn) "📺 TV ON" else "📺 TV OFF",
-                    color = Gold
-                )
-
-                Text(
-                    if (lampOn) "💡 LIGHT ON" else "💡 LIGHT OFF",
-                    color = Gold
-                )
-
-                Text(
-                    if (fanOn) "🌀 FAN ON" else "🌀 FAN OFF",
-                    color = Gold,
-                    modifier = Modifier.rotate(
-                        if (fanOn) fanRotation else 0f
-                    )
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            Text(
-                "ISAAC: $action",
-                color = Gold,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .background(
-                        Color.Black.copy(alpha = 0.75f),
-                        RoundedCornerShape(10.dp)
-                    )
-                    .padding(
-                        horizontal = 12.dp,
-                        vertical = 7.dp
-                    )
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                "ISAAC'S ACTIONS",
-                color = Gold,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(7.dp))
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                RoomButton("SIT", onSit, Modifier.weight(1f))
-                RoomButton("STAND", onStand, Modifier.weight(1f))
-                RoomButton("WAVE", onWave, Modifier.weight(1f))
-                RoomButton("DANCE", onDance, Modifier.weight(1f))
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                "ROOM CONTROLS",
-                color = Gold,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(7.dp))
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                RoomButton(
-                    if (tvOn) "TV OFF" else "TV ON",
-                    onTvToggle,
-                    Modifier.weight(1f)
-                )
-
-                RoomButton(
-                    if (lampOn) "LIGHT OFF" else "LIGHT ON",
-                    onLightToggle,
-                    Modifier.weight(1f)
-                )
-
-                RoomButton(
-                    if (fanOn) "FAN OFF" else "FAN ON",
-                    onFanToggle,
-                    Modifier.weight(1f)
-                )
-
-                RoomButton("SOFA", onSofa, Modifier.weight(1f))
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                RoomButton(
-                    "OPEN YOUTUBE",
-                    onYouTube,
-                    Modifier.weight(1f)
-                )
-
-                RoomButton(
-                    "TRADINGVIEW",
-                    onTradingView,
-                    Modifier.weight(1f)
-                )
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------
 // WORKING SPACE SETTINGS POPUP
 // ---------------------------------------------------------
 
@@ -1201,10 +1007,13 @@ fun IsaacApp() {
     }
 
     var isThinking by remember { mutableStateOf(false) }
+    var livingRoomMode by remember { mutableStateOf("CONVERSATION") }
     var aiRequestCount by remember { mutableIntStateOf(0) }
     var voiceEnabled by remember { mutableStateOf(true) }
     var voiceResearchMode by remember { mutableStateOf(false) }
     var isListening by remember { mutableStateOf(false) }
+    var voiceTranscript by remember { mutableStateOf("") }
+    var researchQuery by remember { mutableStateOf("") }
     var lampOn by remember { mutableStateOf(true) }
     var tvOn by remember { mutableStateOf(false) }
     var fanOn by remember { mutableStateOf(false) }
@@ -1212,6 +1021,26 @@ fun IsaacApp() {
     var roomEmotion by remember { mutableStateOf("NEUTRAL") }
     var uploadedFileName by remember { mutableStateOf("") }
     var uploadedFileContext by remember { mutableStateOf("") }
+    var uploadedFileUri by remember { mutableStateOf<Uri?>(null) }
+    var uploadedFileMimeType by remember { mutableStateOf("") }
+    var openMediaPickerRequested by remember { mutableStateOf(false) }
+
+    val videoCaptureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val capturedUri = result.data?.data
+            if (capturedUri != null) {
+                uploadedFileName = "Recorded video"
+                uploadedFileUri = capturedUri
+                uploadedFileMimeType = "video/*"
+                uploadedFileContext = "Video captured and returned by the camera: $capturedUri"
+                Toast.makeText(context, "Video returned to the Editing Studio.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Camera closed. If the recording was saved to Gallery, choose it from Files.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     var ttsReady by remember { mutableStateOf(false) }
 
@@ -1307,6 +1136,24 @@ fun IsaacApp() {
     var skipCurrentStepOnContinue by remember { mutableStateOf(false) }
     var adaptiveTaskActive by remember { mutableStateOf(false) }
     val adaptiveTaskHistory = remember { mutableStateListOf<String>() }
+    val taskOrchestrator = remember { TaskOrchestrator(TaskCheckpointStore(context)) }
+    LaunchedEffect(Unit) {
+        val savedTask = taskOrchestrator.restore()
+        if (savedTask != null && (savedTask.status == GoalTaskStatus.ACTIVE || savedTask.status == GoalTaskStatus.PAUSED)) {
+            if (savedTask.status == GoalTaskStatus.ACTIVE) taskOrchestrator.pause()
+            taskName = savedTask.goal
+            adaptiveTaskActive = true
+            taskPaused = true
+            taskSteps.clear()
+            taskSteps.add("Saved adaptive task — resume to continue")
+            adaptiveTaskHistory.clear()
+            adaptiveTaskHistory.addAll(savedTask.history.mapIndexed { index, item ->
+                "Restored action ${index + 1}: ${item.action}; " +
+                    (if (item.succeeded) "succeeded" else "failed") +
+                    if (item.detail.isBlank()) "" else "; ${item.detail}"
+            })
+        }
+    }
     var currentTime by remember { mutableStateOf("") }
     var currentDate by remember { mutableStateOf("") }
 
@@ -1368,9 +1215,7 @@ fun IsaacApp() {
 
     fun reply(message: String) {
         if (advancedWorkspaceSettings["ws_quiet_status"] == true &&
-            (message.startsWith("TASK IN PROGRESS", true) ||
-             message.startsWith("Opening", true) ||
-             message.startsWith("Asking Android", true))
+            AdaptiveActionContract.isRoutineProgressMessage(message)
         ) return
         messages.add(Msg(message, false))
         if (workingSpaceResponseMode && message.isNotBlank()) {
@@ -1947,6 +1792,27 @@ fun IsaacApp() {
         return false
     }
 
+    fun recordVideo(): Boolean {
+        val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
+        }
+        return try {
+            if (intent.resolveActivity(context.packageManager) == null) {
+                reply("I could not find a video camera app on this phone.")
+                false
+            } else {
+                livingRoomMode = "EDITING"
+                workspace = "LIVING_ROOM"
+                videoCaptureLauncher.launch(intent)
+                reply("Opening video recording. Stop the recording to return here.")
+                true
+            }
+        } catch (e: Exception) {
+            reply("I could not open video recording: ${e.localizedMessage ?: "unknown error"}")
+            false
+        }
+    }
+
     fun openSearch(query: String) {
         val search = query
             .replace("search for", "", ignoreCase = true)
@@ -2034,14 +1900,34 @@ fun IsaacApp() {
         isThinking = true
 
         val conversation = createChatConversation()
+        val understanding = TaskUnderstandingEngine.analyze(question)
+        conversation.optJSONObject(0)?.let { systemMessage ->
+            systemMessage.put("content", systemMessage.optString("content") +
+                "\n\nREQUEST ROUTING: ${understanding.route}. COMPLEXITY: ${understanding.complexity}. " +
+                "REQUIRED CAPABILITIES: ${understanding.requiredCapabilities.joinToString(", ")}. " +
+                "SUCCESS CRITERIA: ${understanding.successCriteria.joinToString("; ")}. " +
+                "When evidence inspection is required, do not invent observations or claim external material was inspected unless supplied.")
+        }
+        val groqProvider = object : IntelligenceProvider {
+            override val name: String = "Groq"
+            override suspend fun complete(prompt: String): String = requestGroqResponse(JSONArray(prompt))
+        }
+        val intelligenceRouter = IntelligenceRouter(listOf(groqProvider))
 
         coroutineScope.launch {
             try {
-                val answer = requestGroqResponse(conversation)
-                reply(answer)
-                speakIsaac(answer)
+                val result = intelligenceRouter.answer(conversation.toString())
+                reply(result.answer)
+                speakIsaac(result.answer)
             } catch (e: Exception) {
-                val error = groqErrorMessage(e)
+                val failureKind = IntelligenceRouter.classifyProviderFailure(e.message.orEmpty())
+                val error = when (failureKind) {
+                    ProviderFailureKind.QUOTA_OR_RATE_LIMIT -> "The configured AI provider has reached its usage limit. I have preserved the question, but no secondary AI provider is configured yet. Please try again when the limit resets."
+                    ProviderFailureKind.AUTHENTICATION -> "The configured AI provider rejected its credentials. The provider connection needs to be corrected."
+                    ProviderFailureKind.NETWORK -> "I cannot reach the configured AI provider. Check the internet connection and try again."
+                    ProviderFailureKind.SERVICE_UNAVAILABLE -> "The configured AI service is temporarily unavailable. Please try again shortly."
+                    else -> groqErrorMessage(e)
+                }
                 reply(error)
                 speakIsaac(error)
             } finally {
@@ -2815,8 +2701,15 @@ fun IsaacApp() {
 
         coroutineScope.launch {
             try {
+                val taskUnderstanding = TaskUnderstandingEngine.analyze(taskName)
+                var plannerProviderFailure: Exception? = null
+                var plannerProviderUnavailable = false
                 val brain = Brain(
                     BrainPlanner { prompt ->
+                        if (plannerProviderUnavailable) {
+                            throw plannerProviderFailure
+                                ?: IllegalStateException("The configured AI provider is unavailable for this task.")
+                        }
                         val plannerConversation = JSONArray()
                         plannerConversation.put(
                             JSONObject()
@@ -2825,8 +2718,16 @@ fun IsaacApp() {
                                     "content",
                                     """
                                     You are the adaptive task planner for MUTEBI ISAAC AI.
+                                    TASK ROUTE: ${taskUnderstanding.route}
+                                    TASK COMPLEXITY: ${taskUnderstanding.complexity}
+                                    REQUIRED CAPABILITIES: ${taskUnderstanding.requiredCapabilities.joinToString(", ")}
+                                    SUCCESS CRITERIA: ${taskUnderstanding.successCriteria.joinToString("; ")}
                                     You must reason from the ORIGINAL GOAL, the latest
                                     visible phone screen, and the execution history.
+                                    If this request needs evidence inspection, inspect the
+                                    available titles, descriptions, captions or visible content.
+                                    Never claim that a video or image was understood unless
+                                    the relevant content was actually available to inspect.
                                     Understand both Luganda and English instructions.
                                     If the goal is in Luganda, interpret its meaning; form
                                     accurate English search terms when useful, but preserve
@@ -2885,17 +2786,22 @@ fun IsaacApp() {
                                 .put("role", "user")
                                 .put("content", prompt)
                         )
-                        requestGroqResponse(plannerConversation, maxTokens = 350)
+                        try {
+                            requestGroqResponse(plannerConversation, maxTokens = 350)
+                        } catch (error: Exception) {
+                            plannerProviderFailure = error
+                            plannerProviderUnavailable = true
+                            throw error
+                        }
                     }
                 )
 
                 val hands = Hands(
                     HandsExecutor { action ->
-                        val command = if (action.target.isBlank()) {
-                            action.name
-                        } else {
-                            "${action.name}:${action.target}"
-                        }
+                        val command = AdaptiveActionContract.executorCommand(
+                            actionName = action.name,
+                            target = action.target
+                        )
 
                         val executed = executeTaskAction(command)
                         when {
@@ -2919,6 +2825,7 @@ fun IsaacApp() {
                 var finished = false
                 var consecutivePlannerFailures = 0
                 var consecutiveActionFailures = 0
+                var consecutiveRepeatedActionBlocks = 0
                 var lastSuccessfulClickAction = ""
                 var lastClickScreenSnapshot = ""
 
@@ -2978,6 +2885,22 @@ fun IsaacApp() {
                     var nextAction = decision.actions.firstOrNull()?.trim().orEmpty()
 
                     if (nextAction.isBlank() || !isSupportedAdaptiveAction(nextAction) || !decision.understood) {
+                        if (plannerProviderUnavailable) {
+                            taskPaused = true
+                            taskOrchestrator.pause()
+                            val failureKind = IntelligenceRouter.classifyProviderFailure(
+                                plannerProviderFailure?.message.orEmpty()
+                            )
+                            val reason = when (failureKind) {
+                                ProviderFailureKind.QUOTA_OR_RATE_LIMIT -> "The AI provider has reached its usage limit."
+                                ProviderFailureKind.AUTHENTICATION -> "The AI provider rejected its credentials."
+                                ProviderFailureKind.NETWORK -> "The AI provider cannot be reached."
+                                ProviderFailureKind.SERVICE_UNAVAILABLE -> "The AI provider is temporarily unavailable."
+                                else -> "The AI planner did not return a usable action."
+                            }
+                            reply("$reason I did not send repeated requests to the same unavailable provider. Your goal and progress are saved; say CONTINUE when the provider is available or the screen has changed.")
+                            break
+                        }
                         try {
                             val recoveryConversation = JSONArray()
                             recoveryConversation.put(
@@ -3076,6 +2999,23 @@ fun IsaacApp() {
                         reply("I will not keep repeating a click that has not changed the screen. Please tap the requested control and say CONTINUE.")
                     }
 
+                    if (!nextAction.equals("TASK_COMPLETE", true) &&
+                        !nextAction.startsWith("PAUSE_USER:", true) &&
+                        !nextAction.equals("STOP_ALL_ACTIONS", true) &&
+                        !taskOrchestrator.canAttempt(nextAction, visibleScreen)
+                    ) {
+                        consecutiveRepeatedActionBlocks++
+                        adaptiveTaskHistory.add("Cycle $cycle: blocked repeated failed action '$nextAction' because the visible screen has not changed. Choose a different strategy.")
+                        if (consecutiveRepeatedActionBlocks >= 2) {
+                            taskPaused = true
+                            taskOrchestrator.pause()
+                            reply("I stopped a repeated action that was failing on the same screen. Your goal and progress are saved. Please inspect the screen or say CONTINUE after changing it.")
+                            break
+                        }
+                        delay(500L)
+                        continue
+                    }
+
                     decision = decision.copy(
                         actions = listOf(nextAction),
                         requiresConfirmation = false,
@@ -3083,6 +3023,12 @@ fun IsaacApp() {
                     )
 
                     if (nextAction.equals("TASK_COMPLETE", true)) {
+                        if (plannerProviderUnavailable) {
+                            taskPaused = true
+                            taskOrchestrator.pause()
+                            reply("I reached the apparent final step, but the AI provider is unavailable and I cannot complete the independent verification. I will not claim success without evidence. Your task is saved.")
+                            break
+                        }
                         val verified = verifyAdaptiveCompletion(
                             visibleScreen,
                             recentHistory
@@ -3093,6 +3039,7 @@ fun IsaacApp() {
                                     "I checked the visible screen for evidence of the result."
                             )
                             finished = true
+                            taskOrchestrator.complete()
                             adaptiveTaskActive = false
                             taskPaused = false
                         } else {
@@ -3115,6 +3062,7 @@ fun IsaacApp() {
                         actionNeedsUser
                     ) {
                         taskPaused = true
+                        taskOrchestrator.pause()
                         skipCurrentStepOnContinue = false
                         val reason = if (nextAction.startsWith("PAUSE_USER:", true)) {
                             nextAction.substringAfter(":").trim()
@@ -3153,6 +3101,8 @@ fun IsaacApp() {
                     when (outcome.result) {
                         HandsResult.DONE -> {
                             consecutiveActionFailures = 0
+                            consecutiveRepeatedActionBlocks = 0
+                            taskOrchestrator.record(nextAction, visibleScreen, true, outcome.message)
                             delay(1100L)
                             val afterScreen = accessibilityService()?.getScreenText().orEmpty()
                             if (nextAction.startsWith("CLICK:", true)) {
@@ -3174,6 +3124,7 @@ fun IsaacApp() {
 
                         HandsResult.NEED_CONFIRMATION -> {
                             taskPaused = true
+                            taskOrchestrator.pause()
                             skipCurrentStepOnContinue = false
                             reply(
                                 "SAFETY PAUSE: ${outcome.message}\n" +
@@ -3184,11 +3135,13 @@ fun IsaacApp() {
 
                         HandsResult.FAILED -> {
                             consecutiveActionFailures++
+                            taskOrchestrator.record(nextAction, visibleScreen, false, outcome.message)
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle action failed: $nextAction. ${outcome.message}"
                             )
                             if (consecutiveActionFailures >= 3) {
                                 taskPaused = true
+                                taskOrchestrator.pause()
                                 skipCurrentStepOnContinue = false
                                 reply("I tried three safe routes but this action is still failing. Your original goal and progress are saved. Please check the current screen or connection before resuming.")
                                 break
@@ -3211,16 +3164,20 @@ fun IsaacApp() {
                     !taskPaused
                 ) {
                     taskPaused = true
+                    taskOrchestrator.pause()
                     reply(
                         "The task reached its 80-action safety limit. Your goal and progress are saved; resume when ready."
                     )
                 }
 
                 if (taskStopRequested) {
+                    taskOrchestrator.cancel()
+                    taskOrchestrator.clear()
                     reply("The adaptive task has been stopped.")
                 }
             } catch (e: Exception) {
                 taskPaused = true
+                taskOrchestrator.pause()
                 reply(
                     "The adaptive task encountered an error:\n" +
                         (e.localizedMessage ?: "Unknown error") +
@@ -3263,6 +3220,7 @@ fun IsaacApp() {
         }
 
         taskName = cleanTask
+        taskOrchestrator.start(cleanTask)
         taskSteps.clear()
         currentTaskStep = 0
         adaptiveTaskHistory.clear()
@@ -3286,6 +3244,7 @@ fun IsaacApp() {
                 reply("I am already working through your task.")
                 return
             }
+            taskOrchestrator.resume()
             taskPaused = false
             taskStopRequested = false
             skipCurrentStepOnContinue = false
@@ -3330,6 +3289,8 @@ fun IsaacApp() {
         taskPaused = false
 
         if (!taskRunning) {
+            taskOrchestrator.cancel()
+            taskOrchestrator.clear()
             adaptiveTaskActive = false
             adaptiveTaskHistory.clear()
             taskSteps.clear()
@@ -3475,11 +3436,67 @@ fun IsaacApp() {
         }
 
         when {
+            lower in listOf("open my files", "open files", "open gallery", "choose media", "select a photo", "select a video") -> {
+                livingRoomMode = "EDITING"
+                workspace = "LIVING_ROOM"
+                openMediaPickerRequested = true
+                reply("Opening your selected media and files.")
+                input = ""
+                return
+            }
+
+            lower.contains("record video") || lower.contains("take a video") || lower.contains("start video recording") -> {
+                recordVideo()
+                input = ""
+                return
+            }
+
+            lower in listOf("go to research room", "open research room", "research room", "research living room") -> {
+                livingRoomMode = "RESEARCH"
+                workspace = "LIVING_ROOM"
+                reply("The Research Living Room is ready. Tell me what you would like to investigate.")
+                speakIsaac("Welcome to the Research Living Room. What shall we investigate?")
+                input = ""
+                return
+            }
+
+            lower.startsWith("research ") ||
+                lower.startsWith("make research ") ||
+                lower.startsWith("do research on ") ||
+                lower.contains("research about") -> {
+                livingRoomMode = "RESEARCH"
+                researchQuery = cmd
+                workspace = "LIVING_ROOM"
+                reply("I have opened the Research Living Room and placed your topic on the large display.")
+                speakIsaac("Let's research this together. I have opened the research display.")
+                input = ""
+                return
+            }
+
+            lower in listOf("go to editing room", "open editing room", "editing room", "creative editing room", "creative room") -> {
+                livingRoomMode = "EDITING"
+                workspace = "LIVING_ROOM"
+                reply("The Creative Editing Room is ready.")
+                speakIsaac("Welcome to the Creative Editing Room.")
+                input = ""
+                return
+            }
+
+            lower in listOf("go to conversation room", "open conversation room", "conversation room", "go to living room") -> {
+                livingRoomMode = "CONVERSATION"
+                workspace = "LIVING_ROOM"
+                roomAction = "STANDING"
+                reply("Welcome to the Conversation Living Room.")
+                speakIsaac("Welcome back. I'm here with you.")
+                input = ""
+                return
+            }
+
             lower in listOf(
                 "open living room",
-                "living room",
-                "go to living room"
+                "living room"
             ) -> {
+                livingRoomMode = "CONVERSATION"
                 workspace = "LIVING_ROOM"
                 roomAction = "STANDING"
                 reply("Welcome to the Living Room.")
@@ -3804,6 +3821,8 @@ fun IsaacApp() {
                 val mimeType =
                     context.contentResolver.getType(uri) ?: "unknown file type"
 
+                uploadedFileUri = uri
+                uploadedFileMimeType = mimeType
                 uploadedFileName = fileName
 
                 uploadedFileContext = withContext(Dispatchers.IO) {
@@ -3836,6 +3855,13 @@ fun IsaacApp() {
         }
     }
 
+    LaunchedEffect(openMediaPickerRequested) {
+        if (openMediaPickerRequested) {
+            openMediaPickerRequested = false
+            filePickerLauncher.launch(arrayOf("*/*"))
+        }
+    }
+
     // -----------------------------------------------------
     // VOICE RECOGNITION
     // -----------------------------------------------------
@@ -3857,6 +3883,7 @@ fun IsaacApp() {
             }
             override fun onBeginningOfSpeech() {
                 isListening = true
+                voiceTranscript = ""
             }
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -3892,16 +3919,27 @@ fun IsaacApp() {
                     reply("I did not receive any speech. Please try again.")
                     return
                 }
+                voiceTranscript = spoken
                 if (voiceResearchMode) {
                     voiceResearchMode = false
+                    livingRoomMode = "RESEARCH"
+                    researchQuery = spoken
+                    workspace = "LIVING_ROOM"
                     messages.add(Msg(spoken, true))
-                    openSearch(spoken)
+                    reply("I have opened the research results on the large display. Ask me to explain any part.")
+                    speakIsaac("I have opened the research results for $spoken. What would you like me to explain?")
                     input = ""
                 } else {
                     sendCommand(spoken)
                 }
             }
-            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onPartialResults(partialResults: Bundle?) {
+                voiceTranscript = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+            }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
         onDispose {
@@ -3953,6 +3991,8 @@ fun IsaacApp() {
         }
 
     fun requestIsaacVoiceInput(researchMode: Boolean = false) {
+        // Let the user interrupt spoken replies and take the next turn naturally.
+        if (ttsReady) tts.stop()
         voiceResearchMode = researchMode
         microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
@@ -4093,9 +4133,12 @@ fun IsaacApp() {
     }
 
     installedAppOpener = { appName ->
+        val resolvedLabel = AdaptiveActionContract.resolveInstalledAppLabel(
+            requestedName = appName,
+            availableLabels = installedApps.map { it.label }
+        )
         val match = installedApps.firstOrNull {
-            it.label.equals(appName, true) ||
-                it.label.contains(appName, true)
+            it.label.equals(resolvedLabel, ignoreCase = true)
         }
 
         if (match == null) {
@@ -4127,9 +4170,26 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     if (workspace == "LIVING_ROOM") {
-        IsaacLivingRoomScreen(
+        IsaacThreeRoomExperience(
+            mode = livingRoomMode,
+            onModeChange = { livingRoomMode = it },
             voiceEnabled = voiceEnabled,
+            isListening = isListening,
+            researchTranscript = voiceTranscript,
+            researchQuery = researchQuery,
+            action = roomAction,
+            lampOn = lampOn,
+            tvOn = tvOn,
+            fanOn = fanOn,
+            selectedMediaName = uploadedFileName,
+            selectedMediaUri = uploadedFileUri,
+            selectedMediaType = uploadedFileMimeType,
             onVoiceToggle = { toggleRoomVoice() },
+            onVoiceInput = { requestIsaacVoiceInput(false) },
+            onResearchVoiceInput = { requestIsaacVoiceInput(true) },
+            onCamera = { openCamera() },
+            onRecordVideo = { recordVideo() },
+            onChooseMedia = { filePickerLauncher.launch(arrayOf("*/*")) },
             onBack = { workspace = "HOME" },
             onSit = { setRoomAction("SITTING") },
             onStand = { setRoomAction("STANDING") },
@@ -4159,13 +4219,7 @@ fun IsaacApp() {
                     "FAN TURNED OFF"
                 }
             },
-            onSofa = { setRoomAction("SITTING ON SOFA") },
-            onTradingView = { openTradingView() },
-            onYouTube = { openChrome("https://www.youtube.com") },
-            lampOn = lampOn,
-            tvOn = tvOn,
-            fanOn = fanOn,
-            action = roomAction
+            onSofa = { setRoomAction("SITTING ON SOFA") }
         )
     } else {
         Column(
@@ -4904,7 +4958,7 @@ fun IsaacApp() {
                             workspace = "LIVING_ROOM"
                         }
                 ) {
-                    IsaacLivingRoomImage()
+                    IsaacLivingRoomMiniPreview()
 
                     Text(
                         "MUTEBI ISAAC",

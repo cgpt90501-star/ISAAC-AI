@@ -3,9 +3,9 @@ name: Build ISAAC APK
 
 on:
   push:
-    branches: [ main, connection-test-2026-12-08, second-self-agent-workspace-v2, workspace-polish-2026-12-08 ]
+    branches: [ main, connection-test-2026-12-08, second-self-agent-workspace-v2, workspace-polish-2026-12-08, living-room-three-spaces-2026-12-08 ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, workspace-emulator-validation-2026-12-08 ]
   workflow_dispatch:
 
 concurrency:
