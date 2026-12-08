@@ -221,6 +221,11 @@ class IsaacAccessibilityService : AccessibilityService() {
 
     fun getScreenText(): String = captureSnapshot().text
 
+    fun preferIsaacWindowForTask() {
+        lastActivePackage = packageName
+        lastInteractedPackage = packageName
+    }
+
     private fun collectText(
         node: AccessibilityNodeInfo?,
         collected: MutableSet<String>
@@ -239,6 +244,35 @@ class IsaacAccessibilityService : AccessibilityService() {
 
                 if (!description.isNullOrBlank()) {
                     collected.add(description)
+                }
+
+                val hint = if (Build.VERSION.SDK_INT >= 26) {
+                    node.hintText?.toString()?.trim().orEmpty()
+                } else {
+                    ""
+                }
+                val stateDescription = if (Build.VERSION.SDK_INT >= 30) {
+                    node.stateDescription?.toString()?.trim().orEmpty()
+                } else {
+                    ""
+                }
+                if (node.isClickable || node.isEditable || node.isCheckable ||
+                    node.isSelected || stateDescription.isNotBlank()
+                ) {
+                    val state = listOf(
+                        node.className?.toString().orEmpty(),
+                        node.viewIdResourceName.orEmpty(),
+                        hint,
+                        stateDescription,
+                        if (node.isEnabled) "enabled" else "disabled",
+                        if (node.isSelected) "selected" else "",
+                        if (node.isCheckable && node.isChecked) "checked" else "",
+                        text.orEmpty(),
+                        description.orEmpty()
+                    ).map { it.trim() }.filter { it.isNotBlank() }
+                    if (state.isNotEmpty()) {
+                        collected.add("UI STATE: " + state.joinToString(" "))
+                    }
                 }
             }
 
@@ -277,7 +311,7 @@ class IsaacAccessibilityService : AccessibilityService() {
         // is unambiguous. Never guess between multiple app windows.
         val preferredPackage = lastInteractedPackage ?: lastActivePackage
         val preferredRoots = preferredPackage?.let { expected ->
-            externalRoots.filter { it.packageName?.toString() == expected }
+            roots.filter { it.packageName?.toString() == expected }
         }.orEmpty()
         val targetRoots = when {
             preferredRoots.isNotEmpty() -> preferredRoots
@@ -406,7 +440,7 @@ class IsaacAccessibilityService : AccessibilityService() {
         }
         val preferredPackage = lastActivePackage
         val activeRoots = preferredPackage?.let { active ->
-            externalRoots.filter { it.packageName?.toString() == active }
+            roots.filter { it.packageName?.toString() == active }
         }.orEmpty()
         val targetRoots = when {
             activeRoots.isNotEmpty() -> activeRoots
