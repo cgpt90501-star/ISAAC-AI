@@ -1738,8 +1738,7 @@ fun IsaacApp() {
     fun openCamera(): Boolean {
         val cameraIntents = listOf(
             Intent(MediaStore.ACTION_IMAGE_CAPTURE),
-            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CAMERA)
+            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
         )
         for (intent in cameraIntents) {
             try {
