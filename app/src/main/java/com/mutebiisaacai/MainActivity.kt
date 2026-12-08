@@ -1206,6 +1206,7 @@ fun IsaacApp() {
     var voiceEnabled by remember { mutableStateOf(true) }
     var voiceResearchMode by remember { mutableStateOf(false) }
     var isListening by remember { mutableStateOf(false) }
+    var voiceTranscript by remember { mutableStateOf("") }
     var lampOn by remember { mutableStateOf(true) }
     var tvOn by remember { mutableStateOf(false) }
     var fanOn by remember { mutableStateOf(false) }
@@ -3945,6 +3946,7 @@ fun IsaacApp() {
             }
             override fun onBeginningOfSpeech() {
                 isListening = true
+                voiceTranscript = ""
             }
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -3980,6 +3982,7 @@ fun IsaacApp() {
                     reply("I did not receive any speech. Please try again.")
                     return
                 }
+                voiceTranscript = spoken
                 if (voiceResearchMode) {
                     voiceResearchMode = false
                     messages.add(Msg(spoken, true))
@@ -3989,7 +3992,13 @@ fun IsaacApp() {
                     sendCommand(spoken)
                 }
             }
-            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onPartialResults(partialResults: Bundle?) {
+                voiceTranscript = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+            }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
         onDispose {
@@ -4220,6 +4229,7 @@ fun IsaacApp() {
             onModeChange = { livingRoomMode = it },
             voiceEnabled = voiceEnabled,
             isListening = isListening,
+            researchTranscript = voiceTranscript,
             action = roomAction,
             lampOn = lampOn,
             tvOn = tvOn,
