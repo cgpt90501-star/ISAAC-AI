@@ -103,4 +103,22 @@ class TaskActionPolicyTest {
         )
     }
 
+    @Test
+    fun unquotedWebSearchPhraseMustRemainExact() {
+        assertTrue(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Search the web for TikTok trends",
+                "SEARCH_WEB",
+                "TikTok trends"
+            )
+        )
+        assertFalse(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Search the web for TikTok trends",
+                "SEARCH_WEB",
+                "viral dance videos"
+            )
+        )
+    }
+
 }
