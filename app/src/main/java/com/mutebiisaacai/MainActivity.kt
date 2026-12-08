@@ -4270,13 +4270,7 @@ fun IsaacApp() {
                     "FAN TURNED OFF"
                 }
             },
-            onSofa = { setRoomAction("SITTING ON SOFA") },
-            onTradingView = { openTradingView() },
-            onYouTube = { openChrome("https://www.youtube.com") },
-            lampOn = lampOn,
-            tvOn = tvOn,
-            fanOn = fanOn,
-            action = roomAction
+            onSofa = { setRoomAction("SITTING ON SOFA") }
         )
     } else {
         Column(
