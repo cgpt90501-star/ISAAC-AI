@@ -17,7 +17,7 @@ class BrainTest {
 
     @Test
     fun paymentRequestRequiresConfirmationOffline() = runBlocking {
-        val decision = Brain().think(BrainRequest("please pay this bill"))
+        val decision = Brain().think(BrainRequest("pay rent today"))
         assertEquals(BrainIntent.PAYMENT, decision.intent)
         assertTrue(decision.requiresConfirmation)
     }
