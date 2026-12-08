@@ -3,6 +3,7 @@ package com.mutebi.isaacai
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HandsTest {
@@ -59,4 +60,44 @@ class HandsTest {
         assertEquals(HandsResult.FAILED, outcome.result)
         assertFalse("Ununderstood instructions must not reach the executor.", executorCalled)
     }
+    @Test
+    fun handsDoesNotTreatAnUnverifiedDispatchAsCompletion() = runBlocking {
+        val hands = Hands(
+            HandsExecutor {
+                HandsOutcome(HandsResult.DONE, "Tap was dispatched.")
+            }
+        )
+
+        val outcome = hands.doActions(
+            actions = listOf("CLICK:Search"),
+            originalInstruction = "Open the app and search"
+        )
+
+        assertEquals(HandsResult.FAILED, outcome.result)
+        assertFalse(outcome.eyesVerified)
+    }
+
+    @Test
+    fun handsAcceptsCompletionWhenEyesProvidesEvidence() = runBlocking {
+        val hands = Hands(
+            HandsExecutor {
+                HandsOutcome(
+                    HandsResult.DONE,
+                    "Search results are visible.",
+                    eyesVerified = true,
+                    evidence = "Search results"
+                )
+            }
+        )
+
+        val outcome = hands.doActions(
+            actions = listOf("CLICK:Search"),
+            originalInstruction = "Open the app and search"
+        )
+
+        assertEquals(HandsResult.DONE, outcome.result)
+        assertTrue(outcome.eyesVerified)
+        assertEquals("Search results", outcome.evidence)
+    }
+
 }
