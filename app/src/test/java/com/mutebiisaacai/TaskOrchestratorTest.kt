@@ -27,11 +27,11 @@ class TaskOrchestratorTest {
         assertTrue(task.canAttempt("CLICK:Search", "YouTube search overlay"))
     }
 
-    @Test fun successfulActionCanBeRepeatedOnlyAfterNewPlannerChoice() {
+    @Test fun successfulActionIsNotRepeatedAgainstUnchangedScreen() {
         val task = TaskOrchestrator()
         task.start("Open YouTube")
         task.record("OPEN_APP:YouTube", "Launcher", true)
-        assertTrue(task.canAttempt("OPEN_APP:YouTube", "Launcher"))
+        assertFalse(task.canAttempt("OPEN_APP:YouTube", "Launcher"))
     }
 
     @Test fun stopAndCompletionHaveDistinctStates() {
