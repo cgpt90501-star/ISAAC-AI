@@ -58,12 +58,11 @@ class TaskOrchestrator(private val store: TaskCheckpointStore? = null) {
         if (current.status != GoalTaskStatus.ACTIVE || action.isBlank()) return false
         val actionKey = normalize(action)
         val screenKey = fingerprint(screenText)
-        val lastFailure = current.history.lastOrNull {
-            !it.succeeded &&
-                normalize(it.action) == actionKey &&
+        val lastAttempt = current.history.lastOrNull {
+            normalize(it.action) == actionKey &&
                 it.screenFingerprint == screenKey
         }
-        return lastFailure == null
+        return lastAttempt?.succeeded != false
     }
 
     @Synchronized
@@ -105,6 +104,9 @@ class TaskOrchestrator(private val store: TaskCheckpointStore? = null) {
 
     private fun updateStatus(status: GoalTaskStatus) {
         val current = snapshot ?: return
+        if (current.status == GoalTaskStatus.COMPLETED ||
+            current.status == GoalTaskStatus.CANCELLED
+        ) return
         snapshot = current.copy(status = status)
         persist()
     }
