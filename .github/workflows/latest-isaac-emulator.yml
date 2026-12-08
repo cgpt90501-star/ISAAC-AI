@@ -74,7 +74,36 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim
-          script: gradle connectedDebugAndroidTest --stacktrace
+          script: |
+            set -o pipefail
+
+            for attempt in 1 2 3 4; do
+              echo "Android emulator test attempt $attempt of 4"
+
+              set +e
+              gradle connectedDebugAndroidTest --stacktrace 2>&1 | tee emulator-test.log
+              test_status=${PIPESTATUS[0]}
+              set -e
+
+              if [ "$test_status" -eq 0 ]; then
+                echo "Android emulator tests passed."
+                exit 0
+              fi
+
+              if grep -Eiq 'HTTP 429|Too Many Requests|status code.?429' emulator-test.log; then
+                if [ "$attempt" -eq 4 ]; then
+                  echo "Maven rate limit persists after 4 emulator test attempts."
+                  exit "$test_status"
+                fi
+
+                delay=$((30 * attempt))
+                echo "Maven Central rate limit detected; retrying in ${delay} seconds."
+                sleep "$delay"
+              else
+                echo "Emulator test failed for a reason other than HTTP 429."
+                exit "$test_status"
+              fi
+            done
 
       - name: Upload Android emulator test reports
         if: always()
