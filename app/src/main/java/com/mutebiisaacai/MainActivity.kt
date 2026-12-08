@@ -3126,10 +3126,12 @@ fun IsaacApp() {
     fun isAgentTaskRequest(command: String): Boolean {
         val value = command.lowercase(Locale.getDefault()).trim()
         val directCommands = setOf(
-            "whatsapp", "open whatsapp", "open camera", "camera",
-            "open chrome", "chrome", "open google", "google",
-            "open settings", "settings", "open metatrader 5",
-            "open meta trader 5", "mt5", "open tradingview"
+            "whatsapp", "open whatsapp", "open whatsapp business",
+            "whatsapp business", "open business wa", "business wa",
+            "open google keep", "google keep", "open google notes", "google notes",
+            "open camera", "camera", "open chrome", "chrome",
+            "open google", "google", "open settings", "settings",
+            "open metatrader 5", "open meta trader 5", "mt5", "open tradingview"
         )
         if (value in directCommands) return false
 
