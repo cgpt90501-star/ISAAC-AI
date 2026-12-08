@@ -3,7 +3,7 @@
   "description": "Secure server-side Groq proxy for MUTEBI ISAAC AI",
   "private": true,
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "main": "index.js",
   "scripts": {
