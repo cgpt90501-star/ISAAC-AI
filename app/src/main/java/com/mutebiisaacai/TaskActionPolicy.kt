@@ -46,14 +46,17 @@ internal object TaskActionPolicy {
         }
 
         val exactQuery = extractSearchQuery(goal)
+        val hasSearchIntent = listOf("search", "look for", "find").any {
+            goal.contains(it, ignoreCase = true)
+        }
 
         if (action == "TYPE_TEXT") {
-            val explicitTextIntent = listOf(
-                "search", "type", "enter", "write", "message",
+            val explicitTextIntent = hasSearchIntent || listOf(
+                "type", "enter", "write", "message",
                 "reply", "send", "fill", "comment"
             ).any { goal.contains(it, ignoreCase = true) }
             if (!explicitTextIntent) return false
-            if (goal.contains("search", true) && exactQuery == null) return false
+            if (hasSearchIntent && exactQuery == null) return false
         }
 
         if (action == "CLICK") {
@@ -64,11 +67,14 @@ internal object TaskActionPolicy {
             val guardedTarget = guardedTargets.firstOrNull {
                 target.contains(it, ignoreCase = true)
             }
-            if (guardedTarget != null &&
-                !goal.contains(guardedTarget, ignoreCase = true)
-            ) {
-                return false
+            val targetWasRequested = when (guardedTarget) {
+                "search" -> hasSearchIntent
+                "buy", "purchase" -> goal.contains("buy", true) ||
+                    goal.contains("purchase", true)
+                else -> guardedTarget?.let { goal.contains(it, true) } ?: true
             }
+            if (guardedTarget != null && !targetWasRequested) return false
+
             if (target.contains("send", true) &&
                 !listOf("send", "reply", "message").any {
                     goal.contains(it, ignoreCase = true)
