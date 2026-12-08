@@ -1,0 +1,51 @@
+name: Deploy ISAAC secure AI backend
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check deployment secrets
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::Add FIREBASE_SERVICE_ACCOUNT (Firebase/GCP service-account JSON) to GitHub Actions secrets."
+            exit 1
+          fi
+          if [ -z "$GROQ_KEY" ]; then
+            echo "::error::Add GROQ_KEY to GitHub Actions secrets."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+
+      - name: Authenticate to Firebase project
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
+
+      - name: Store Groq key in Firebase Secret Manager
+        env:
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+        run: |
+          printf '%s' "$GROQ_KEY" > "$RUNNER_TEMP/groq-key.txt"
+          firebase functions:secrets:set GROQ_KEY --data-file "$RUNNER_TEMP/groq-key.txt" --project mutebi-isaac-ai --force
+
+      - name: Deploy secure AI function
+        run: firebase deploy --only functions:chat --project mutebi-isaac-ai --non-interactive
