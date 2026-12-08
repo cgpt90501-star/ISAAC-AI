@@ -23,10 +23,10 @@ internal object TaskActionPolicy {
 
         if (goal.isBlank() || action.isBlank() || target.isBlank()) return false
 
-        val mentionedApp = knownApps.firstOrNull {
-            Regex("\b" + Regex.escape(it) + "\b", RegexOption.IGNORE_CASE)
+        val mentionedApp = knownApps.filter {
+            Regex("\\b" + Regex.escape(it) + "\\b", RegexOption.IGNORE_CASE)
                 .containsMatchIn(goal)
-        }
+        }.minByOrNull { goal.indexOf(it, ignoreCase = true) }
 
         if (action == "OPEN_APP" && mentionedApp != null &&
             !target.contains(mentionedApp, ignoreCase = true)
