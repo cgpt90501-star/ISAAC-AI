@@ -28,6 +28,10 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.viewinterop.AndroidView
+import android.net.Uri
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +48,7 @@ fun IsaacThreeRoomExperience(
     voiceEnabled: Boolean,
     isListening: Boolean,
     researchTranscript: String,
+    researchQuery: String,
     action: String,
     lampOn: Boolean,
     tvOn: Boolean,
@@ -110,6 +115,7 @@ fun IsaacThreeRoomExperience(
                 "RESEARCH" -> ResearchRoom(
                     isListening = isListening,
                     researchTranscript = researchTranscript,
+                    researchQuery = researchQuery,
                     onResearchVoiceInput = onResearchVoiceInput,
                     onVoiceInput = onVoiceInput
                 )
@@ -228,6 +234,7 @@ private fun ConversationRoom(
 private fun ResearchRoom(
     isListening: Boolean,
     researchTranscript: String,
+    researchQuery: String,
     onResearchVoiceInput: () -> Unit,
     onVoiceInput: () -> Unit
 ) {
@@ -251,13 +258,40 @@ private fun ResearchRoom(
                     Text("● READY", color = Color(0xFF77E0B2), fontSize = 9.sp)
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Your topic will appear here", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("Search findings, source links, images, charts and explanations will be presented in this workspace as connected research features are completed.", color = Color.LightGray, fontSize = 11.sp, lineHeight = 17.sp)
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ResearchChip("WEB SOURCES")
-                    ResearchChip("IMAGES")
-                    ResearchChip("EXPLANATIONS")
+                if (researchQuery.isBlank()) {
+                    Text("Your topic will appear here", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Speak a research topic and its web results will appear on this large display.", color = Color.LightGray, fontSize = 11.sp, lineHeight = 17.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ResearchChip("WEB SOURCES")
+                        ResearchChip("IMAGES")
+                        ResearchChip("EXPLANATIONS")
+                    }
+                } else {
+                    Text(researchQuery, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(270.dp),
+                        factory = { viewContext ->
+                            WebView(viewContext).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadWithOverviewMode = true
+                                settings.useWideViewPort = true
+                                webViewClient = WebViewClient()
+                                val searchUrl = "https://www.google.com/search?q=" + Uri.encode(researchQuery)
+                                tag = searchUrl
+                                loadUrl(searchUrl)
+                            }
+                        },
+                        update = { webView ->
+                            val searchUrl = "https://www.google.com/search?q=" + Uri.encode(researchQuery)
+                            if (webView.tag != searchUrl) {
+                                webView.tag = searchUrl
+                                webView.loadUrl(searchUrl)
+                            }
+                        }
+                    )
                 }
             }
         }
