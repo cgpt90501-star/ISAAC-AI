@@ -3378,9 +3378,9 @@ fun IsaacApp() {
                 return
             }
 
-            lower.contains("open youtube") ||
-                lower.contains("watch youtube") -> {
-                openChrome("https://www.youtube.com")
+            lower in listOf("open youtube", "watch youtube", "launch youtube") -> {
+                val openedApp = installedAppOpener?.invoke("YouTube") ?: false
+                if (!openedApp) openChrome("https://www.youtube.com")
                 input = ""
                 return
             }
