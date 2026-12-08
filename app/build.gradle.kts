@@ -5,7 +5,6 @@ plugins {
     id("com.google.gms.google-services")
 }
 
-val groqKey = System.getenv("GROQ_KEY") ?: ""
 
 android {
     namespace = "com.mutebi.isaacai"
@@ -15,10 +14,10 @@ android {
         applicationId = "com.mutebi.isaacai"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = 4
+        versionName = "1.3"
 
-        buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
     }
 
     buildTypes {
@@ -43,6 +42,13 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+
+    // Instrumentation dependencies for Android emulator launch checks.
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:core:1.6.1")
+
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity:1.10.1")
