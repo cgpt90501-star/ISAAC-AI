@@ -2593,7 +2593,7 @@ fun IsaacApp() {
                         (appKey.contains("google") && workspace == "WEB" &&
                             workspaceTitle.contains("GOOGLE", true)) ||
                         (appKey.contains("tradingview") && workspace == "WEB" &&
-                            workspaceTitle.contains("TRADINGVIEW", true)) ||
+                            workspaceUrl.contains("tradingview.com", true)) ||
                         (appKey.contains("settings") && workspace == "SETTINGS")
                     if (internalWorkspaceOpened) {
                         return true to "ISAAC opened the requested workspace."
