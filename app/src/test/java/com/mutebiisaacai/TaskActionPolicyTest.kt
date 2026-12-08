@@ -1,0 +1,77 @@
+package com.mutebi.isaacai
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TaskActionPolicyTest {
+
+    @Test
+    fun namedTikTokDestinationCannotBeReplacedByGoogleSearch() {
+        assertFalse(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Open TikTok and search for cat videos",
+                "SEARCH_WEB",
+                "cat videos"
+            )
+        )
+    }
+
+    @Test
+    fun plannerMustOpenTheAppNamedByTheUser() {
+        assertFalse(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Open TikTok and play the first video",
+                "OPEN_APP",
+                "Chrome"
+            )
+        )
+        assertTrue(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Open TikTok and play the first video",
+                "OPEN_APP",
+                "TikTok"
+            )
+        )
+    }
+
+    @Test
+    fun exactQuotedSearchPhraseMustBePreserved() {
+        assertTrue(
+            TaskActionPolicy.isCompatibleWithGoal(
+                """Search the web for "best Android automation tools" """.trim(),
+                "SEARCH_WEB",
+                "best Android automation tools"
+            )
+        )
+        assertFalse(
+            TaskActionPolicy.isCompatibleWithGoal(
+                """Search the web for "best Android automation tools" """.trim(),
+                "SEARCH_WEB",
+                "Android automation apps"
+            )
+        )
+    }
+
+    @Test
+    fun inAppSearchPhraseIsExtractedWithoutTheDestination() {
+        assertTrue(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Open YouTube and search for beginner guitar lessons",
+                "TYPE_TEXT",
+                "beginner guitar lessons"
+            )
+        )
+    }
+
+    @Test
+    fun explicitGoogleSearchIsAllowed() {
+        assertTrue(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Search Google for weather tomorrow",
+                "SEARCH_WEB",
+                "weather tomorrow"
+            )
+        )
+    }
+}
