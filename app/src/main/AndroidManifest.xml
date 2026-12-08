@@ -31,11 +31,14 @@
     <application
         android:allowBackup="true"
         android:label="MUTEBI ISAAC AI"
+        android:icon="@drawable/ic_isaac_launcher"
+        android:roundIcon="@drawable/ic_isaac_launcher"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:resizeableActivity="true">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

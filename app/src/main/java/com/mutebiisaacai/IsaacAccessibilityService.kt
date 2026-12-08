@@ -4,9 +4,12 @@ package com.mutebi.isaacai
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
+import android.os.Bundle
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 class IsaacAccessibilityService : AccessibilityService() {
 
@@ -48,33 +51,49 @@ class IsaacAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun getApplicationWindowRoots(): List<AccessibilityNodeInfo> {
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .forEach { window ->
+                    try { window.root?.let { roots.add(it) } } catch (_: Exception) { }
+                }
+        } catch (_: Exception) { }
+        if (roots.isEmpty()) {
+            try { rootInActiveWindow?.let { roots.add(it) } } catch (_: Exception) { }
+        }
+        // Prefer other apps before Isaac's own window so commands issued
+        // from Isaac can still target the companion app in split-screen.
+        return roots.sortedBy { it.packageName?.toString() == packageName }
+    }
+
     // =========================================================
     // ISAAC EYES: READ THE CURRENT PHONE SCREEN
     // =========================================================
 
     fun getScreenText(): String {
-        val root = try {
-            rootInActiveWindow
-        } catch (_: Exception) {
-            null
-        } ?: return "I cannot access the current screen."
+        // In split-screen mode Android can expose more than one interactive
+        // window. Read every available window so Isaac can inspect the app
+        // beside it, not only whichever pane currently has keyboard focus.
+        val roots = getApplicationWindowRoots()
+
+        if (roots.isEmpty()) return "I cannot access the current screen."
 
         val collected = linkedSetOf<String>()
-
         try {
-            collectText(root, collected)
+            roots.forEach { root ->
+                collected.add("APP WINDOW: ${root.packageName ?: "unknown"}")
+                collectText(root, collected)
+            }
         } catch (_: Exception) {
             return "I had trouble reading this screen."
         } finally {
-            releaseNode(root)
+            roots.forEach { root -> releaseNode(root) }
         }
 
-        return collected
-            .joinToString("\n")
-            .take(12000)
-            .ifBlank {
-                "No readable text was found on this screen."
-            }
+        return collected.joinToString("\n").take(12000).ifBlank {
+            "No readable text was found in the visible app windows."
+        }
     }
 
     private fun collectText(
@@ -116,28 +135,118 @@ class IsaacAccessibilityService : AccessibilityService() {
     // ISAAC HANDS: FIND AND CLICK SCREEN ELEMENTS
     // =========================================================
 
+    /**
+     * Enter text only into the currently focused, visible, non-password
+     * editable field. Isaac never guesses which field should receive text.
+     */
+    fun typeText(value: String): Boolean {
+        if (value.isBlank()) return false
+        val roots = getApplicationWindowRoots()
+        if (roots.isEmpty()) return false
+
+        val externalRoots = roots.filter {
+            it.packageName?.toString() != packageName
+        }
+        // When another app is open, never type into Isaac's own chat composer
+        // just because it happens to retain keyboard focus.
+        val targetRoots = externalRoots.ifEmpty { roots }
+
+        try {
+            for (windowRoot in targetRoots) {
+                val focused = try {
+                    windowRoot.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                } catch (_: Exception) {
+                    null
+                }
+
+                if (focused != null) {
+                    try {
+                        if (focused.isVisibleToUser && focused.isEnabled &&
+                            focused.isEditable && !focused.isPassword
+                        ) {
+                            val arguments = Bundle().apply {
+                                putCharSequence(
+                                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                                    value
+                                )
+                            }
+                            return focused.performAction(
+                                AccessibilityNodeInfo.ACTION_SET_TEXT,
+                                arguments
+                            )
+                        }
+                        if (focused.isPassword) return false
+                    } catch (_: Exception) {
+                        return false
+                    } finally {
+                        releaseNode(focused)
+                    }
+                }
+
+                val editable = findFocusedEditable(windowRoot) ?: continue
+                try {
+                    if (editable.isPassword) return false
+                    val arguments = Bundle().apply {
+                        putCharSequence(
+                            AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                            value
+                        )
+                    }
+                    return editable.performAction(
+                        AccessibilityNodeInfo.ACTION_SET_TEXT,
+                        arguments
+                    )
+                } catch (_: Exception) {
+                    return false
+                } finally {
+                    releaseNode(editable)
+                }
+            }
+        } finally {
+            roots.forEach { releaseNode(it) }
+        }
+        return false
+    }
+
+    private fun findFocusedEditable(
+        node: AccessibilityNodeInfo?
+    ): AccessibilityNodeInfo? {
+        if (node == null) return null
+        try {
+            if (node.isVisibleToUser && node.isEnabled &&
+                node.isEditable && node.isFocused
+            ) {
+                return AccessibilityNodeInfo.obtain(node)
+            }
+            for (index in 0 until node.childCount) {
+                val child = node.getChild(index) ?: continue
+                val found = try {
+                    findFocusedEditable(child)
+                } finally {
+                    releaseNode(child)
+                }
+                if (found != null) return found
+            }
+        } catch (_: Exception) {
+            return null
+        }
+        return null
+    }
+
     fun clickByText(targetText: String): Boolean {
         val target = targetText.trim()
 
         if (target.isBlank()) return false
 
-        val root = try {
-            rootInActiveWindow
-        } catch (_: Exception) {
-            null
-        } ?: return false
-
+        val roots = getApplicationWindowRoots()
+        if (roots.isEmpty()) return false
         try {
-            if (findAndClick(root, target, true)) {
-                return true
-            }
-
-            return findAndClick(root, target, false)
-
+            if (roots.any { findAndClick(it, target, true) }) return true
+            return roots.any { findAndClick(it, target, false) }
         } catch (_: Exception) {
             return false
         } finally {
-            releaseNode(root)
+            roots.forEach { root -> releaseNode(root) }
         }
     }
 
@@ -205,6 +314,12 @@ class IsaacAccessibilityService : AccessibilityService() {
                     }
 
                     candidate?.let { releaseNode(it) }
+
+                    // Some apps expose text nodes but do not expose a clickable
+                    // accessibility action. A bounded tap at the visible node's
+                    // centre is the fallback; the task coordinator verifies the
+                    // resulting screen before continuing.
+                    if (tapNodeCenter(node)) return true
                 }
             }
 
@@ -228,6 +343,30 @@ class IsaacAccessibilityService : AccessibilityService() {
         return false
     }
 
+    private fun tapNodeCenter(node: AccessibilityNodeInfo): Boolean {
+        return try {
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            if (bounds.width() <= 0 || bounds.height() <= 0) {
+                false
+            } else {
+                val screenWidth = resources.displayMetrics.widthPixels
+                val screenHeight = resources.displayMetrics.heightPixels
+                val x = bounds.centerX().coerceIn(1, (screenWidth - 1).coerceAtLeast(1))
+                val y = bounds.centerY().coerceIn(1, (screenHeight - 1).coerceAtLeast(1))
+                val path = Path().apply {
+                    moveTo(x.toFloat(), y.toFloat())
+                }
+                val gesture = GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0L, 100L))
+                    .build()
+                dispatchGesture(gesture, null, null)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     // =========================================================
     // ISAAC HANDS: ACCESSIBILITY SCROLLING
     // =========================================================
@@ -245,18 +384,14 @@ class IsaacAccessibilityService : AccessibilityService() {
     }
 
     private fun performScroll(action: Int): Boolean {
-        val root = try {
-            rootInActiveWindow
-        } catch (_: Exception) {
-            null
-        } ?: return false
-
+        val roots = getApplicationWindowRoots()
+        if (roots.isEmpty()) return false
         try {
-            return scrollNode(root, action)
+            return roots.any { root -> scrollNode(root, action) }
         } catch (_: Exception) {
             return false
         } finally {
-            releaseNode(root)
+            roots.forEach { root -> releaseNode(root) }
         }
     }
 
@@ -325,9 +460,9 @@ class IsaacAccessibilityService : AccessibilityService() {
 
         return dispatchSwipe(
             width * 0.50f,
-            height * 0.78f,
+            height * 0.92f,
             width * 0.50f,
-            height * 0.30f
+            height * 0.08f
         )
     }
 
@@ -337,9 +472,9 @@ class IsaacAccessibilityService : AccessibilityService() {
 
         return dispatchSwipe(
             width * 0.50f,
-            height * 0.30f,
+            height * 0.08f,
             width * 0.50f,
-            height * 0.78f
+            height * 0.92f
         )
     }
 
