@@ -395,6 +395,16 @@ private fun EditingRoom(
 }
 
 @Composable
+fun IsaacLivingRoomMiniPreview() {
+    Box(
+        modifier = Modifier.fillMaxSize().background(LivingBackground),
+        contentAlignment = Alignment.Center
+    ) {
+        AvatarPresence(isListening = false, subtitle = "Tap to open your Living Room")
+    }
+}
+
+@Composable
 private fun AvatarPresence(isListening: Boolean, subtitle: String) {
     val transition = rememberInfiniteTransition(label = "avatar_presence")
     val breathe by transition.animateFloat(
