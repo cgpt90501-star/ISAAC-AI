@@ -56,4 +56,36 @@ class AdaptiveActionContractTest {
             )
         )
     }
+
+    @Test
+    fun quietModeCanRecognizeRoutineProgressMessages() {
+        assertEquals(
+            true,
+            AdaptiveActionContract.isRoutineProgressMessage(
+                "THINKING: checking the current screen"
+            )
+        )
+        assertEquals(
+            true,
+            AdaptiveActionContract.isRoutineProgressMessage(
+                "NEXT ACTION: CLICK:Search YouTube"
+            )
+        )
+    }
+
+    @Test
+    fun quietModeKeepsFailuresAndSafetyPausesVisible() {
+        assertEquals(
+            false,
+            AdaptiveActionContract.isRoutineProgressMessage(
+                "I could not find a clickable item matching 'Search'."
+            )
+        )
+        assertEquals(
+            false,
+            AdaptiveActionContract.isRoutineProgressMessage(
+                "SAFETY PAUSE: Please confirm this action."
+            )
+        )
+    }
 }
