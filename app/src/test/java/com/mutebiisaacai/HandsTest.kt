@@ -100,4 +100,22 @@ class HandsTest {
         assertEquals("Search results", outcome.evidence)
     }
 
+    @Test
+    fun handsExtractsTheNamedAppWhenOpenAppTargetIsOmitted() = runBlocking {
+        var receivedTarget = ""
+        val hands = Hands(
+            HandsExecutor { action ->
+                receivedTarget = action.target
+                HandsOutcome(HandsResult.NEED_CONFIRMATION, "Waiting for app launch.")
+            }
+        )
+
+        hands.doActions(
+            actions = listOf("OPEN_APP"),
+            originalInstruction = "Open TikTok and play the first video"
+        )
+
+        assertEquals("TikTok", receivedTarget)
+    }
+
 }
