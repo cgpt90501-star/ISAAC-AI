@@ -53,6 +53,7 @@ fun IsaacThreeRoomExperience(
     onVoiceInput: () -> Unit,
     onResearchVoiceInput: () -> Unit,
     onCamera: () -> Unit,
+    onRecordVideo: () -> Unit,
     onChooseMedia: () -> Unit,
     onSit: () -> Unit,
     onStand: () -> Unit,
@@ -113,6 +114,7 @@ fun IsaacThreeRoomExperience(
                 "EDITING" -> EditingRoom(
                     selectedMediaName = selectedMediaName,
                     onCamera = onCamera,
+                    onRecordVideo = onRecordVideo,
                     onChooseMedia = onChooseMedia,
                     onVoiceInput = onVoiceInput
                 )
@@ -269,6 +271,7 @@ private fun ResearchRoom(
 private fun EditingRoom(
     selectedMediaName: String,
     onCamera: () -> Unit,
+    onRecordVideo: () -> Unit,
     onChooseMedia: () -> Unit,
     onVoiceInput: () -> Unit
 ) {
@@ -295,9 +298,10 @@ private fun EditingRoom(
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RoomActionButton("📷 OPEN CAMERA", onCamera, Modifier.weight(1f))
-            RoomActionButton("▣ MY FILES", onChooseMedia, Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            RoomActionButton("📷 PHOTO", onCamera, Modifier.weight(1f))
+            RoomActionButton("● VIDEO", onRecordVideo, Modifier.weight(1f))
+            RoomActionButton("▣ FILES", onChooseMedia, Modifier.weight(1f))
         }
         RoomActionButton("🎙  GIVE AN EDITING COMMAND", onVoiceInput, Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
