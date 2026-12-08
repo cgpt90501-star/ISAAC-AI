@@ -3508,6 +3508,7 @@ fun IsaacApp() {
                 "open living room",
                 "living room"
             ) -> {
+                livingRoomMode = "CONVERSATION"
                 workspace = "LIVING_ROOM"
                 roomAction = "STANDING"
                 reply("Welcome to the Living Room.")
