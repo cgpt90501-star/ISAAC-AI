@@ -2925,9 +2925,7 @@ fun IsaacApp() {
                     }
 
                     val screenSnapshot = service.captureSnapshot()
-                    val visibleScreen = screenSnapshot.activeAppText.ifBlank {
-                        screenSnapshot.text
-                    }
+                    val visibleScreen = screenSnapshot.activeAppText
                     val unusableScreen = visibleScreen.isBlank() ||
                         visibleScreen.contains(
                             "I cannot access the current screen",
@@ -3117,9 +3115,7 @@ fun IsaacApp() {
                         HandsResult.DONE -> {
                             consecutiveActionFailures = 0
                             delay(1100L)
-                            val afterScreen = accessibilityService()?.captureSnapshot()?.let {
-                                it.activeAppText.ifBlank { it.text }
-                            }.orEmpty()
+                            val afterScreen = accessibilityService()?.captureSnapshot()?.activeAppText.orEmpty()
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle action: $nextAction\n" +
                                     "Result: ${outcome.message}\n" +
