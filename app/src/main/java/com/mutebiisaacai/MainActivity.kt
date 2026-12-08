@@ -1197,9 +1197,7 @@ fun IsaacApp() {
 
     fun reply(message: String) {
         if (advancedWorkspaceSettings["ws_quiet_status"] == true &&
-            (message.startsWith("TASK IN PROGRESS", true) ||
-             message.startsWith("Opening", true) ||
-             message.startsWith("Asking Android", true))
+            AdaptiveActionContract.isRoutineProgressMessage(message)
         ) return
         messages.add(Msg(message, false))
         if (workingSpaceResponseMode && message.isNotBlank()) {
