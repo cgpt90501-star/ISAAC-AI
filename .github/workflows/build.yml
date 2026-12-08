@@ -3,7 +3,7 @@ name: Build ISAAC APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, fix/second-self-stability ]
   workflow_dispatch:
 
 concurrency:
@@ -28,19 +28,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Check Groq API key
-        env:
-          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+      - name: Validate backend source and run Android tests
         run: |
-          if [ -z "$GROQ_KEY" ]; then
-            echo "ERROR: GROQ_KEY is missing from GitHub Secrets."
-            exit 1
-          fi
-          echo "Groq API key is configured."
+          node --check functions/index.js
+          gradle testDebugUnitTest lintDebug --stacktrace
 
       - name: Build APK with automatic retries
-        env:
-          GROQ_KEY: ${{ secrets.GROQ_KEY }}
         run: |
           set -e
 
@@ -49,7 +42,6 @@ jobs:
 
             set +e
             gradle assembleDebug \
-              -PGROQ_KEY="$GROQ_KEY" \
               --stacktrace --info 2>&1 | tee build.log
 
             build_status=${PIPESTATUS[0]}

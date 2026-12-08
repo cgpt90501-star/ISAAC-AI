@@ -10,11 +10,16 @@
     <uses-permission
         android:name="android.permission.CAMERA" />
 
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
     <uses-permission
         android:name="android.permission.RECORD_AUDIO" />
 
-    <uses-permission
-        android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <queries>
         <package android:name="com.android.chrome" />
@@ -29,7 +34,9 @@
     </queries>
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:icon="@drawable/ic_isaac_launcher"
+        android:roundIcon="@drawable/ic_isaac_launcher"
         android:label="MUTEBI ISAAC AI"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
@@ -63,6 +70,15 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
 
+        </service>
+
+        <service
+            android:name=".IsaacTaskForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-requested assistant task execution" />
         </service>
 
     </application>

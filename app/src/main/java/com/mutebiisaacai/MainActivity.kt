@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Path
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
@@ -70,24 +72,194 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.tasks.await
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+import androidx.core.content.ContextCompat
+import java.io.ByteArrayInputStream
+import java.util.zip.ZipInputStream
+import javax.xml.parsers.DocumentBuilderFactory
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 private val Gold = Color(0xFFFFD700)
 private val Black = Color(0xFF050505)
 private val DarkBox = Color(0xFF111111)
 private val GoldDark = Color(0xFF332A13)
 
+private fun parseOfficeXml(bytes: ByteArray): org.w3c.dom.Document {
+    val factory = DocumentBuilderFactory.newInstance().apply {
+        isExpandEntityReferences = false
+        isXIncludeAware = false
+        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        setFeature("http://xml.org/sax/features/external-general-entities", false)
+        setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+    }
+    return factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+}
+
+private fun collectOfficeText(document: org.w3c.dom.Document): String {
+    val output = StringBuilder()
+    val nodes = document.getElementsByTagName("*")
+    for (index in 0 until nodes.length) {
+        val node = nodes.item(index)
+        if (node.nodeName == "w:t" || node.nodeName == "a:t" ||
+            node.nodeName == "t" || node.nodeName.endsWith(":t")
+        ) {
+            output.append(node.textContent).append(' ')
+        }
+    }
+    return output.toString()
+}
+
+private suspend fun extractOfficeText(context: Context, uri: Uri, fileName: String): String =
+    withContext(Dispatchers.IO) {
+        val entries = linkedMapOf<String, ByteArray>()
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: return@withContext "The selected Office document could not be opened."
+        ZipInputStream(stream).use { zip ->
+            var entry = zip.nextEntry
+            var totalBytes = 0L
+            while (entry != null && totalBytes < 12_000_000L) {
+                if (!entry.isDirectory && entry.name.endsWith(".xml", true)) {
+                    val relevant = entry.name.startsWith("word/") ||
+                        entry.name.startsWith("ppt/slides/") ||
+                        entry.name.startsWith("xl/")
+                    if (relevant) {
+                        val bytes = zip.readBytes()
+                        totalBytes += bytes.size
+                        if (bytes.size <= 4_000_000) entries[entry.name] = bytes
+                    }
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+
+        val lower = fileName.lowercase(Locale.ROOT)
+        val output = StringBuilder()
+        when {
+            lower.endsWith(".docx") -> {
+                val xml = entries["word/document.xml"]
+                    ?: return@withContext "The Word document has no readable text content."
+                output.append(collectOfficeText(parseOfficeXml(xml)))
+            }
+            lower.endsWith(".pptx") -> {
+                entries.filterKeys { it.matches(Regex("ppt/slides/slide[0-9]+\\.xml")) }
+                    .toSortedMap().forEach { (name, xml) ->
+                        output.append("\n--- ").append(name.substringAfterLast('/')).append(" ---\n")
+                        output.append(collectOfficeText(parseOfficeXml(xml)))
+                    }
+            }
+            lower.endsWith(".xlsx") -> {
+                val shared = mutableListOf<String>()
+                entries["xl/sharedStrings.xml"]?.let { xml ->
+                    val document = parseOfficeXml(xml)
+                    val items = document.getElementsByTagName("si")
+                    for (index in 0 until items.length) {
+                        val item = items.item(index)
+                        val value = StringBuilder()
+                        fun collect(node: org.w3c.dom.Node) {
+                            if (node.nodeName == "t" || node.nodeName.endsWith(":t")) {
+                                value.append(node.textContent)
+                            }
+                            val children = node.childNodes
+                            for (childIndex in 0 until children.length) collect(children.item(childIndex))
+                        }
+                        collect(item)
+                        shared.add(value.toString())
+                    }
+                }
+                val sheet = entries.entries.firstOrNull {
+                    it.key.matches(Regex("xl/worksheets/sheet[0-9]+\\.xml"))
+                }?.value ?: return@withContext "The spreadsheet contains no readable worksheet."
+                val document = parseOfficeXml(sheet)
+                val cells = document.getElementsByTagName("c")
+                for (index in 0 until cells.length) {
+                    val cell = cells.item(index) as? org.w3c.dom.Element ?: continue
+                    val values = cell.getElementsByTagName("v")
+                    if (values.length > 0) {
+                        val raw = values.item(0).textContent.orEmpty()
+                        val value = if (cell.getAttribute("t") == "s") {
+                            shared.getOrNull(raw.toIntOrNull() ?: -1) ?: raw
+                        } else raw
+                        output.append(value).append('\t')
+                    }
+                    if (cell.getAttribute("r").startsWith("A", true) && index > 0) {
+                        output.append('\n')
+                    }
+                }
+            }
+        }
+        output.toString().take(40000).ifBlank {
+            "The Office file opened, but no readable text was found."
+        }
+    }
+
+private suspend fun extractPdfText(context: Context, uri: Uri): String =
+    withContext(Dispatchers.IO) {
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
+            ?: return@withContext "The selected PDF could not be opened."
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            PdfRenderer(descriptor).use { renderer ->
+                val output = StringBuilder()
+                val pageLimit = renderer.pageCount.coerceAtMost(12)
+                for (index in 0 until pageLimit) {
+                    val page = renderer.openPage(index)
+                    try {
+                        val scale = minOf(1400f / page.width, 1800f / page.height, 2f)
+                        val bitmap = Bitmap.createBitmap(
+                            (page.width * scale).toInt().coerceAtLeast(1),
+                            (page.height * scale).toInt().coerceAtLeast(1),
+                            Bitmap.Config.ARGB_8888
+                        )
+                        try {
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val recognized = recognizer.process(InputImage.fromBitmap(bitmap, 0)).await()
+                            if (recognized.text.isNotBlank()) {
+                                output.append("\n--- PDF page ").append(index + 1).append(" ---\n")
+                                    .append(recognized.text)
+                            }
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    } finally {
+                        page.close()
+                    }
+                    if (output.length >= 40000) break
+                }
+                output.toString().take(40000).ifBlank {
+                    "No readable text was detected in the first $pageLimit PDF pages."
+                }
+            }
+        } finally {
+            recognizer.close()
+            descriptor.close()
+        }
+    }
+
+private suspend fun extractImageText(context: Context, uri: Uri): String =
+    withContext(Dispatchers.IO) {
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            recognizer.process(InputImage.fromFilePath(context, uri)).await().text.take(40000)
+                .ifBlank { "No readable text was detected in this image." }
+        } finally {
+            recognizer.close()
+        }
+    }
+
 private const val GROQ_MODEL = "openai/gpt-oss-20b"
-private const val GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 data class Msg(val text: String, val isMe: Boolean)
 
@@ -903,14 +1075,6 @@ fun IsaacApp() {
         }
     }
 
-    val groqClient = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
-
     var input by remember { mutableStateOf("") }
 
     var workspace by remember {
@@ -1029,22 +1193,54 @@ fun IsaacApp() {
     }
 
     val messages = remember {
-        mutableStateListOf(
-            Msg(
-                "Welcome! I am Isaac, your AI assistant created by Mutebi Isaac. How can I help you?",
-                false
-            )
-        )
+        mutableStateListOf<Msg>().apply {
+            val saved = runCatching { JSONArray(preferences.getString("chat_history", "[]")) }.getOrNull()
+            if (saved != null) {
+                for (index in 0 until saved.length()) {
+                    val item = saved.optJSONObject(index) ?: continue
+                    val text = item.optString("text")
+                    if (text.isNotBlank()) add(Msg(text, item.optBoolean("isMe")))
+                }
+            }
+            if (isEmpty()) add(Msg("Welcome! I am Isaac, your AI assistant created by Mutebi Isaac. How can I help you?", false))
+        }
+    }
+
+    LaunchedEffect(messages.size) {
+        val saved = JSONArray()
+        messages.takeLast(100).forEach { saved.put(JSONObject().put("text", it.text).put("isMe", it.isMe)) }
+        preferences.edit().putString("chat_history", saved.toString()).apply()
     }
 
     val chatState = rememberLazyListState()
-    val taskSteps = remember { mutableStateListOf<String>() }
+    val taskSteps = remember {
+        mutableStateListOf<String>().apply {
+            val saved = runCatching { JSONArray(preferences.getString("pending_task_steps", "[]")) }.getOrNull()
+            if (saved != null) for (index in 0 until saved.length()) {
+                val step = saved.optString(index)
+                if (step.isNotBlank()) add(step)
+            }
+        }
+    }
 
-    var currentTaskStep by remember { mutableIntStateOf(0) }
+    var currentTaskStep by remember {
+        mutableIntStateOf(preferences.getInt("pending_task_step", 0).coerceIn(0, taskSteps.size))
+    }
     var taskRunning by remember { mutableStateOf(false) }
-    var taskPaused by remember { mutableStateOf(false) }
+    var taskPaused by remember { mutableStateOf(taskSteps.isNotEmpty() && currentTaskStep < taskSteps.size) }
     var taskStopRequested by remember { mutableStateOf(false) }
-    var taskName by remember { mutableStateOf("") }
+    var taskName by remember { mutableStateOf(preferences.getString("pending_task_name", "") ?: "") }
+
+    LaunchedEffect(taskSteps.size, currentTaskStep, taskPaused, taskName) {
+        val saved = JSONArray()
+        taskSteps.forEach { saved.put(it) }
+        preferences.edit()
+            .putString("pending_task_steps", saved.toString())
+            .putInt("pending_task_step", currentTaskStep)
+            .putBoolean("pending_task_paused", taskPaused)
+            .putString("pending_task_name", taskName)
+            .apply()
+    }
     var skipCurrentStepOnContinue by remember { mutableStateOf(false) }
     var currentTime by remember { mutableStateOf("") }
     var currentDate by remember { mutableStateOf("") }
@@ -1131,70 +1327,52 @@ fun IsaacApp() {
     // GROQ CONNECTION
     // -----------------------------------------------------
 
+    val secureAiHttpClient = remember {
+        OkHttpClient.Builder()
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(95, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
+
     suspend fun requestGroqResponse(
         conversation: JSONArray,
         maxTokens: Int = 2048
-    ): String {
-        val apiKey = BuildConfig.GROQ_KEY.trim()
-
-        if (apiKey.isBlank()) {
-            throw IllegalStateException(
-                "GROQ_KEY is missing. Add GROQ_KEY to your GitHub repository secrets and rebuild the APK."
-            )
-        }
-
+    ): String = withContext(Dispatchers.IO) {
+        val idToken = FirebaseAnonymousSession.getIdToken(context)
         val payload = JSONObject()
-            .put("model", GROQ_MODEL)
-            .put("messages", conversation)
-            .put("temperature", 0.7)
-            .put("max_tokens", maxTokens)
-            .toString()
-
-        val request = Request.Builder()
-            .url(GROQ_URL)
-            .addHeader("Authorization", "Bearer $apiKey")
-            .addHeader("Content-Type", "application/json")
-            .post(
-                payload.toRequestBody(
-                    "application/json; charset=utf-8".toMediaType()
-                )
+            .put(
+                "data",
+                JSONObject()
+                    .put("messages", conversation)
+                    .put("maxTokens", maxTokens.coerceIn(64, 2048))
             )
+            .toString()
+        val request = Request.Builder()
+            .url("https://us-central1-mutebi-isaac-ai.cloudfunctions.net/chat")
+            .addHeader("Authorization", "Bearer $idToken")
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
-        return withContext(Dispatchers.IO) {
-            groqClient.newCall(request).execute().use { response ->
-                val responseBody = response.body?.string().orEmpty()
-
-                if (!response.isSuccessful) {
-                    val errorMessage = try {
-                        JSONObject(responseBody)
-                            .optJSONObject("error")
-                            ?.optString("message")
-                            ?.takeIf { it.isNotBlank() }
-                    } catch (_: Exception) {
-                        null
-                    }
-
-                    throw IllegalStateException(
-                        errorMessage ?: "Groq returned HTTP ${response.code}."
-                    )
-                }
-
-                val content = JSONObject(responseBody)
-                    .getJSONArray("choices")
-                    .getJSONObject(0)
-                    .getJSONObject("message")
-                    .optString("content")
-                    .trim()
-
-                if (content.isBlank()) {
-                    throw IllegalStateException(
-                        "Groq returned an empty answer."
-                    )
-                }
-
-                content
+        secureAiHttpClient.newCall(request).execute().use { response ->
+            val responseBody = response.body?.string().orEmpty()
+            val root = runCatching { JSONObject(responseBody) }.getOrNull()
+                ?: throw IllegalStateException("The secure AI server returned an unreadable response.")
+            if (!response.isSuccessful) {
+                val error = root.optJSONObject("error")
+                val status = error?.optString("status").orEmpty()
+                val message = error?.optString("message").orEmpty()
+                throw IllegalStateException(
+                    listOf(status, message).filter { it.isNotBlank() }.joinToString(": ")
+                        .ifBlank { "Secure AI request failed with HTTP ${response.code}." }
+                )
             }
+            val content = root.optJSONObject("result")?.optString("content").orEmpty()
+            if (content.isBlank()) {
+                throw IllegalStateException("The secure AI service returned an empty answer.")
+            }
+            content.trim()
         }
     }
 
@@ -1260,10 +1438,20 @@ fun IsaacApp() {
         val message = error.message.orEmpty()
 
         return when {
+            message.contains("OPERATION_NOT_ALLOWED", true) ->
+                "Anonymous sign-in must be enabled in the Firebase project before online AI can work."
+            message.contains("NOT_FOUND", true) || message.contains("UNIMPLEMENTED", true) ->
+                "The secure AI backend has not been deployed yet. I will use web search until it is ready."
+            message.contains("FAILED_PRECONDITION", true) ->
+                "The secure AI server key needs to be checked by the app administrator."
+            message.contains("RESOURCE_EXHAUSTED", true) ->
+                "The AI service is busy or has reached its usage limit. Please try again later."
+            message.contains("UNAVAILABLE", true) ->
+                "The secure AI service is temporarily unavailable."
             message.contains("401") ||
                 message.contains("invalid_api_key", true) ||
                 message.contains("authentication", true) ->
-                "Groq rejected the API key. Please check the GROQ_KEY secret in GitHub and rebuild the APK."
+                "The secure AI server could not authenticate with Groq. The administrator must check the server-side secret."
 
             message.contains("429") ||
                 message.contains("rate_limit", true) ->
@@ -1567,7 +1755,8 @@ fun IsaacApp() {
                 speakIsaac(answer)
             } catch (e: Exception) {
                 val error = groqErrorMessage(e)
-                reply(error)
+                reply("$error\nI am opening a web search as a fallback so you can continue researching.")
+                openSearch(question)
                 speakIsaac(error)
             } finally {
                 aiRequestCount = (aiRequestCount - 1).coerceAtLeast(0)
@@ -1825,31 +2014,24 @@ fun IsaacApp() {
                 return false
             }
 
+            val before = service.getScreenSnapshot()
             val clicked = service.clickByText(target)
 
             if (!clicked) {
-                reply(
-                    "I could not find a clickable item matching '$target'."
-                )
+                reply("I could not find a unique clickable item matching '$target'.")
                 return false
             }
 
-            reply("I sent a click action for '$target'. Checking the screen.")
-
+            reply("I sent a click action for '$target'. Checking the resulting screen.")
             delay(900L)
+            val after = service.getScreenSnapshot()
 
-            val after = service.getScreenText()
-
-            if (after.isBlank()) {
-                reply(
-                    "The click was sent. I cannot read the resulting screen, so I cannot verify what happened."
-                )
-            } else {
-                reply(
-                    "I checked the screen after clicking. Visible screen text:\n$after"
-                )
+            if (after.isBlank() || after == before) {
+                reply("I sent the click, but I could not detect a visible screen change. I am pausing this task rather than assuming the action succeeded.")
+                return false
             }
 
+            reply("The screen changed after the click. Here is the new screen information:\n$after")
             return true
         }
 
@@ -2015,6 +2197,15 @@ fun IsaacApp() {
             return
         }
 
+        try {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, IsaacTaskForegroundService::class.java)
+            )
+        } catch (e: Exception) {
+            reply("Android could not start the task notification service: ${e.localizedMessage ?: "unknown error"}. The task will stay in the foreground only.")
+        }
+
         taskRunning = true
 
         coroutineScope.launch {
@@ -2066,6 +2257,7 @@ fun IsaacApp() {
                 )
             } finally {
                 taskRunning = false
+                context.stopService(Intent(context, IsaacTaskForegroundService::class.java))
 
                 if (taskStopRequested) {
                     taskSteps.clear()
@@ -2285,6 +2477,114 @@ fun IsaacApp() {
         }
 
         reply("Your task has been cancelled.")
+    }
+
+    // -----------------------------------------------------
+    // BRAIN + HANDS CONNECTION
+    // -----------------------------------------------------
+
+    val isaacBrain = remember {
+        Brain(
+            BrainPlanner { prompt ->
+                val brainConversation = JSONArray().put(
+                    JSONObject().put("role", "user").put("content", prompt)
+                )
+                requestGroqResponse(brainConversation, maxTokens = 1200)
+            }
+        )
+    }
+
+    val isaacHands = remember {
+        Hands(
+            HandsExecutor { action ->
+                val target = action.target.trim()
+                val commandForHands = when (action.name) {
+                    "OPEN_APP" -> "OPEN_APP:$target"
+                    "SEARCH" -> "SEARCH_WEB:$target"
+                    "READ_SCREEN" -> "READ_SCREEN"
+                    "SCROLL" -> if (target.contains("down", true)) "SCROLL_DOWN" else "SCROLL_UP"
+                    "TYPE_TEXT" -> "TYPE_TEXT:$target"
+                    "BACK" -> "BACK"
+                    "STOP_ALL_ACTIONS", "STOP" -> "STOP_ALL_ACTIONS"
+                    else -> if (target.isBlank()) action.name else "${action.name}:$target"
+                }
+                val success = executeTaskAction(commandForHands)
+                HandsOutcome(
+                    if (success) HandsResult.DONE else HandsResult.FAILED,
+                    if (success) "Completed ${action.name}." else "Could not complete ${action.name}."
+                )
+            }
+        )
+    }
+
+    fun handleWithBrain(command: String) {
+        coroutineScope.launch {
+            try {
+                val service = accessibilityService()
+                val decision = isaacBrain.think(
+                    BrainRequest(
+                        instruction = command,
+                        screenText = service?.getScreenSnapshot().orEmpty(),
+                        appName = service?.getActivePackageName(),
+                        lastMessages = messages.takeLast(5).map {
+                            (if (it.isMe) "User: " else "ISAAC: ") + it.text
+                        }
+                    )
+                )
+
+                when (decision.intent) {
+                    BrainIntent.GREETING,
+                    BrainIntent.QUESTION,
+                    BrainIntent.UNKNOWN -> askIsaacAI(command)
+                    BrainIntent.MULTI_STEP_TASK -> runLongTask(command)
+                    BrainIntent.STOP -> stopLongTask()
+                    else -> {
+                        val normalizedActions = decision.actions.mapNotNull { raw ->
+                            val name = raw.substringBefore(":").trim().uppercase()
+                            val target = raw.substringAfter(":", "").trim()
+                            when (name) {
+                                "IDENTIFY_APP" -> null
+                                "OPEN_APP" -> "OPEN_APP:" + target.ifBlank {
+                                    Regex("(?i)\\b(?:open|launch|start)\\s+(?:the\\s+)?(.+)$")
+                                        .find(command)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                                }
+                                "SEARCH" -> "SEARCH_WEB:" + target.ifBlank { command }
+                                "READ_SCREEN" -> "READ_SCREEN"
+                                "SCROLL" -> if (
+                                    target.contains("down", true) || command.contains("scroll down", true)
+                                ) "SCROLL_DOWN" else "SCROLL_UP"
+                                "TYPE_TEXT" -> "TYPE_TEXT:" + target.ifBlank { command }
+                                "BACK" -> "BACK"
+                                else -> if (raw.contains(":")) raw else null
+                            }
+                        }.filter { it.isNotBlank() }
+
+                        if (normalizedActions.isEmpty()) {
+                            askIsaacAI(command)
+                        } else {
+                            val preparedDecision = decision.copy(actions = normalizedActions)
+                            val outcome = isaacHands.doDecision(
+                                decision = preparedDecision,
+                                originalInstruction = command,
+                                confirmed = false,
+                                onProgress = { progress -> reply(progress) }
+                            )
+                            when (outcome.result) {
+                                HandsResult.DONE -> reply(outcome.message)
+                                HandsResult.NEED_CONFIRMATION ->
+                                    reply("I understood the request, but it may perform a sensitive action. I will not execute it automatically. Please handle that action yourself.")
+                                HandsResult.STOPPED -> reply("The action was stopped.")
+                                HandsResult.FAILED -> reply(outcome.message)
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                val error = groqErrorMessage(e)
+                reply("$error\nI will open a web search so you can continue your research.")
+                openSearch(command)
+            }
+        }
     }
 
     // -----------------------------------------------------
@@ -2537,6 +2837,12 @@ fun IsaacApp() {
                 lower == "open settings" ->
                 openSettings()
 
+            lower == "privacy" || lower == "privacy policy" ->
+                showWorkspace(
+                    "PRIVACY NOTICE",
+                    "ISAAC stores recent chat and paused task information on this phone. When you request an online AI answer, your message and relevant conversation context are sent securely to the ISAAC Firebase backend and Groq. If you request screen reading or phone control, accessible screen text is inspected. Selected PDFs, Office files and images are processed on this phone for text extraction before you ask ISAAC to analyse them. You can disable microphone and Accessibility permissions in Android Settings."
+                )
+
             lower.contains("tradingview") ||
                 lower.contains("trading view") ||
                 lower == "open chart" ||
@@ -2587,7 +2893,7 @@ fun IsaacApp() {
                 clearChatHistory()
 
             else ->
-                askIsaacAI(cmd)
+                handleWithBrain(cmd)
         }
 
         input = ""
@@ -2638,27 +2944,33 @@ fun IsaacApp() {
 
                 uploadedFileName = fileName
 
-                uploadedFileContext = withContext(Dispatchers.IO) {
-                    try {
-                        if (
-                            mimeType.startsWith("text/") ||
+                uploadedFileContext = try {
+                    when {
+                        mimeType.startsWith("text/") ||
                             fileName.endsWith(".txt", true) ||
                             fileName.endsWith(".csv", true) ||
                             fileName.endsWith(".json", true) ||
                             fileName.endsWith(".xml", true) ||
-                            fileName.endsWith(".md", true)
-                        ) {
-                            context.contentResolver
-                                .openInputStream(uri)
-                                ?.bufferedReader()
-                                ?.use { it.readText().take(40000) }
-                                ?: "The file could not be read."
-                        } else {
-                            "File type: $mimeType. The file has been selected, but this version of the application does not extract its full contents automatically. The current text-only AI model may not be able to interpret this file's visual or PDF contents."
-                        }
-                    } catch (e: Exception) {
-                        "The file was selected, but its contents could not be read: ${e.localizedMessage}"
+                            fileName.endsWith(".md", true) ->
+                            withContext(Dispatchers.IO) {
+                                context.contentResolver.openInputStream(uri)
+                                    ?.bufferedReader()
+                                    ?.use { it.readText().take(40000) }
+                                    ?: "The file could not be read."
+                            }
+                        fileName.endsWith(".pdf", true) || mimeType == "application/pdf" ->
+                            extractPdfText(context, uri)
+                        fileName.endsWith(".docx", true) ||
+                            fileName.endsWith(".xlsx", true) ||
+                            fileName.endsWith(".pptx", true) ->
+                            extractOfficeText(context, uri, fileName)
+                        mimeType.startsWith("image/") ->
+                            extractImageText(context, uri)
+                        else ->
+                            "File type: $mimeType. This file format is not yet supported for text extraction."
                     }
+                } catch (e: Exception) {
+                    "The file was selected, but its contents could not be read: ${e.localizedMessage}"
                 }
 
                 reply(
