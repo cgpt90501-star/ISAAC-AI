@@ -1904,6 +1904,7 @@ fun IsaacApp() {
         conversation.optJSONObject(0)?.let { systemMessage ->
             systemMessage.put("content", systemMessage.optString("content") +
                 "\n\nREQUEST ROUTING: ${understanding.route}. COMPLEXITY: ${understanding.complexity}. " +
+                "REQUIRED CAPABILITIES: ${understanding.requiredCapabilities.joinToString(", ")}. " +
                 "SUCCESS CRITERIA: ${understanding.successCriteria.joinToString("; ")}. " +
                 "When evidence inspection is required, do not invent observations or claim external material was inspected unless supplied.")
         }
@@ -2713,6 +2714,7 @@ fun IsaacApp() {
                                     You are the adaptive task planner for MUTEBI ISAAC AI.
                                     TASK ROUTE: ${taskUnderstanding.route}
                                     TASK COMPLEXITY: ${taskUnderstanding.complexity}
+                                    REQUIRED CAPABILITIES: ${taskUnderstanding.requiredCapabilities.joinToString(", ")}
                                     SUCCESS CRITERIA: ${taskUnderstanding.successCriteria.join("; ")}
                                     You must reason from the ORIGINAL GOAL, the latest
                                     visible phone screen, and the execution history.
