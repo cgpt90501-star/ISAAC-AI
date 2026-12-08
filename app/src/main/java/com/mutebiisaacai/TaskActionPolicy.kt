@@ -77,6 +77,12 @@ internal object TaskActionPolicy {
 
         if (!quoted.isNullOrBlank()) return quoted
 
+        val webSearch = Regex(
+            """(?is)\bsearch\s+(?:the\s+)?(?:web|internet|online|google)\s+for\s+(.+?)(?=[.!?]|$)"""
+        ).find(goal)?.groupValues?.getOrNull(1)?.trim()
+
+        if (!webSearch.isNullOrBlank()) return webSearch
+
         val appSearch = Regex(
             """(?is)\bsearch\s+(?:in\s+|on\s+)?(?:tiktok|youtube|google|chrome|whatsapp|instagram|facebook|telegram)\s+for\s+(.+?)(?=\s+and\s+(?:then\s+)?(?:play|open|watch|click|scroll|tap)\b|[.!?]|$)"""
         ).find(goal)?.groupValues?.getOrNull(1)?.trim()
