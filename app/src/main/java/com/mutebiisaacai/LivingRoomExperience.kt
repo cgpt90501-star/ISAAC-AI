@@ -176,10 +176,13 @@ private fun ConversationRoom(
     onFanToggle: () -> Unit,
     onSofa: () -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    Box(Modifier.fillMaxSize()) {
+        IsaacLivingRoomImage()
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)))
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         Text("YOUR PERSONAL CONVERSATION SPACE", color = LivingGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Spacer(Modifier.height(8.dp))
         AvatarPresence(isListening = isListening, subtitle = if (isListening) "Listening carefully…" else "Here with you · Ready to talk")
@@ -213,6 +216,7 @@ private fun ConversationRoom(
         }
         Spacer(Modifier.height(10.dp))
         Text("More room objects can be connected to real actions as their controls are implemented.", color = Color.Gray, fontSize = 9.sp, textAlign = TextAlign.Center)
+        }
     }
 }
 
