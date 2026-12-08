@@ -3504,19 +3504,19 @@ fun IsaacApp() {
 
         // One installed package may publish several launcher activities.
         // Show one entry per app package to prevent duplicate app tiles.
+        // Hide only apps that have a matching fixed launcher shortcut.
+        // Keep other installed apps (including ChatGPT and native chart apps)
+        // available in the installed-app drawer.
         val dockPackageNames = setOf(
             "com.whatsapp",
             "com.android.chrome",
-            "net.metaquotes.metatrader5",
-            "com.openai.chatgpt"
+            "net.metaquotes.metatrader5"
         )
         discoveredApps
             .distinctBy { it.packageName }
             .filterNot { app ->
                 app.packageName in dockPackageNames ||
-                    app.label.equals("Camera", ignoreCase = true) ||
-                    app.label.equals("Google", ignoreCase = true) ||
-                    app.label.equals("TradingView", ignoreCase = true)
+                    app.label.equals("Camera", ignoreCase = true)
             }
             .sortedBy { it.label.lowercase(Locale.getDefault()) }
     }
