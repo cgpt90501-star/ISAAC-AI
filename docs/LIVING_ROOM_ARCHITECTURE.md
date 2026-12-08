@@ -10,10 +10,10 @@ This feature is being introduced as a separate Compose screen so the existing Br
 - Future additions: user-approved wake phrase, turn-taking, short-term conversation context, user-selectable voice/personality, captions toggle, quiet mode and accessibility controls.
 
 ## Room 2 — Research Living Room
-- Large research-display layout, voice-first research entry point and small live speech-caption strip driven by partial recognition results.
+- Large research-display layout with an embedded in-room Google results WebView, voice-first research entry point and small live speech-caption strip driven by partial recognition results.
 - Results should support source links, dates, source quality, images, charts, summaries, comparison, follow-up questions and save-to-notes.
 - The AI should distinguish verified facts from estimates and clearly report when a source is unavailable.
-- Future addition: in-room embedded browser/results renderer so research can remain visible beside the avatar instead of leaving the room.
+- Future additions: structured AI summaries of the displayed results, image-specific result layouts, source credibility/date badges, citations and side-by-side source comparison.
 
 ## Room 3 — Creative Editing Studio
 - Photo-camera launch, a video-capture intent, and Android document/media picker entry points.
