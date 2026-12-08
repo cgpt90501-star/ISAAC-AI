@@ -1119,14 +1119,14 @@ fun IsaacApp() {
         }
     }
 
-    LaunchedEffect(messages.size, isThinking, taskRunning) {
+    LaunchedEffect(messages.size, isThinking, taskRunning, workspaceAutoScrollResponses, advancedWorkspaceSettings["ws_auto_scroll"]) {
         val lastIndex = if (isThinking || taskRunning) {
             messages.size
         } else {
             (messages.size - 1).coerceAtLeast(0)
         }
 
-        if (workspaceAutoScrollResponses && lastIndex >= 0) {
+        if (workspaceAutoScrollResponses && advancedWorkspaceSettings["ws_auto_scroll"] != false && lastIndex >= 0) {
             chatState.animateScrollToItem(lastIndex)
         }
     }
@@ -3855,7 +3855,7 @@ fun IsaacApp() {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
+                                if (advancedWorkspaceSettings["ws_page_title"] != false) Text(
                                     workspaceTitle,
                                     color = Gold,
                                     fontWeight = FontWeight.Bold,
@@ -4188,19 +4188,19 @@ fun IsaacApp() {
                                         .fillMaxWidth(0.94f)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(
-                                            if (message.isMe) GoldDark
-                                            else Color(0xFF242424)
+                                            if (advancedWorkspaceSettings["ws_message_cards"] == false) Color.Transparent
+                                            else if (message.isMe) GoldDark else Color(0xFF242424)
                                         )
                                         .border(
                                             0.7.dp,
                                             GoldDark,
                                             RoundedCornerShape(12.dp)
                                         )
-                                        .padding(9.dp)
+                                        .padding(if (advancedWorkspaceSettings["ws_compact_messages"] == true) 5.dp else 9.dp)
                                 ) {
                                     Column {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text(if (message.isMe) "YOU" else "ISAAC", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            if (advancedWorkspaceSettings["ws_sender_labels"] != false) Text(if (message.isMe) "YOU" else "ISAAC", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                             Text("COPY", color = Gold, fontSize = 10.sp, modifier = Modifier.clickable {
                                                 clipboard.setText(AnnotatedString(message.text))
                                                 Toast.makeText(context, "Message copied", Toast.LENGTH_SHORT).show()
@@ -4387,7 +4387,7 @@ fun IsaacApp() {
                     onValueChange = { input = it },
                     placeholder = {
                         Text(
-                            "Type here...",
+                            if (advancedWorkspaceSettings["ws_input_hint"] == false) "" else "Type here...",
                             color = Color.LightGray
                         )
                     },
@@ -4413,7 +4413,7 @@ fun IsaacApp() {
 
                 Box(
                     Modifier
-                        .size(45.dp)
+                        .size(if (advancedWorkspaceSettings["ws_large_targets"] == true) 52.dp else 45.dp)
                         .clip(CircleShape)
                         .border(1.dp, Gold, CircleShape)
                         .background(GoldDark)
@@ -4636,6 +4636,8 @@ private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, keepOpe
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.builtInZoomControls = advancedWorkspaceSettings["ws_browser_zoom"] != false
+                    settings.displayZoomControls = false
                     webViewClient = WebViewClient()
                     loadUrl(newsUrl)
                 }
