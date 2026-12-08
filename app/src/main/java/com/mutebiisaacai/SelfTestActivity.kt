@@ -27,6 +27,8 @@ import java.util.Locale
 import java.util.UUID
 
 /** User-started bounded tests of real installed apps; does not call protected task execution. */
+private data class SelfTestApp(val packageName: String, val label: String)
+
 class SelfTestActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,18 +37,34 @@ class SelfTestActivity : ComponentActivity() {
                 var busy by remember { mutableStateOf(false) }
                 var report by remember { mutableStateOf("") }
                 var allowSplitClose by remember { mutableStateOf(false) }
+                val availableApps = remember { loadSafeLaunchableApps() }
+                var selectedPackages by remember { mutableStateOf(emptySet<String>()) }
                 var endpoint by remember { mutableStateOf("") }
                 var pairingCode by remember { mutableStateOf("") }
                 var status by remember { mutableStateOf("Ready. Start only when beside your phone.") }
                 val scope = rememberCoroutineScope()
                 Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
                     Text("ISAAC SELF-TEST LAB", style = MaterialTheme.typography.headlineSmall)
-                    Text("Actual-phone tests: YouTube, TikTok, Chrome, Google and split-screen.")
+                    Text("Actual-phone tests: YouTube, TikTok, Chrome, Google, split-screen and other safe apps you select.")
                     Spacer(Modifier.height(10.dp))
                     Text("Harmless public searches, screen reading and scrolling only. No messages, calls, posts, likes, follows, purchases, payments, trades, deletions or account changes.")
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Checkbox(checked = allowSplitClose, onCheckedChange = { allowSplitClose = it })
                         Text("Allow a uniquely labelled Android split-screen Close control to be tested")
+                    }
+                    Text("OPTIONAL ADDITIONAL APPS", style = MaterialTheme.typography.titleMedium)
+                    Text("Select additional ordinary apps. ISAAC only opens, reads visible accessibility text and scrolls them. Banking, messaging, password managers and system settings are excluded from this generic test.")
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = availableApps.isNotEmpty() && selectedPackages.size == availableApps.size,
+                            onCheckedChange = { selectedPackages = if (it) availableApps.map { app -> app.packageName }.toSet() else emptySet() })
+                        Text("Select all listed safe apps")
+                    }
+                    availableApps.forEach { app ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(checked = app.packageName in selectedPackages,
+                                onCheckedChange = { checked -> selectedPackages = if (checked) selectedPackages + app.packageName else selectedPackages - app.packageName })
+                            Text(app.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     OutlinedTextField(endpoint, { endpoint = it }, label = { Text("Secure Cloudflare Worker URL") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(pairingCode, { pairingCode = it }, label = { Text("Private pairing code") }, modifier = Modifier.fillMaxWidth())
@@ -54,7 +72,7 @@ class SelfTestActivity : ComponentActivity() {
                         busy = true
                         status = "Testing real apps. Keep the phone undisturbed."
                         scope.launch {
-                            try { report = runSelfTests(allowSplitClose); status = "Finished. Findings saved on this phone." }
+                            try { report = runSelfTests(allowSplitClose, selectedPackages); status = "Finished. Findings saved on this phone." }
                             catch (e: Exception) { status = "Stopped: ${e.javaClass.simpleName}: ${e.message ?: "unknown"}" }
                             finally { busy = false }
                         }
@@ -76,7 +94,7 @@ class SelfTestActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun runSelfTests(allowSplitClose: Boolean): String {
+    private suspend fun runSelfTests(allowSplitClose: Boolean, selectedPackages: Set<String>): String {
         val service = IsaacAccessibilityService.instance
         val runId = UUID.randomUUID().toString()
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).format(Date())
@@ -161,6 +179,23 @@ class SelfTestActivity : ComponentActivity() {
             } else add("Google search", "SKIPPED", "Google search activity unavailable.")
         } catch (e: Exception) { add("Google search", "FAIL", e.javaClass.simpleName) }
 
+        val knownPackages = setOf("com.android.chrome", "com.google.android.youtube",
+            "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
+            "com.google.android.googlequicksearchbox")
+        selectedPackages.filterNot { it in knownPackages }.forEach { packageName ->
+            val label = availableAppLabel(packageName)
+            if (openApp(packageName, label)) {
+                val before = service.getScreenText()
+                val scrolled = service.scrollScreenForward()
+                delay(900)
+                val after = service.getScreenText()
+                add("Additional app $label", if (before.isNotBlank()) "OPENED/READ" else "PARTIAL",
+                    "Read-only generic profile; scroll accepted=$scrolled; visible text changed=${after != before}.")
+                service.pressBack()
+                delay(400)
+            }
+        }
+
         var divider = false
         val closeLabels = linkedSetOf<String>()
         try {
@@ -180,6 +215,30 @@ class SelfTestActivity : ComponentActivity() {
         return saveReport(runId, time, results)
     }
 
+
+
+    private fun loadSafeLaunchableApps(): List<SelfTestApp> {
+        val protectedTerms = listOf("bank", "wallet", "payment", "whatsapp", "telegram", "messag",
+            "sms", "dialer", "phone", "auth", "password", "settings", "launcher", "camera",
+            "gallery", "photo", "file", "drive", "security", "vault", "metaquotes", "trading", "broker")
+        val known = setOf(packageName, "com.android.chrome", "com.google.android.youtube",
+            "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
+            "com.google.android.googlequicksearchbox")
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return packageManager.queryIntentActivities(launcher, 0)
+            .mapNotNull { info ->
+                val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                if (pkg in known || protectedTerms.any { pkg.contains(it, true) }) return@mapNotNull null
+                val label = info.loadLabel(packageManager)?.toString()?.trim().orEmpty()
+                if (label.isBlank()) null else SelfTestApp(pkg, label)
+            }
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase(Locale.getDefault()) }
+    }
+
+    private fun availableAppLabel(packageName: String): String =
+        runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString() }
+            .getOrDefault(packageName)
 
     private fun clickUniqueSystemCloseControl(): String {
         val service = IsaacAccessibilityService.instance ?: return "BLOCKED"
