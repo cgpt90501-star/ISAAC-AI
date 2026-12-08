@@ -1,0 +1,367 @@
+package com.mutebi.isaacai
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val LivingGold = Color(0xFFFFD36A)
+private val LivingBlue = Color(0xFF63C7FF)
+private val LivingBackground = Color(0xFF07111F)
+private val LivingPanel = Color(0xD9162638)
+
+@Composable
+fun IsaacThreeRoomExperience(
+    mode: String,
+    onModeChange: (String) -> Unit,
+    voiceEnabled: Boolean,
+    isListening: Boolean,
+    action: String,
+    lampOn: Boolean,
+    tvOn: Boolean,
+    fanOn: Boolean,
+    selectedMediaName: String,
+    onBack: () -> Unit,
+    onVoiceToggle: () -> Unit,
+    onVoiceInput: () -> Unit,
+    onResearchVoiceInput: () -> Unit,
+    onCamera: () -> Unit,
+    onChooseMedia: () -> Unit,
+    onSit: () -> Unit,
+    onStand: () -> Unit,
+    onWave: () -> Unit,
+    onDance: () -> Unit,
+    onTvToggle: () -> Unit,
+    onLightToggle: () -> Unit,
+    onFanToggle: () -> Unit,
+    onSofa: () -> Unit
+) {
+    val activeMode = mode.uppercase().takeIf {
+        it == "CONVERSATION" || it == "RESEARCH" || it == "EDITING"
+    } ?: "CONVERSATION"
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF10243A), LivingBackground, Color(0xFF03070D))
+                )
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            RoomActionButton("← HOME", onBack)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("SECOND SELF", color = LivingGold, fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+                Text("YOUR LIVING ENVIRONMENT", color = Color.LightGray, fontSize = 8.sp, letterSpacing = 1.2.sp)
+            }
+            RoomActionButton(if (voiceEnabled) "VOICE ON" else "MUTED", onVoiceToggle)
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            RoomTab("LIVING", "CONVERSATION", activeMode, onModeChange, Modifier.weight(1f))
+            RoomTab("RESEARCH", "RESEARCH", activeMode, onModeChange, Modifier.weight(1f))
+            RoomTab("STUDIO", "EDITING", activeMode, onModeChange, Modifier.weight(1f))
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        when (activeMode) {
+            "RESEARCH" -> ResearchRoom(
+                isListening = isListening,
+                onResearchVoiceInput = onResearchVoiceInput,
+                onVoiceInput = onVoiceInput
+            )
+            "EDITING" -> EditingRoom(
+                selectedMediaName = selectedMediaName,
+                onCamera = onCamera,
+                onChooseMedia = onChooseMedia,
+                onVoiceInput = onVoiceInput
+            )
+            else -> ConversationRoom(
+                isListening = isListening,
+                action = action,
+                lampOn = lampOn,
+                tvOn = tvOn,
+                fanOn = fanOn,
+                onVoiceInput = onVoiceInput,
+                onSit = onSit,
+                onStand = onStand,
+                onWave = onWave,
+                onDance = onDance,
+                onTvToggle = onTvToggle,
+                onLightToggle = onLightToggle,
+                onFanToggle = onFanToggle,
+                onSofa = onSofa
+            )
+        }
+    }
+}
+
+@Composable
+private fun RoomTab(
+    label: String,
+    value: String,
+    activeMode: String,
+    onModeChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val selected = activeMode == value
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) LivingGold else LivingPanel)
+            .border(1.dp, if (selected) LivingGold else Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+            .clickable { onModeChange(value) }
+            .padding(vertical = 11.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (selected) Color(0xFF101820) else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+    }
+}
+
+@Composable
+private fun ConversationRoom(
+    isListening: Boolean,
+    action: String,
+    lampOn: Boolean,
+    tvOn: Boolean,
+    fanOn: Boolean,
+    onVoiceInput: () -> Unit,
+    onSit: () -> Unit,
+    onStand: () -> Unit,
+    onWave: () -> Unit,
+    onDance: () -> Unit,
+    onTvToggle: () -> Unit,
+    onLightToggle: () -> Unit,
+    onFanToggle: () -> Unit,
+    onSofa: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("YOUR PERSONAL CONVERSATION SPACE", color = LivingGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Spacer(Modifier.height(8.dp))
+        AvatarPresence(isListening = isListening, subtitle = if (isListening) "Listening carefully…" else "Here with you · Ready to talk")
+        Spacer(Modifier.height(8.dp))
+        Text("“Good to see you, Boss. Take your time. I'm listening.”", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+        Text("Speak naturally. You can interrupt, ask questions, learn, laugh or simply talk.", color = Color.LightGray, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+        Button(
+            onClick = onVoiceInput,
+            colors = ButtonDefaults.buttonColors(containerColor = if (isListening) Color(0xFFB43C54) else LivingGold, contentColor = Color(0xFF101820)),
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth(0.72f).height(52.dp)
+        ) {
+            Text(if (isListening) "●  LISTENING — SPEAK NOW" else "🎙  TALK TO SECOND SELF", fontSize = 12.sp, fontWeight = FontWeight.Black)
+        }
+        Spacer(Modifier.height(14.dp))
+        SectionLabel("HUMAN-LIKE ACTIONS")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            RoomActionButton("SIT", onSit, Modifier.weight(1f))
+            RoomActionButton("STAND", onStand, Modifier.weight(1f))
+            RoomActionButton("WAVE", onWave, Modifier.weight(1f))
+            RoomActionButton("DANCE", onDance, Modifier.weight(1f))
+        }
+        Text("Current avatar action: $action", color = LivingBlue, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(12.dp))
+        SectionLabel("ROOM OBJECTS")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ObjectTile(if (tvOn) "📺" else "📺", if (tvOn) "TV ON" else "TV OFF", onTvToggle, Modifier.weight(1f))
+            ObjectTile("💡", if (lampOn) "LIGHT ON" else "LIGHT OFF", onLightToggle, Modifier.weight(1f))
+            ObjectTile("🌀", if (fanOn) "FAN ON" else "FAN OFF", onFanToggle, Modifier.weight(1f))
+            ObjectTile("🛋️", "SOFA", onSofa, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("More room objects can be connected to real actions as their controls are implemented.", color = Color.Gray, fontSize = 9.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun ResearchRoom(
+    isListening: Boolean,
+    onResearchVoiceInput: () -> Unit,
+    onVoiceInput: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("RESEARCH & DISCOVERY STUDIO", color = LivingGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Spacer(Modifier.height(10.dp))
+        AvatarPresence(isListening = isListening, subtitle = "Your research partner")
+        Spacer(Modifier.height(10.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 190.dp),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1A2B)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, LivingBlue.copy(alpha = 0.55f))
+        ) {
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("RESEARCH DISPLAY", color = LivingBlue, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                    Text("● READY", color = Color(0xFF77E0B2), fontSize = 9.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Your topic will appear here", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Search findings, source links, images, charts and explanations will be presented in this workspace as connected research features are completed.", color = Color.LightGray, fontSize = 11.sp, lineHeight = 17.sp)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ResearchChip("WEB SOURCES")
+                    ResearchChip("IMAGES")
+                    ResearchChip("EXPLANATIONS")
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onResearchVoiceInput, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = LivingGold, contentColor = Color(0xFF101820)), shape = RoundedCornerShape(14.dp)) {
+            Text(if (isListening) "LISTENING TO YOUR RESEARCH TOPIC…" else "🎙  START VOICE RESEARCH", fontWeight = FontWeight.Black, fontSize = 12.sp)
+        }
+        RoomActionButton("ASK A FOLLOW-UP QUESTION", onVoiceInput, Modifier.fillMaxWidth())
+        Text("You speak first; the small transcript is only a support, never a requirement to type.", color = Color.Gray, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable
+private fun EditingRoom(
+    selectedMediaName: String,
+    onCamera: () -> Unit,
+    onChooseMedia: () -> Unit,
+    onVoiceInput: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("CREATIVE EDITING STUDIO", color = LivingGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Spacer(Modifier.height(10.dp))
+        AvatarPresence(isListening = false, subtitle = "Your photo & video assistant")
+        Spacer(Modifier.height(10.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 170.dp),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF101D2C)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFB68AFF).copy(alpha = 0.55f))
+        ) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("MEDIA PREVIEW", color = Color(0xFFD0B0FF), fontSize = 11.sp, fontWeight = FontWeight.Black)
+                Spacer(Modifier.height(15.dp))
+                Text(if (selectedMediaName.isBlank()) "▣" else "▶", color = Color.White, fontSize = 38.sp)
+                Text(if (selectedMediaName.isBlank()) "No photo or video selected" else selectedMediaName, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text("Selected media will be shown here when the editor preview is connected.", color = Color.LightGray, fontSize = 10.sp, textAlign = TextAlign.Center)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RoomActionButton("📷 OPEN CAMERA", onCamera, Modifier.weight(1f))
+            RoomActionButton("▣ MY FILES", onChooseMedia, Modifier.weight(1f))
+        }
+        RoomActionButton("🎙  GIVE AN EDITING COMMAND", onVoiceInput, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        SectionLabel("EDITING WORKBENCH")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ResearchChip("TRIM")
+            ResearchChip("CROP")
+            ResearchChip("LIGHT")
+            ResearchChip("BACKGROUND")
+        }
+        Text("Editing controls are planned as non-destructive steps: preview first, preserve the original, then export only when you approve.", color = Color.Gray, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable
+private fun AvatarPresence(isListening: Boolean, subtitle: String) {
+    val transition = rememberInfiniteTransition(label = "avatar_presence")
+    val breathe by transition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(animation = tween(1800, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
+        label = "avatar_breathing"
+    )
+    val glow by transition.animateFloat(
+        initialValue = 0.18f,
+        targetValue = 0.48f,
+        animationSpec = infiniteRepeatable(animation = tween(1400), repeatMode = RepeatMode.Reverse),
+        label = "avatar_glow"
+    )
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(width = 190.dp, height = 170.dp)) {
+        Box(Modifier.size(150.dp).scale(breathe).clip(CircleShape).background(LivingBlue.copy(alpha = glow * 0.22f)))
+        Box(Modifier.size(116.dp).border(1.dp, LivingGold.copy(alpha = glow), CircleShape).padding(8.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xFF3C7197), Color(0xFF12263B), Color(0xFF091321)))), contentAlignment = Alignment.Center) {
+            Text("🙂", fontSize = 58.sp)
+        }
+        Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (isListening) "● LISTENING" else "● PRESENT", color = if (isListening) Color(0xFFFF7D8D) else Color(0xFF8BE3BD), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Color.LightGray, fontSize = 9.sp)
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, color = LivingGold, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, modifier = Modifier.fillMaxWidth().padding(bottom = 7.dp))
+}
+
+@Composable
+private fun ResearchChip(text: String) {
+    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF20364D)).padding(horizontal = 8.dp, vertical = 7.dp)) {
+        Text(text, color = Color(0xFFBBDCF5), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ObjectTile(icon: String, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(LivingPanel).clickable(onClick = onClick).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(icon, fontSize = 20.sp)
+        Text(label, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun RoomActionButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 42.dp),
+        shape = RoundedCornerShape(11.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = LivingPanel, contentColor = Color.White),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp)
+    ) {
+        Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+    }
+}
