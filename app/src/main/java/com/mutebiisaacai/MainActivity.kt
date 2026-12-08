@@ -791,6 +791,7 @@ fun IsaacApp() {
         )
     }
     val advancedWorkspaceSettings = remember { mutableStateMapOf<String, Boolean>() }
+    var pendingAppLaunch by remember { mutableStateOf<InstalledApp?>(null) }
     LaunchedEffect(Unit) {
         workspaceExtraSettings.forEach { setting ->
             advancedWorkspaceSettings[setting.key] = preferences.getBoolean(setting.key, setting.defaultEnabled)
@@ -1424,6 +1425,14 @@ fun IsaacApp() {
     }
 
     fun openDiscoveredApp(app: InstalledApp): Boolean {
+        if (advancedWorkspaceSettings["ws_confirm_launch"] == true) {
+            pendingAppLaunch = app
+            return true
+        }
+        return launchDiscoveredAppNow(app)
+    }
+
+    fun launchDiscoveredAppNow(app: InstalledApp): Boolean {
         return try {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(app.packageName)
                 ?: Intent(Intent.ACTION_MAIN).apply {
@@ -4515,6 +4524,25 @@ fun IsaacApp() {
     }
 
     // Dialog is drawn over the current screen; it does not replace the workspace.
+    if (pendingAppLaunch != null) {
+        val app = pendingAppLaunch!!
+        AlertDialog(
+            onDismissRequest = { pendingAppLaunch = null },
+            title = { Text("Open ${app.label}?", color = Gold) },
+            text = { Text("Allow MUTEBI ISAAC AI to open this installed application?", color = Color.White) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingAppLaunch = null
+                    launchDiscoveredAppNow(app)
+                }) { Text("OPEN", color = Gold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingAppLaunch = null }) { Text("CANCEL", color = Color.LightGray) }
+            },
+            containerColor = Color(0xFF171717)
+        )
+    }
+
     if (showWorkspaceSettings) {
         WorkingSpaceSettingsDialog(
             size = workspaceSize,
