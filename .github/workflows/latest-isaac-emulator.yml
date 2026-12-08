@@ -35,6 +35,15 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
 
+      - name: Verify Groq secret is not included in the Android app
+        shell: bash
+        run: |
+          if grep -R -nE 'BuildConfig\\.GROQ_KEY|buildConfigField.*GROQ_KEY|GROQ_KEY' app/src app/build.gradle.kts; then
+            echo "::error::A server-only Groq secret reference was found in Android app sources or build configuration."
+            exit 1
+          fi
+          echo "No Groq server secret is embedded in the Android app."
+
       - name: Validate secure backend source, run unit tests and Android lint
         run: |
           node --check functions/index.js
