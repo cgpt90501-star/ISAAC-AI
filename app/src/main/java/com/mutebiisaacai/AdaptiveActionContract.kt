@@ -19,6 +19,28 @@ internal object AdaptiveActionContract {
     }
 
     /**
+     * Messages that describe internal progress rather than a result or a
+     * blocker. They can be hidden by the existing Quiet status setting.
+     */
+    fun isRoutineProgressMessage(message: String): Boolean {
+        val value = message.trim()
+        val prefixes = listOf(
+            "TASK IN PROGRESS",
+            "Opening",
+            "Asking Android",
+            "THINKING:",
+            "NEXT ACTION:",
+            "CURRENT SCREEN:",
+            "I sent a click action for",
+            "I checked the screen after clicking",
+            "I entered the requested text",
+            "I performed ",
+            "Waiting "
+        )
+        return prefixes.any { value.startsWith(it, ignoreCase = true) }
+    }
+
+    /**
      * Resolve a requested app against labels Android actually discovered.
      * This also recovers when an offline planner mistakenly returns the
      * complete instruction as the OPEN_APP target.
