@@ -2592,7 +2592,8 @@ fun IsaacApp() {
                     val internalWorkspaceOpened =
                         (appKey.contains("google") && workspace == "WEB" &&
                             workspaceTitle.contains("GOOGLE", true)) ||
-                        (appKey.contains("tradingview") && workspace == "WEB") ||
+                        (appKey.contains("tradingview") && workspace == "WEB" &&
+                            workspaceTitle.contains("TRADINGVIEW", true)) ||
                         (appKey.contains("settings") && workspace == "SETTINGS")
                     if (internalWorkspaceOpened) {
                         return true to "ISAAC opened the requested workspace."
@@ -2614,7 +2615,7 @@ fun IsaacApp() {
 
                 "OPEN_URL" -> {
                     if (workspace == "WEB" &&
-                        workspaceUrl.equals(action.target.trim(), true)
+                        workspaceUrl == action.target.trim()
                     ) {
                         return true to "The requested URL is open in the browser workspace."
                     }
