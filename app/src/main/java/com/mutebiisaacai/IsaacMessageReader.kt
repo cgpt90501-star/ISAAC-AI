@@ -245,11 +245,6 @@ class IsaacNotificationListenerService : NotificationListenerService() {
 
             payloads.forEach { messageBundle ->
                 val senderFromBundle = messageBundle?.getCharSequence("sender")?.toString()
-                    ?: run {
-                        @Suppress("DEPRECATION")
-                        val person = messageBundle?.getParcelable("sender_person") as? android.app.Person
-                        person?.name?.toString()
-                    }
                 val sender = senderFromBundle?.takeIf { it.isNotBlank() } ?: title
                 val body = messageBundle?.getCharSequence("text")?.toString()
                     ?.takeIf { it.isNotBlank() } ?: ordinaryText
