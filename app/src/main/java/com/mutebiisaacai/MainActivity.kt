@@ -14,7 +14,6 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -155,7 +154,7 @@ private suspend fun extractOfficeText(context: Context, uri: Uri, fileName: Stri
             lower.endsWith(".pptx") -> {
                 entries.filterKeys { it.matches(Regex("ppt/slides/slide[0-9]+\\.xml")) }
                     .toSortedMap().forEach { (name, xml) ->
-                        output.append("\\n--- ").append(name.substringAfterLast('/')).append(" ---\\n")
+                        output.append("\n--- ").append(name.substringAfterLast('/')).append(" ---\n")
                         output.append(collectOfficeText(parseOfficeXml(xml)))
                     }
             }
@@ -191,10 +190,10 @@ private suspend fun extractOfficeText(context: Context, uri: Uri, fileName: Stri
                         val value = if (cell.getAttribute("t") == "s") {
                             shared.getOrNull(raw.toIntOrNull() ?: -1) ?: raw
                         } else raw
-                        output.append(value).append('\\t')
+                        output.append(value).append('\t')
                     }
                     if (cell.getAttribute("r").startsWith("A", true) && index > 0) {
-                        output.append('\\n')
+                        output.append('\n')
                     }
                 }
             }
@@ -226,7 +225,7 @@ private suspend fun extractPdfText(context: Context, uri: Uri): String =
                             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             val recognized = recognizer.process(InputImage.fromBitmap(bitmap, 0)).await()
                             if (recognized.text.isNotBlank()) {
-                                output.append("\\n--- PDF page ").append(index + 1).append(" ---\\n")
+                                output.append("\n--- PDF page ").append(index + 1).append(" ---\n")
                                     .append(recognized.text)
                             }
                         } finally {
@@ -1737,7 +1736,7 @@ fun IsaacApp() {
                 speakIsaac(answer)
             } catch (e: Exception) {
                 val error = groqErrorMessage(e)
-                reply("$error\\nI am opening a web search as a fallback so you can continue researching.")
+                reply("$error\nI am opening a web search as a fallback so you can continue researching.")
                 openSearch(question)
                 speakIsaac(error)
             } finally {
@@ -2267,7 +2266,7 @@ fun IsaacApp() {
                 }
             } catch (e: Exception) {
                 val error = groqErrorMessage(e)
-                reply("$error\\nI will open a web search so you can continue your research.")
+                reply("$error\nI will open a web search so you can continue your research.")
                 openSearch(command)
             }
         }
