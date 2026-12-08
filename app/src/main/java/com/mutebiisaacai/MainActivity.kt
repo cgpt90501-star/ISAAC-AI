@@ -895,6 +895,7 @@ fun IsaacApp() {
     }
 
     var showWorkspaceSettings by remember { mutableStateOf(false) }
+    var showLiveDiagnosticBridge by remember { mutableStateOf(false) }
     var showWorkspaceMenu by remember { mutableStateOf(false) }
     var showUpdatesPage by remember { mutableStateOf(false) }
     var workingSpaceResponseMode by remember { mutableStateOf(false) }
@@ -4154,9 +4155,11 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     BackHandler(
-        enabled = showWorkspaceSettings || showUpdatesPage || workspace != "HOME"
+        enabled = showLiveDiagnosticBridge || showWorkspaceSettings || showUpdatesPage || workspace != "HOME"
     ) {
-        if (showWorkspaceSettings) {
+        if (showLiveDiagnosticBridge) {
+            showLiveDiagnosticBridge = false
+        } else if (showWorkspaceSettings) {
             showWorkspaceSettings = false
         } else if (showUpdatesPage) {
             showUpdatesPage = false
@@ -5021,6 +5024,7 @@ fun IsaacApp() {
             // -------------------------------------------------
 
             val shortcuts = listOf(
+                DockShortcut("live_diagnostics", "🔗") { showLiveDiagnosticBridge = true },
                 DockShortcut("settings", "⚙") { openSettings() },
                 DockShortcut("camera", "📷") { openCamera() },
                 DockShortcut("search", "🔍") {
@@ -5256,6 +5260,10 @@ fun IsaacApp() {
             },
             containerColor = Color(0xFF171717)
         )
+    }
+
+    if (showLiveDiagnosticBridge) {
+        LiveDiagnosticBridgeDialog(context = context, onDismiss = { showLiveDiagnosticBridge = false })
     }
 
     if (showWorkspaceSettings) {
