@@ -1996,31 +1996,24 @@ fun IsaacApp() {
                 return false
             }
 
+            val before = service.getScreenSnapshot()
             val clicked = service.clickByText(target)
 
             if (!clicked) {
-                reply(
-                    "I could not find a clickable item matching '$target'."
-                )
+                reply("I could not find a unique clickable item matching '$target'.")
                 return false
             }
 
-            reply("I sent a click action for '$target'. Checking the screen.")
-
+            reply("I sent a click action for '$target'. Checking the resulting screen.")
             delay(900L)
+            val after = service.getScreenSnapshot()
 
-            val after = service.getScreenText()
-
-            if (after.isBlank()) {
-                reply(
-                    "The click was sent. I cannot read the resulting screen, so I cannot verify what happened."
-                )
-            } else {
-                reply(
-                    "I checked the screen after clicking. Visible screen text:\n$after"
-                )
+            if (after.isBlank() || after == before) {
+                reply("I sent the click, but I could not detect a visible screen change. I am pausing this task rather than assuming the action succeeded.")
+                return false
             }
 
+            reply("The screen changed after the click. Here is the new screen information:\n$after")
             return true
         }
 
