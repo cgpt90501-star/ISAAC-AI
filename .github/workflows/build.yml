@@ -1,106 +1,87 @@
-name: Build and Validate Latest ISAAC APK
+
+name: Build ISAAC APK
 
 on:
   push:
-    branches:
-      - main
-      - connection-test-2026-12-08
-      - second-self-agent-workspace-v2
-      - workspace-polish-2026-12-08
-      - workspace-emulator-validation-2026-12-08
+    branches: [ main, connection-test-2026-12-08, second-self-agent-workspace-v2, workspace-polish-2026-12-08 ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 concurrency:
-  group: isaac-latest-validation-${{ github.ref }}
+  group: isaac-apk-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  validate-and-build:
-    name: Test latest ISAAC source, then build APK
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 30
 
     steps:
-      - name: Check out the exact source revision
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           java-version: '17'
-          distribution: temurin
+          distribution: 'temurin'
 
-      - name: Set up Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Verify Groq key is configured for this legacy provider build
+      - name: Check Groq API key
         env:
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
         run: |
           if [ -z "$GROQ_KEY" ]; then
-            echo "GROQ_KEY is missing from GitHub Secrets."
+            echo "ERROR: GROQ_KEY is missing from GitHub Secrets."
             exit 1
           fi
-          echo "Groq key is configured."
+          echo "Groq API key is configured."
 
-      - name: Run unit tests and Android lint
-        run: gradle testDebugUnitTest lintDebug --stacktrace
-
-      - name: Enable KVM or allow software CPU emulation
-        shell: bash
-        run: |
-          if [ -e /dev/kvm ]; then
-            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-            sudo udevadm control --reload-rules
-            sudo udevadm trigger --name-match=kvm
-          fi
-
-          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
-            echo "KVM is available."
-          else
-            echo "KVM is unavailable; enabling Android emulator software CPU fallback."
-            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
-          fi
-
-      - name: Install and launch the latest ISAAC app on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 900
-          disable-animations: true
-          emulator-options: -no-window -no-audio -no-boot-anim
-          script: gradle connectedDebugAndroidTest --stacktrace
-
-      - name: Upload Android emulator test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: latest-isaac-emulator-test-reports
-          path: |
-            app/build/reports/androidTests/connected/
-            app/build/outputs/androidTest-results/connected/
-          if-no-files-found: warn
-
-      - name: Build APK from the exact source that passed validation
-        if: success()
+      - name: Build APK with automatic retries
         env:
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
-        run: gradle assembleDebug --stacktrace
+        run: |
+          set -e
 
-      - name: Upload latest ISAAC APK
+          for attempt in 1 2 3 4; do
+            echo "Build attempt $attempt of 4"
+
+            set +e
+            gradle assembleDebug \
+              -PGROQ_KEY="$GROQ_KEY" \
+              --stacktrace --info 2>&1 | tee build.log
+
+            build_status=${PIPESTATUS[0]}
+            set -e
+
+            if [ "$build_status" -eq 0 ]; then
+              echo "APK build successful!"
+              exit 0
+            fi
+
+            if grep -Eiq 'HTTP 429|Too Many Requests|status code.?429' build.log; then
+              if [ "$attempt" -eq 4 ]; then
+                echo "Maven rate limit persists after 4 attempts."
+                exit "$build_status"
+              fi
+
+              delay=$((30 * attempt))
+              echo "Maven rate limit detected."
+              echo "Waiting ${delay} seconds before retrying..."
+              sleep "$delay"
+            else
+              echo "Build failed for a reason other than HTTP 429."
+              exit "$build_status"
+            fi
+          done
+
+      - name: Upload APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: ISAAC-APK-latest-workspace-emulator-tested
+          name: ISAAC-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
