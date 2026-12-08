@@ -2700,6 +2700,7 @@ fun IsaacApp() {
 
         coroutineScope.launch {
             try {
+                val taskUnderstanding = TaskUnderstandingEngine.analyze(taskName)
                 val brain = Brain(
                     BrainPlanner { prompt ->
                         val plannerConversation = JSONArray()
@@ -2710,8 +2711,15 @@ fun IsaacApp() {
                                     "content",
                                     """
                                     You are the adaptive task planner for MUTEBI ISAAC AI.
+                                    TASK ROUTE: ${taskUnderstanding.route}
+                                    TASK COMPLEXITY: ${taskUnderstanding.complexity}
+                                    SUCCESS CRITERIA: ${taskUnderstanding.successCriteria.join("; ")}
                                     You must reason from the ORIGINAL GOAL, the latest
                                     visible phone screen, and the execution history.
+                                    If this request needs evidence inspection, inspect the
+                                    available titles, descriptions, captions or visible content.
+                                    Never claim that a video or image was understood unless
+                                    the relevant content was actually available to inspect.
                                     Understand both Luganda and English instructions.
                                     If the goal is in Luganda, interpret its meaning; form
                                     accurate English search terms when useful, but preserve
