@@ -47,15 +47,15 @@ class IntelligenceRouter(private val providers: List<IntelligenceProvider>) {
         fun classifyProviderFailure(message: String): ProviderFailureKind {
             val value = message.lowercase()
             return when {
-                listOf("429", "rate_limit", "quota", "usage limit").any { value.contains(it) } ->
+                listOf("429", "rate_limit", "rate limit", "quota", "usage limit", "daily", "per day", "tokens per").any { value.contains(it) } ->
                     ProviderFailureKind.QUOTA_OR_RATE_LIMIT
-                listOf("401", "403", "api key", "authentication", "unauthorized").any(value::contains) ->
+                listOf("401", "403", "api key", "authentication", "unauthorized").any { value.contains(it) } ->
                     ProviderFailureKind.AUTHENTICATION
-                listOf("unable to resolve host", "network", "connection", "no address").any(value::contains) ->
+                listOf("unable to resolve host", "network", "connection", "no address").any { value.contains(it) } ->
                     ProviderFailureKind.NETWORK
-                listOf("500", "502", "503", "504", "temporarily unavailable").any(value::contains) ->
+                listOf("500", "502", "503", "504", "temporarily unavailable").any { value.contains(it) } ->
                     ProviderFailureKind.SERVICE_UNAVAILABLE
-                listOf("400", "invalid request", "model_not_found", "model_decommissioned").any(value::contains) ->
+                listOf("400", "invalid request", "model_not_found", "model_decommissioned").any { value.contains(it) } ->
                     ProviderFailureKind.INVALID_REQUEST
                 else -> ProviderFailureKind.UNKNOWN
             }
