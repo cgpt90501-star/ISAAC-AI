@@ -4068,6 +4068,8 @@ fun IsaacApp() {
         }
 
     fun requestIsaacVoiceInput(researchMode: Boolean = false) {
+        // Let the user interrupt spoken replies and take the next turn naturally.
+        if (ttsReady) tts.stop()
         voiceResearchMode = researchMode
         microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
