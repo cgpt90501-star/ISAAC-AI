@@ -28,4 +28,24 @@ class BrainTest {
         assertEquals(BrainIntent.UNKNOWN, decision.intent)
         assertFalse(decision.understood)
     }
+
+    @Test
+    fun theWordThisDoesNotTriggerGreetingDuringTaskPlanning() = runBlocking {
+        val decision = Brain().think(
+            BrainRequest("ORIGINAL USER GOAL: Open YouTube. Continue toward this exact outcome.")
+        )
+        assertEquals(BrainIntent.OPEN_APP, decision.intent)
+        assertEquals(listOf("OPEN_APP:YouTube"), decision.actions)
+    }
+
+    @Test
+    fun youtubeGoalUsesTheVisibleAppSearchInsteadOfReopeningYouTube() = runBlocking {
+        val decision = Brain().think(
+            BrainRequest(
+                instruction = "ORIGINAL USER GOAL: Find interesting videos on YouTube. Continue toward this exact outcome.",
+                screenText = "APP WINDOW: com.google.android.youtube\nSearch YouTube"
+            )
+        )
+        assertEquals(listOf("CLICK:Search YouTube"), decision.actions)
+    }
 }
