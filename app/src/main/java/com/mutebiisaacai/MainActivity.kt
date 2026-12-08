@@ -1297,6 +1297,10 @@ fun IsaacApp() {
         appName: String
     ): Boolean {
         return try {
+            if (accessibilityService()?.isPackageInForeground(packageName) == true) {
+                reply("$appName is already open. I will keep using the current app.")
+                return true
+            }
             val launchIntent =
                 context.packageManager.getLaunchIntentForPackage(packageName)
 
@@ -1323,6 +1327,10 @@ fun IsaacApp() {
 
     fun openDiscoveredApp(app: InstalledApp): Boolean {
         return try {
+            if (accessibilityService()?.isPackageInForeground(app.packageName) == true) {
+                reply("${app.label} is already open. I will continue without launching another instance.")
+                return true
+            }
             val launchIntent = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
                 component = app.componentName
@@ -1681,6 +1689,24 @@ fun IsaacApp() {
 
         if (upper.startsWith("OPEN_APP:")) {
             val appName = normalized.substringAfter(":").trim()
+            val activePackage = accessibilityService()?.getActivePackageName().orEmpty()
+            val expectedPackages = when {
+                appName.contains("tiktok", true) ->
+                    listOf("com.zhiliaoapp.musically.go", "com.zhiliaoapp.musically")
+                appName.contains("business", true) && appName.contains("wa", true) ->
+                    listOf("com.whatsapp.w4b")
+                appName.contains("whatsapp", true) ->
+                    listOf("com.whatsapp")
+                appName.contains("youtube", true) ->
+                    listOf("com.google.android.youtube")
+                appName.contains("camera", true) ->
+                    listOf("com.sec.android.app.camera", "com.android.camera2")
+                else -> emptyList()
+            }
+            if (expectedPackages.any { activePackage.equals(it, true) }) {
+                reply("$appName is already open. I will continue on the current screen instead of launching it again.")
+                return true
+            }
 
             when {
                 appName.contains("chrome", true) ||
@@ -1698,8 +1724,18 @@ fun IsaacApp() {
                         "CHATGPT"
                     )
 
+                appName.contains("business", true) && appName.contains("wa", true) ->
+                    return openExternalApp("com.whatsapp.w4b", "WHATSAPP BUSINESS")
+
                 appName.contains("whatsapp", true) ->
                     return openWhatsApp()
+
+                appName.contains("tiktok", true) -> {
+                    val opener = installedAppOpener
+                    if (opener != null) return opener.invoke(appName)
+                    reply("I cannot find an installed TikTok application.")
+                    return false
+                }
 
                 appName.contains("metatrader", true) ||
                     appName.contains("meta trader", true) ||
@@ -1715,7 +1751,7 @@ fun IsaacApp() {
                 }
 
                 appName.contains("youtube", true) ->
-                    return openChrome("https://www.youtube.com")
+                    return openExternalApp("com.google.android.youtube", "YOUTUBE")
 
                 appName.contains("settings", true) -> {
                     openSettings()
@@ -1812,6 +1848,43 @@ fun IsaacApp() {
                 )
             }
 
+            return true
+        }
+
+        if (upper.startsWith("TYPE_TEXT:")) {
+            val value = normalized.substringAfter(":")
+            val service = accessibilityService()
+            if (service == null) {
+                taskPaused = true
+                reply(accessibilityUnavailableMessage())
+                return false
+            }
+            val before = service.getScreenSnapshot()
+            val typed = service.typeIntoFocusedField(value)
+            if (!typed) {
+                reply("I could not enter text because no focused editable field was available. I will not type into a guessed location.")
+                return false
+            }
+            delay(350L)
+            val after = service.getScreenSnapshot()
+            reply("I entered the requested text into the focused field. Current screen checked:\n$after")
+            return before != after || after.contains(value, true)
+        }
+
+        if (upper == "PRESS_KEYBOARD_SEARCH" || upper == "PRESS_IME_ACTION") {
+            val service = accessibilityService()
+            if (service == null) {
+                taskPaused = true
+                reply(accessibilityUnavailableMessage())
+                return false
+            }
+            val pressed = service.pressKeyboardSearch()
+            if (!pressed) {
+                reply("I could not identify one unique Search/Go/Done action on the visible keyboard. I stopped rather than tapping a guessed position.")
+                return false
+            }
+            delay(700L)
+            reply("I submitted the keyboard action and checked the resulting screen:\n" + service.getScreenSnapshot())
             return true
         }
 
@@ -2056,15 +2129,20 @@ fun IsaacApp() {
                             Words such as click, tap, press and select can mean CLICK.
                             Understand the actual goal, not only exact phrases.
                             Create a short, ordered, practical action plan.
-                            Include READ_SCREEN after important navigation actions so the assistant can inspect what is visible before deciding what to do next.
-                            Do not assume a button or link exists unless the screen has been checked or its label is predictable.
+                            Work in short observation-led steps. Put READ_SCREEN immediately before every CLICK, TYPE_TEXT, or keyboard submission so the target is selected from the latest screen, not guessed from an earlier screen.
+                            After opening an app, wait briefly and READ_SCREEN before interacting. After typing, inspect the keyboard and use PRESS_KEYBOARD_SEARCH for a search submission.
+                            Never repeat OPEN_APP for an app that is already in the foreground. Never repeat a failed action without a fresh screen inspection and a materially different strategy.
+                            Do not invent app package names as app labels. Do not use GREETING or IDENTIFY_APP as executable commands.
+                            Do not assume a button or link exists unless the current screen has been checked.
                             Return ONLY valid JSON in this exact format:
                             {"steps":["COMMAND_1","COMMAND_2"]}
                             Supported commands:
                             OPEN_APP:app name
                             OPEN_URL:https://example.com
                             SEARCH_WEB:search words
-                            CLICK:visible button or link text
+                            CLICK:unique visible button or link text
+                            TYPE_TEXT:text to enter in the currently focused field
+                            PRESS_KEYBOARD_SEARCH
                             READ_SCREEN
                             SCROLL_DOWN
                             SCROLL_UP
