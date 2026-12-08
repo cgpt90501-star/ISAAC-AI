@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityWindowInfo
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -30,6 +31,7 @@ class SelfTestActivity : ComponentActivity() {
             MaterialTheme {
                 var busy by remember { mutableStateOf(false) }
                 var report by remember { mutableStateOf("") }
+                var allowSplitClose by remember { mutableStateOf(false) }
                 var endpoint by remember { mutableStateOf("") }
                 var pairingCode by remember { mutableStateOf("") }
                 var status by remember { mutableStateOf("Ready. Start only when beside your phone.") }
@@ -39,13 +41,17 @@ class SelfTestActivity : ComponentActivity() {
                     Text("Actual-phone tests: YouTube, TikTok, Chrome, Google and split-screen.")
                     Spacer(Modifier.height(10.dp))
                     Text("Harmless public searches, screen reading and scrolling only. No messages, calls, posts, likes, follows, purchases, payments, trades, deletions or account changes.")
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = allowSplitClose, onCheckedChange = { allowSplitClose = it })
+                        Text("Allow a uniquely labelled Android split-screen Close control to be tested")
+                    }
                     OutlinedTextField(endpoint, { endpoint = it }, label = { Text("Secure Cloudflare Worker URL") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(pairingCode, { pairingCode = it }, label = { Text("Private pairing code") }, modifier = Modifier.fillMaxWidth())
                     Button(enabled = !busy, onClick = {
                         busy = true
                         status = "Testing real apps. Keep the phone undisturbed."
                         scope.launch {
-                            try { report = runSelfTests(); status = "Finished. Findings saved on this phone." }
+                            try { report = runSelfTests(allowSplitClose); status = "Finished. Findings saved on this phone." }
                             catch (e: Exception) { status = "Stopped: ${e.javaClass.simpleName}: ${e.message ?: "unknown"}" }
                             finally { busy = false }
                         }
@@ -67,7 +73,7 @@ class SelfTestActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun runSelfTests(): String {
+    private suspend fun runSelfTests(allowSplitClose: Boolean): String {
         val service = IsaacAccessibilityService.instance
         val runId = UUID.randomUUID().toString()
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).format(Date())
@@ -109,14 +115,19 @@ class SelfTestActivity : ComponentActivity() {
             delay(600)
             val typed = search && service.typeText("how to become a better person")
             delay(500)
+            val keyboardDuringEntry = service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
             val submitted = service.clickByText("Search")
             delay(2200)
             val resultsScreen = service.getScreenText()
             add("YouTube search field", if (search) "PASS" else "NOT FOUND", "Click accepted=$search; text entry=$typed.")
             add("YouTube search submit", if (submitted || resultsScreen.contains("better person", true)) "PASS" else "PARTIAL",
                 "Submit accepted=$submitted; query visible=${resultsScreen.contains("better person", true)}.")
-            val keyboard = service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-            add("Keyboard visibility", if (keyboard) "PASS" else "NOT OBSERVED", "Input-method window=$keyboard.")
+            add("Keyboard visibility", if (keyboardDuringEntry) "PASS" else "NOT OBSERVED", "Input-method window visible during text entry=$keyboardDuringEntry.")
+            val beforeVideo = service.getScreenText()
+            val videoClick = clickFirstVideoResult(service)
+            delay(2200)
+            val afterVideo = service.getScreenText()
+            add("YouTube video-result click", if (videoClick) "ACTION ACCEPTED" else "NOT VERIFIED", "Screen changed after click=${beforeVideo != afterVideo}. Playback itself must be confirmed from the visible player state.")
             service.pressBack()
         }
 
@@ -153,11 +164,83 @@ class SelfTestActivity : ComponentActivity() {
         } catch (_: Exception) { }
         add("Split-screen inspection", if (divider) "PASS" else "NOT PRESENT",
             "Divider=$divider; labelled Close controls=${closeLabels.ifEmpty { setOf("none") }}.")
-        add("Close-X safety", "INSPECT ONLY",
-            "No ambiguous or unlabeled X is tapped. Manually place ISAAC and a test app in split-screen for inspection.")
+        if (allowSplitClose) add("Split-screen Close control", clickUniqueSystemCloseControl(), "Only a single visible, enabled, clickable and explicitly labelled system Close control is eligible; ambiguous or unlabeled X controls are never tapped.")
+        else add("Split-screen Close control", "NOT RUN", "Enable the opt-in checkbox and manually place ISAAC beside a test app in split-screen.")
         add("Sensitive-action protection", "PASS",
             "No messages, calls, posts, likes, follows, purchases, payments, trades, deletions or account changes.")
         return saveReport(runId, time, results)
+    }
+
+
+    private fun clickUniqueSystemCloseControl(): String {
+        val service = IsaacAccessibilityService.instance ?: return "BLOCKED"
+        val candidates = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            service.windows.filter {
+                it.type == AccessibilityWindowInfo.TYPE_SYSTEM ||
+                    it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER
+            }.forEach { window ->
+                val root = try { window.root } catch (_: Exception) { null } ?: return@forEach
+                findCloseNodes(root, candidates)
+                root.recycle()
+            }
+            if (candidates.size != 1) {
+                candidates.forEach { it.recycle() }
+                return if (candidates.isEmpty()) "NOT FOUND" else "AMBIGUOUS — NOT CLICKED"
+            }
+            val node = candidates.single()
+            val clicked = try {
+                node.isVisibleToUser && node.isEnabled && node.isClickable &&
+                    node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            } catch (_: Exception) { false }
+            node.recycle()
+            return if (clicked) "ACTION ACCEPTED" else "CLICK FAILED"
+        } catch (_: Exception) {
+            candidates.forEach { runCatching { it.recycle() } }
+            return "ERROR"
+        }
+    }
+
+    private fun findCloseNodes(node: AccessibilityNodeInfo?, out: MutableList<AccessibilityNodeInfo>) {
+        if (node == null || out.size > 1) return
+        try {
+            val labels = listOf(node.text?.toString(), node.contentDescription?.toString())
+            val match = labels.any { value ->
+                value != null && listOf("Close", "Close app", "Close window", "Exit split screen")
+                    .any { value.trim().equals(it, true) }
+            }
+            if (match && node.isVisibleToUser && node.isEnabled && node.isClickable)
+                out += AccessibilityNodeInfo.obtain(node)
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                try { findCloseNodes(child, out) } finally { child.recycle() }
+                if (out.size > 1) return
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun clickFirstVideoResult(service: IsaacAccessibilityService): Boolean {
+        val root = try { service.rootInActiveWindow } catch (_: Exception) { null } ?: return false
+        return try { findFirstSafeVideoNode(root) } finally { root.recycle() }
+    }
+
+    private fun findFirstSafeVideoNode(node: AccessibilityNodeInfo?): Boolean {
+        if (node == null) return false
+        try {
+            val label = (node.text?.toString() ?: node.contentDescription?.toString()).orEmpty().trim()
+            val lower = label.lowercase()
+            val excluded = listOf("ad", "sponsored", "subscribe", "sign in", "settings", "shorts",
+                "home", "subscriptions", "library", "more options", "search", "create")
+            if (node.isVisibleToUser && node.isEnabled && node.isClickable &&
+                label.length >= 12 && excluded.none { lower == it || lower.contains("$it ") })
+                return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                val clicked = try { findFirstSafeVideoNode(child) } finally { child.recycle() }
+                if (clicked) return true
+            }
+        } catch (_: Exception) { }
+        return false
     }
 
     private fun collectCloseLabels(node: android.view.accessibility.AccessibilityNodeInfo, labels: MutableSet<String>) {
