@@ -206,7 +206,7 @@ private fun ConversationRoom(
         ) {
         Text("YOUR PERSONAL CONVERSATION SPACE", color = LivingGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Spacer(Modifier.height(8.dp))
-        AvatarPresence(isListening = isListening, subtitle = if (isListening) "Listening carefully…" else "Here with you · Ready to talk")
+        AvatarPresence(isListening = isListening, subtitle = if (isListening) "Listening carefully…" else "Here with you · Ready to talk", action = action)
         Spacer(Modifier.height(8.dp))
         Text("“Good to see you, Boss. Take your time. I'm listening.”", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
         Text("Speak naturally. You can interrupt, ask questions, learn, laugh or simply talk.", color = Color.LightGray, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
@@ -409,12 +409,19 @@ fun IsaacLivingRoomMiniPreview() {
 }
 
 @Composable
-private fun AvatarPresence(isListening: Boolean, subtitle: String) {
+private fun AvatarPresence(
+    isListening: Boolean,
+    subtitle: String,
+    action: String = "STANDING"
+) {
     val transition = rememberInfiniteTransition(label = "avatar_presence")
     val breathe by transition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(animation = tween(1800, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
+        initialValue = 0.985f,
+        targetValue = 1.015f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
         label = "avatar_breathing"
     )
     val glow by transition.animateFloat(
@@ -423,20 +430,113 @@ private fun AvatarPresence(isListening: Boolean, subtitle: String) {
         animationSpec = infiniteRepeatable(animation = tween(1400), repeatMode = RepeatMode.Reverse),
         label = "avatar_glow"
     )
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(width = 190.dp, height = 170.dp)) {
-        Box(Modifier.size(150.dp).scale(breathe).clip(CircleShape).background(LivingBlue.copy(alpha = glow * 0.22f)))
-        Box(Modifier.size(116.dp).border(1.dp, LivingGold.copy(alpha = glow), CircleShape).padding(8.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xFF3C7197), Color(0xFF12263B), Color(0xFF091321)))), contentAlignment = Alignment.Center) {
-            PixelVoxelAvatarFace()
+    val danceMotion by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(animation = tween(420), repeatMode = RepeatMode.Reverse),
+        label = "avatar_dance_motion"
+    )
+    val waveMotion by transition.animateFloat(
+        initialValue = -0.18f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(animation = tween(520), repeatMode = RepeatMode.Reverse),
+        label = "avatar_wave_motion"
+    )
+    val pose = action.uppercase()
+    val isSitting = pose.contains("SIT")
+    val isDancing = pose.contains("DANCE")
+    val isWaving = pose.contains("WAVE")
+    val motion = if (isDancing) danceMotion else 0f
+    val wave = if (isWaving) waveMotion else 0f
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(210.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(width = 190.dp, height = 154.dp)
+        ) {
+            Box(
+                Modifier.size(142.dp).scale(breathe).clip(CircleShape)
+                    .background(LivingBlue.copy(alpha = glow * 0.18f))
+            )
+            Canvas(Modifier.fillMaxSize()) {
+                val sx = size.width / 190f
+                val sy = size.height / 154f
+                fun p(x: Float, y: Float) = Offset(x * sx, y * sy)
+                fun limb(fromX: Float, fromY: Float, toX: Float, toY: Float, color: Color, width: Float) {
+                    drawLine(
+                        color = color,
+                        start = p(fromX, fromY),
+                        end = p(toX, toY),
+                        strokeWidth = width * sx,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round
+                    )
+                }
+                val skin = Color(0xFF98583F)
+                val shirt = Color(0xFF183B5C)
+                val trousers = Color(0xFF172536)
+                val shoe = Color(0xFFF1F4F7)
+                val sway = motion * 4f
+                val shoulderY = if (isSitting) 78f else 72f
+                val hipY = if (isSitting) 112f else 111f
+                val headX = 95f + sway
+                val headY = if (isSitting) 35f else 31f
+
+                // Legs are drawn behind the torso and visibly fold in the seated pose.
+                if (isSitting) {
+                    limb(83f + sway, hipY, 57f + sway, 132f, trousers, 13f)
+                    limb(107f + sway, hipY, 132f + sway, 132f, trousers, 13f)
+                    limb(57f + sway, 132f, 82f + sway, 135f, shoe, 8f)
+                    limb(132f + sway, 132f, 151f + sway, 135f, shoe, 8f)
+                } else {
+                    limb(86f + sway, hipY, 82f + sway, 140f + motion * 2f, trousers, 13f)
+                    limb(104f + sway, hipY, 108f + sway, 140f - motion * 2f, trousers, 13f)
+                    limb(82f + sway, 140f + motion * 2f, 72f + sway, 143f, shoe, 8f)
+                    limb(108f + sway, 140f - motion * 2f, 120f + sway, 143f, shoe, 8f)
+                }
+
+                // Arms animate independently; WAVE raises one arm and moves its hand.
+                limb(78f + sway, shoulderY, 61f + sway, if (isWaving) 40f - wave * 16f else 99f, shirt, 14f)
+                limb(112f + sway, shoulderY, 130f + sway, if (isDancing) 48f + motion * 8f else 99f, shirt, 14f)
+                limb(61f + sway, if (isWaving) 40f - wave * 16f else 99f, 56f + sway, if (isWaving) 24f - wave * 19f else 109f, skin, 9f)
+                limb(130f + sway, if (isDancing) 48f + motion * 8f else 99f, 137f + sway, if (isDancing) 60f - motion * 12f else 109f, skin, 9f)
+
+                drawRoundRect(
+                    color = shirt,
+                    topLeft = p(73f + sway, shoulderY - 4f),
+                    size = androidx.compose.ui.geometry.Size(44f * sx, 45f * sy),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(13f * sx, 13f * sy)
+                )
+                drawRoundRect(
+                    color = skin,
+                    topLeft = p(headX - 15f, headY - 16f),
+                    size = androidx.compose.ui.geometry.Size(30f * sx, 34f * sy),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f * sx, 10f * sy)
+                )
+            }
+            Box(
+                modifier = Modifier.offset(y = (-49).dp).size(43.dp, 49.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                PixelVoxelAvatarFace()
+            }
         }
-        Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (isListening) "● LISTENING" else "● PRESENT", color = if (isListening) Color(0xFFFF7D8D) else Color(0xFF8BE3BD), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Color.LightGray, fontSize = 9.sp)
-        }
+        Text(
+            if (isListening) "● LISTENING" else if (isDancing) "● MOVING" else "● PRESENT",
+            color = if (isListening) Color(0xFFFF7D8D) else Color(0xFF8BE3BD),
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(subtitle, color = Color.LightGray, fontSize = 9.sp, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
 private fun PixelVoxelAvatarFace() {
+    // The face is deliberately isolated from the body so a portrait/face asset can be
+    // replaced later without changing the pose renderer or its movement controls.
     val pixels = listOf(
         ".....HHH.....",
         "....HHHHH....",
@@ -461,18 +561,17 @@ private fun PixelVoxelAvatarFace() {
         'M' to Color(0xFF54252A),
         'B' to Color(0xFF183A5A)
     )
-    Canvas(Modifier.size(width = 96.dp, height = 104.dp)) {
-        val cell = 6.5.dp.toPx()
+    Canvas(Modifier.size(width = 43.dp, height = 49.dp)) {
+        val cell = minOf(size.width / 13f, size.height / 15f)
         pixels.forEachIndexed { row, line ->
-            val rowWidth = line.length * cell
-            val left = (size.width - rowWidth) / 2f
+            val left = (size.width - line.length * cell) / 2f
             line.forEachIndexed { column, pixel ->
                 val color = colors[pixel]
                 if (color != null) {
                     drawRect(
                         color = color,
                         topLeft = Offset(left + column * cell, row * cell),
-                        size = Size(cell - 0.5f, cell - 0.5f)
+                        size = androidx.compose.ui.geometry.Size(cell - 0.35f, cell - 0.35f)
                     )
                 }
             }
