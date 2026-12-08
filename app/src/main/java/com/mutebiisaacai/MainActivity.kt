@@ -1358,7 +1358,6 @@ fun IsaacApp() {
                         if (remaining > 0) {
                             val note = "Boss, I have read " + targets.size + " messages. You have " + remaining + " more unread messages."
                             reply(note)
-                            speakIsaac(note)
                         }
                     }
                 }
