@@ -1108,6 +1108,9 @@ fun IsaacApp() {
     var taskPaused by remember { mutableStateOf(false) }
     var taskStopRequested by remember { mutableStateOf(false) }
     var taskName by remember { mutableStateOf("") }
+    val taskProgressPreferences = remember(context) {
+        context.getSharedPreferences("isaac_adaptive_task_progress", Context.MODE_PRIVATE)
+    }
     var skipCurrentStepOnContinue by remember { mutableStateOf(false) }
     var adaptiveTaskActive by remember { mutableStateOf(false) }
     val adaptiveTaskHistory = remember { mutableStateListOf<String>() }
@@ -1185,6 +1188,50 @@ fun IsaacApp() {
         }
     }
 
+    fun saveAdaptiveTaskProgress() {
+        val historyJson = JSONArray()
+        adaptiveTaskHistory.takeLast(24).forEach { historyJson.put(it) }
+        taskProgressPreferences.edit()
+            .putBoolean("active", adaptiveTaskActive)
+            .putString("goal", taskName)
+            .putString("history", historyJson.toString())
+            .apply()
+    }
+
+    fun clearAdaptiveTaskProgress() {
+        taskProgressPreferences.edit()
+            .remove("active")
+            .remove("goal")
+            .remove("history")
+            .apply()
+    }
+
+    LaunchedEffect(Unit) {
+        if (taskProgressPreferences.getBoolean("active", false)) {
+            val savedGoal = taskProgressPreferences.getString("goal", "").orEmpty()
+            if (savedGoal.isNotBlank()) {
+                taskName = savedGoal
+                adaptiveTaskHistory.clear()
+                val savedHistory = runCatching {
+                    JSONArray(taskProgressPreferences.getString("history", "[]"))
+                }.getOrNull()
+                if (savedHistory != null) {
+                    for (index in 0 until savedHistory.length()) {
+                        adaptiveTaskHistory.add(savedHistory.optString(index))
+                    }
+                }
+                adaptiveTaskActive = true
+                taskPaused = true
+                reply(
+                    "I restored your unfinished task after the app restarted. " +
+                        "It is safely paused. Say CONTINUE and I will inspect the current screen before resuming."
+                )
+            } else {
+                clearAdaptiveTaskProgress()
+            }
+        }
+    }
+
     fun showWorkspace(title: String, description: String) {
         workspace = "INFO"
         workspaceTitle = title
@@ -1195,6 +1242,7 @@ fun IsaacApp() {
         workspace = "WEB"
         workspaceTitle = title
         workspaceUrl = url
+        IsaacAccessibilityService.instance?.preferIsaacWindowForTask()
     }
 
     fun isIsaacControlOn(): Boolean =
@@ -1626,6 +1674,7 @@ fun IsaacApp() {
 
     fun openSettings() {
         workspace = "SETTINGS"
+        IsaacAccessibilityService.instance?.preferIsaacWindowForTask()
         reply("Your MUTEBI ISAAC AI application settings are open.")
     }
 
@@ -2097,7 +2146,7 @@ fun IsaacApp() {
                 return false
             }
 
-            val clicked = service.clickByText(target)
+            val clicked = service.clickByTextExact(target)
 
             if (!clicked) {
                 reply(
@@ -2482,6 +2531,150 @@ fun IsaacApp() {
     // then Brain replans from the real result.
     // -----------------------------------------------------
 
+    fun resolveTaskAppPackage(appName: String): String? {
+        val normalized = appName.trim().lowercase(Locale.ROOT)
+        val knownPackages = when {
+            normalized.contains("tiktok") -> listOf(
+                "com.zhiliaoapp.musically",
+                "com.ss.android.ugc.trill",
+                "com.zhiliaoapp.musically.go"
+            )
+            normalized.contains("youtube") -> listOf("com.google.android.youtube")
+            normalized.contains("whatsapp") -> listOf("com.whatsapp")
+            normalized.contains("chrome") || normalized == "browser" ->
+                listOf("com.android.chrome")
+            normalized.contains("chatgpt") -> listOf("com.openai.chatgpt")
+            normalized.contains("metatrader") || normalized == "mt5" ->
+                listOf("net.metaquotes.metatrader5")
+            else -> emptyList()
+        }
+        val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.queryIntentActivities(
+                launcherIntent,
+                PackageManager.ResolveInfoFlags.of(0L)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.queryIntentActivities(launcherIntent, 0)
+        }
+        val byKnownPackage = resolved.firstOrNull {
+            it.activityInfo?.packageName?.let { packageName ->
+                packageName in knownPackages
+            } == true
+        }?.activityInfo?.packageName
+        if (byKnownPackage != null) return byKnownPackage
+
+        return resolved.firstOrNull {
+            val label = runCatching {
+                it.loadLabel(context.packageManager).toString()
+            }.getOrDefault("")
+            label.equals(appName, true) || label.contains(appName, true)
+        }?.activityInfo?.packageName
+    }
+
+    suspend fun waitForActionEvidence(
+        action: HandsAction,
+        before: IsaacScreenSnapshot?
+    ): Pair<Boolean, String> {
+        val service = accessibilityService()
+            ?: return false to "Eyes is not connected."
+        val timeoutMs = if (action.name == "OPEN_APP") 10000L else 5000L
+        val startedAt = System.currentTimeMillis()
+
+        while (System.currentTimeMillis() - startedAt < timeoutMs) {
+            val after = service.captureSnapshot()
+
+            when (action.name) {
+                "OPEN_APP" -> {
+                    val app = action.target.trim()
+                    val appKey = app.lowercase(Locale.ROOT)
+                    val internalWorkspaceOpened =
+                        (appKey.contains("google") && workspace == "WEB" &&
+                            workspaceTitle.contains("GOOGLE", true)) ||
+                        (appKey.contains("tradingview") && workspace == "WEB" &&
+                            workspaceUrl.contains("tradingview.com", true)) ||
+                        (appKey.contains("settings") && workspace == "SETTINGS")
+                    if (internalWorkspaceOpened) {
+                        return true to "ISAAC opened the requested workspace."
+                    }
+
+                    val expectedPackage = resolveTaskAppPackage(app)
+                    if (expectedPackage != null &&
+                        expectedPackage in after.visiblePackages
+                    ) {
+                        return true to "Target app is visible: $expectedPackage"
+                    }
+
+                    if (appKey.contains("youtube") && workspace == "WEB" &&
+                        workspaceUrl.contains("youtube.com", true)
+                    ) {
+                        return true to "YouTube opened in the browser workspace."
+                    }
+                }
+
+                "OPEN_URL" -> {
+                    if (workspace == "WEB" &&
+                        workspaceUrl == action.target.trim()
+                    ) {
+                        return true to "The requested URL is open in the browser workspace."
+                    }
+                }
+
+                "SEARCH_WEB" -> {
+                    val expectedUrl = "https://www.google.com/search?q=" +
+                        Uri.encode(action.target.trim())
+                    if (workspace == "WEB" && workspaceUrl == expectedUrl) {
+                        return true to "The exact requested search URL is open."
+                    }
+                }
+
+                "TYPE_TEXT" -> {
+                    val exactText = action.target.trim()
+                    if (exactText.isNotBlank() &&
+                        (after.activeAppText.contains(exactText, true) ||
+                            after.focusedField.contains(exactText, true))
+                    ) {
+                        return true to "The exact requested text is visible in the focused field."
+                    }
+                }
+
+                "READ_SCREEN" -> {
+                    if (after.activeAppText.isNotBlank() &&
+                        !after.activeAppText.startsWith("I cannot access", true) &&
+                        !after.activeAppText.startsWith("No readable text", true)
+                    ) {
+                        return true to "Eyes returned readable screen content."
+                    }
+                }
+
+                "WAIT" -> return true to "The requested wait interval completed."
+
+                else -> {
+                    val fingerprintChanged = before != null &&
+                        after.fingerprint != before.fingerprint
+                    val observedContentOrScrollEvent = before != null &&
+                        after.revision > before.revision
+                    if (fingerprintChanged || observedContentOrScrollEvent) {
+                        return true to "The visible screen or accessibility state changed after the action."
+                    }
+                }
+            }
+
+            delay(300L)
+        }
+
+        return false to when (action.name) {
+            "OPEN_APP" -> "The requested app did not become visible."
+            "TYPE_TEXT" -> "Eyes could not confirm the exact text in the intended field."
+            "SEARCH_WEB" -> "The requested search URL was not confirmed."
+            "OPEN_URL" -> "The requested URL was not confirmed."
+            else -> "The screen did not show a verified result after the action."
+        }
+    }
+
     suspend fun verifyAdaptiveCompletion(
         visibleScreen: String,
         history: List<String>
@@ -2579,11 +2772,20 @@ fun IsaacApp() {
                                     visible phone screen, and the execution history.
                                     Understand both Luganda and English instructions.
                                     If the goal is in Luganda, interpret its meaning; form
-                                    accurate English search terms when useful, but preserve
-                                    the user's original intent and report in the selected language.
+                                    accurate English search terms only when the user has not
+                                    supplied exact search words. Never replace a specific query
+                                    with a guessed or related query.
 
                                     IMPORTANT: choose ONLY ONE next action per response.
-                                    Do not produce a multi-step list. For an in-app search, open the app, inspect it, click its visible search field, enter the user's exact search words with TYPE_TEXT, submit using the visible Search control, and inspect the results. If the user names YouTube or another installed app as the destination, use that app's own search interface instead of replacing it with a Google search. For MetaTrader requests, open MetaTrader and navigate using the labels actually visible on its screen. After that action
+                                    Do not produce a multi-step list. Preserve the exact search
+                                    phrase supplied by the user, including its words and order.
+                                    If the user names TikTok, YouTube, or another installed app,
+                                    open that exact app and use its own search interface. Never
+                                    send an in-app search to Google unless the user explicitly
+                                    asks for a web/Google search. If the app or search field is
+                                    not visible, inspect the screen again; do not guess a label.
+                                    For MetaTrader requests, use labels actually visible on its
+                                    screen. After that action
                                     is executed, the phone screen will be observed again
                                     and you will receive another planning turn.
 
@@ -2639,6 +2841,22 @@ fun IsaacApp() {
 
                 val hands = Hands(
                     HandsExecutor { action ->
+                        if (
+                            action.name in setOf("OPEN_APP", "SEARCH_WEB", "TYPE_TEXT", "CLICK") &&
+                            !TaskActionPolicy.isCompatibleWithGoal(
+                                taskName,
+                                action.name,
+                                action.target
+                            )
+                        ) {
+                            return@HandsExecutor HandsOutcome(
+                                HandsResult.FAILED,
+                                "I rejected this action because it does not match your original app or exact search words. Nothing was opened or typed."
+                            )
+                        }
+
+                        val serviceBefore = accessibilityService()
+                        val beforeSnapshot = serviceBefore?.captureSnapshot()
                         val command = if (action.target.isBlank()) {
                             action.name
                         } else {
@@ -2647,18 +2865,38 @@ fun IsaacApp() {
 
                         val executed = executeTaskAction(command)
                         when {
-                            executed -> HandsOutcome(
-                                HandsResult.DONE,
-                                "Action was dispatched. The screen will be observed again."
-                            )
                             taskPaused -> HandsOutcome(
                                 HandsResult.NEED_CONFIRMATION,
-                                "The action requires user assistance or confirmation."
+                                "The action needs your help or permission."
                             )
-                            else -> HandsOutcome(
+                            !executed -> HandsOutcome(
                                 HandsResult.FAILED,
-                                "The action could not be completed."
+                                "The action could not be dispatched."
                             )
+                            pendingAppLaunch != null -> {
+                                taskPaused = true
+                                HandsOutcome(
+                                    HandsResult.NEED_CONFIRMATION,
+                                    "Please confirm the app launch in ISAAC before I continue."
+                                )
+                            }
+                            else -> {
+                                val (verified, evidence) =
+                                    waitForActionEvidence(action, beforeSnapshot)
+                                if (verified) {
+                                    HandsOutcome(
+                                        HandsResult.DONE,
+                                        "Eyes verified the action result.",
+                                        eyesVerified = true,
+                                        evidence = evidence
+                                    )
+                                } else {
+                                    HandsOutcome(
+                                        HandsResult.FAILED,
+                                        evidence
+                                    )
+                                }
+                            }
                         }
                     }
                 )
@@ -2669,7 +2907,7 @@ fun IsaacApp() {
                 var consecutiveActionFailures = 0
 
                 while (
-                    cycle < 80 &&
+                    cycle < 100 &&
                     !taskStopRequested &&
                     !taskPaused &&
                     !finished
@@ -2686,7 +2924,8 @@ fun IsaacApp() {
                         break
                     }
 
-                    val visibleScreen = service.getScreenText()
+                    val screenSnapshot = service.captureSnapshot()
+                    val visibleScreen = screenSnapshot.activeAppText
                     val unusableScreen = visibleScreen.isBlank() ||
                         visibleScreen.contains(
                             "I cannot access the current screen",
@@ -2712,7 +2951,7 @@ fun IsaacApp() {
                             "ORIGINAL USER GOAL: $taskName. " +
                             "Continue toward this exact outcome. Choose exactly one safe next action based on the current screen.",
                         screenText = visibleScreen.take(10000),
-                        appName = null,
+                        appName = screenSnapshot.activePackage,
                         lastMessages = listOf(
                             "ORIGINAL USER GOAL: ${taskName}"
                         ) + recentHistory.takeLast(8)
@@ -2738,8 +2977,11 @@ fun IsaacApp() {
                                         SWIPE_LEFT, SWIPE_RIGHT, BACK, LONG_PRESS, DRAG:x1,y1,x2,y2, WAIT:seconds
                                      TYPE_TEXT:text for the focused non-sensitive search or text field,
                                         PAUSE_USER:reason, STOP_ALL_ACTIONS, TASK_COMPLETE.
-                                        Never return a list or tool call. Do not ask for clarification when the
-                                        original goal is already clear. Use PAUSE_USER only for required login,
+                                        Never return a list or tool call. Preserve the exact app named
+                                        in the original goal and never invent or paraphrase its search
+                                        phrase. A named app must not be replaced by Google search.
+                                        Do not ask for clarification when the original goal is clear.
+                                        Use PAUSE_USER only for required login,
                                         CAPTCHA, OTP, permission, or genuinely sensitive actions.
                                         """.trimIndent()
                                     )
@@ -2781,6 +3023,7 @@ fun IsaacApp() {
                     if (nextAction.isBlank() || nextAction.equals("UNKNOWN", true)) {
                         consecutivePlannerFailures++
                         adaptiveTaskHistory.add("Cycle $cycle: invalid planner response; automatic retry $consecutivePlannerFailures.")
+                        saveAdaptiveTaskProgress()
                         if (consecutivePlannerFailures >= 3) {
                             taskPaused = true
                             reply("The AI planner could not produce a valid next action after three automatic retries. Your original goal is saved. Check the AI connection; you do not need to type the task again.")
@@ -2789,6 +3032,8 @@ fun IsaacApp() {
                         delay(1200L)
                         continue
                     }
+
+                    consecutivePlannerFailures = 0
 
                     decision = decision.copy(
                         actions = listOf(nextAction),
@@ -2809,10 +3054,12 @@ fun IsaacApp() {
                             finished = true
                             adaptiveTaskActive = false
                             taskPaused = false
+                            clearAdaptiveTaskProgress()
                         } else {
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle: completion was not verified; continue checking."
                             )
+                            saveAdaptiveTaskProgress()
                             reply(
                                 "I cannot yet verify that the goal is complete. " +
                                     "I will continue checking instead of reporting success."
@@ -2868,7 +3115,7 @@ fun IsaacApp() {
                         HandsResult.DONE -> {
                             consecutiveActionFailures = 0
                             delay(1100L)
-                            val afterScreen = accessibilityService()?.getScreenText().orEmpty()
+                            val afterScreen = accessibilityService()?.captureSnapshot()?.activeAppText.orEmpty()
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle action: $nextAction\n" +
                                     "Result: ${outcome.message}\n" +
@@ -2877,6 +3124,7 @@ fun IsaacApp() {
                             while (adaptiveTaskHistory.size > 24) {
                                 adaptiveTaskHistory.removeAt(0)
                             }
+                            saveAdaptiveTaskProgress()
                         }
 
                         HandsResult.NEED_CONFIRMATION -> {
@@ -2886,6 +3134,7 @@ fun IsaacApp() {
                                 "SAFETY PAUSE: ${outcome.message}\n" +
                                     "Please handle this step yourself, then say CONTINUE."
                             )
+                            saveAdaptiveTaskProgress()
                             break
                         }
 
@@ -2894,6 +3143,7 @@ fun IsaacApp() {
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle action failed: $nextAction. ${outcome.message}"
                             )
+                            saveAdaptiveTaskProgress()
                             if (consecutiveActionFailures >= 3) {
                                 taskPaused = true
                                 skipCurrentStepOnContinue = false
@@ -2912,14 +3162,14 @@ fun IsaacApp() {
                 }
 
                 if (
-                    cycle >= 80 &&
+                    cycle >= 100 &&
                     !finished &&
                     !taskStopRequested &&
                     !taskPaused
                 ) {
                     taskPaused = true
                     reply(
-                        "The task reached its 80-action safety limit. Your goal and progress are saved; resume when ready."
+                        "The task reached its 100-action safety limit. Your goal and progress are saved; resume when ready."
                     )
                 }
 
@@ -2943,6 +3193,11 @@ fun IsaacApp() {
                     skipCurrentStepOnContinue = false
                     taskStopRequested = false
                     taskPaused = false
+                }
+                if (adaptiveTaskActive) {
+                    saveAdaptiveTaskProgress()
+                } else {
+                    clearAdaptiveTaskProgress()
                 }
             }
         }
@@ -2977,6 +3232,7 @@ fun IsaacApp() {
         taskPaused = false
         taskStopRequested = false
         skipCurrentStepOnContinue = false
+        saveAdaptiveTaskProgress()
 
         reply(
             "I understand your goal:\n$cleanTask\n\n" +
@@ -2996,6 +3252,7 @@ fun IsaacApp() {
             taskPaused = false
             taskStopRequested = false
             skipCurrentStepOnContinue = false
+            saveAdaptiveTaskProgress()
             reply("Resuming your original goal. I will inspect the current screen before choosing the next action.")
             startAdaptiveTaskExecution()
             return
@@ -3035,6 +3292,7 @@ fun IsaacApp() {
     fun stopLongTask() {
         taskStopRequested = true
         taskPaused = false
+        clearAdaptiveTaskProgress()
 
         if (!taskRunning) {
             adaptiveTaskActive = false

@@ -10,8 +10,28 @@ import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+data class IsaacScreenSnapshot(
+    val activePackage: String?,
+    val visiblePackages: List<String>,
+    val text: String,
+    val activeAppText: String,
+    val focusedField: String,
+    val revision: Long,
+    val fingerprint: String
+)
 
 class IsaacAccessibilityService : AccessibilityService() {
+
+    @Volatile
+    private var lastActivePackage: String? = null
+
+    @Volatile
+    private var lastInteractedPackage: String? = null
+
+    private val packageRevisions = ConcurrentHashMap<String, AtomicLong>()
 
     companion object {
         @Volatile
@@ -25,7 +45,35 @@ class IsaacAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Screen information is read when Isaac requests it.
+        if (event == null) return
+
+        val eventPackage = event.packageName?.toString()
+        if (!eventPackage.isNullOrBlank() && eventPackage != packageName) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                lastActivePackage = eventPackage
+                if (lastInteractedPackage != null &&
+                    lastInteractedPackage != eventPackage
+                ) {
+                    lastInteractedPackage = null
+                }
+            } else if (lastActivePackage == null) {
+                lastActivePackage = eventPackage
+            }
+        }
+
+        if (!eventPackage.isNullOrBlank() && eventPackage != packageName) {
+            when (event.eventType) {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                AccessibilityEvent.TYPE_VIEW_SCROLLED,
+                AccessibilityEvent.TYPE_VIEW_FOCUSED,
+                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                    packageRevisions
+                        .computeIfAbsent(eventPackage) { AtomicLong(0L) }
+                        .incrementAndGet()
+                }
+            }
+        }
     }
 
     override fun onInterrupt() {
@@ -71,29 +119,120 @@ class IsaacAccessibilityService : AccessibilityService() {
     // ISAAC EYES: READ THE CURRENT PHONE SCREEN
     // =========================================================
 
-    fun getScreenText(): String {
-        // In split-screen mode Android can expose more than one interactive
-        // window. Read every available window so Isaac can inspect the app
-        // beside it, not only whichever pane currently has keyboard focus.
+    fun captureSnapshot(): IsaacScreenSnapshot {
         val roots = getApplicationWindowRoots()
+        if (roots.isEmpty()) {
+            val unavailable = "I cannot access the current screen."
+            return IsaacScreenSnapshot(
+                activePackage = null,
+                visiblePackages = emptyList(),
+                text = unavailable,
+                activeAppText = "",
+                focusedField = "",
+                revision = 0L,
+                fingerprint = unavailable.hashCode().toString()
+            )
+        }
 
-        if (roots.isEmpty()) return "I cannot access the current screen."
+        val packages = roots.mapNotNull {
+            it.packageName?.toString()?.takeIf { name -> name.isNotBlank() }
+        }.distinct()
 
         val collected = linkedSetOf<String>()
+        val textByPackage = linkedMapOf<String, LinkedHashSet<String>>()
+        val focusByPackage = linkedMapOf<String, String>()
         try {
             roots.forEach { root ->
-                collected.add("APP WINDOW: ${root.packageName ?: "unknown"}")
-                collectText(root, collected)
+                val windowPackage = root.packageName?.toString().orEmpty()
+                val windowText = textByPackage.getOrPut(windowPackage) {
+                    linkedSetOf<String>()
+                }
+                windowText.add("APP WINDOW: ${windowPackage.ifBlank { "unknown" }}")
+                collectText(root, windowText)
+                collected.addAll(windowText)
+
+                describeFocusedField(root).takeIf { it.isNotBlank() }?.let {
+                    focusByPackage[windowPackage] = it
+                }
             }
         } catch (_: Exception) {
-            return "I had trouble reading this screen."
+            // A window can be replaced while Android is exposing its tree.
         } finally {
             roots.forEach { root -> releaseNode(root) }
         }
 
-        return collected.joinToString("\n").take(12000).ifBlank {
+        val visibleText = collected.joinToString("\n").take(12000).ifBlank {
             "No readable text was found in the visible app windows."
         }
+        val activePackage = lastActivePackage?.takeIf { it in packages }
+            ?: packages.firstOrNull { it != packageName }
+            ?: packages.firstOrNull()
+        val activeLines = activePackage?.let { active ->
+            textByPackage[active]
+                ?.filterNot { it.startsWith("APP WINDOW:", true) }
+                .orEmpty()
+        }.orEmpty()
+        val activeAppText = if (activeLines.isEmpty()) {
+            ""
+        } else {
+            (listOf("APP WINDOW: $activePackage") + activeLines)
+                .joinToString("\n")
+                .take(10000)
+        }
+        val focusedField = activePackage?.let { focusByPackage[it] }.orEmpty()
+        val revision = activePackage?.let {
+            packageRevisions[it]?.get() ?: 0L
+        } ?: 0L
+        // Fingerprint only the app ISAAC is currently operating. Updates to
+        // ISAAC's own chat pane must never count as progress in another app.
+        val fingerprint = (
+            (activePackage ?: "") + "|" + activeAppText + "|" + focusedField
+            ).hashCode().toString()
+
+        return IsaacScreenSnapshot(
+            activePackage = activePackage,
+            visiblePackages = packages,
+            text = visibleText,
+            activeAppText = activeAppText,
+            focusedField = focusedField,
+            revision = revision,
+            fingerprint = fingerprint
+        )
+    }
+
+    private fun describeFocusedField(root: AccessibilityNodeInfo): String {
+        val focused = try {
+            root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        } catch (_: Exception) {
+            null
+        } ?: return ""
+
+        return try {
+            val hint = if (Build.VERSION.SDK_INT >= 26) {
+                focused.hintText?.toString().orEmpty()
+            } else {
+                ""
+            }
+            listOf(
+                focused.packageName?.toString().orEmpty(),
+                focused.viewIdResourceName.orEmpty(),
+                hint,
+                focused.text?.toString().orEmpty(),
+                focused.contentDescription?.toString().orEmpty()
+            ).map { it.trim() }.filter { it.isNotBlank() }
+                .joinToString(" ")
+        } catch (_: Exception) {
+            ""
+        } finally {
+            releaseNode(focused)
+        }
+    }
+
+    fun getScreenText(): String = captureSnapshot().text
+
+    fun preferIsaacWindowForTask() {
+        lastActivePackage = packageName
+        lastInteractedPackage = packageName
     }
 
     private fun collectText(
@@ -114,6 +253,35 @@ class IsaacAccessibilityService : AccessibilityService() {
 
                 if (!description.isNullOrBlank()) {
                     collected.add(description)
+                }
+
+                val hint = if (Build.VERSION.SDK_INT >= 26) {
+                    node.hintText?.toString()?.trim().orEmpty()
+                } else {
+                    ""
+                }
+                val stateDescription = if (Build.VERSION.SDK_INT >= 30) {
+                    node.stateDescription?.toString()?.trim().orEmpty()
+                } else {
+                    ""
+                }
+                if (node.isClickable || node.isEditable || node.isCheckable ||
+                    node.isSelected || stateDescription.isNotBlank()
+                ) {
+                    val state = listOf(
+                        node.className?.toString().orEmpty(),
+                        node.viewIdResourceName.orEmpty(),
+                        hint,
+                        stateDescription,
+                        if (node.isEnabled) "enabled" else "disabled",
+                        if (node.isSelected) "selected" else "",
+                        if (node.isCheckable && node.isChecked) "checked" else "",
+                        text.orEmpty(),
+                        description.orEmpty()
+                    ).map { it.trim() }.filter { it.isNotBlank() }
+                    if (state.isNotEmpty()) {
+                        collected.add("UI STATE: " + state.joinToString(" "))
+                    }
                 }
             }
 
@@ -147,9 +315,23 @@ class IsaacAccessibilityService : AccessibilityService() {
         val externalRoots = roots.filter {
             it.packageName?.toString() != packageName
         }
-        // When another app is open, never type into Isaac's own chat composer
-        // just because it happens to retain keyboard focus.
-        val targetRoots = externalRoots.ifEmpty { roots }
+        // Keep typing inside the app whose control was most recently selected.
+        // If no target was selected, use the active external app only when it
+        // is unambiguous. Never guess between multiple app windows.
+        val preferredPackage = lastInteractedPackage ?: lastActivePackage
+        val preferredRoots = preferredPackage?.let { expected ->
+            roots.filter { it.packageName?.toString() == expected }
+        }.orEmpty()
+        val targetRoots = when {
+            preferredRoots.isNotEmpty() -> preferredRoots
+            externalRoots.size == 1 -> externalRoots
+            externalRoots.isEmpty() -> roots
+            else -> emptyList()
+        }
+        if (targetRoots.isEmpty()) {
+            roots.forEach { releaseNode(it) }
+            return false
+        }
 
         try {
             for (windowRoot in targetRoots) {
@@ -250,6 +432,41 @@ class IsaacAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * Task-mode click: exact visible label only, in the active external app
+     * (or the only external app window). It deliberately does not use a
+     * fuzzy substring fallback that could select a different control.
+     */
+    fun clickByTextExact(targetText: String): Boolean {
+        val target = targetText.trim()
+        if (target.isBlank()) return false
+
+        val roots = getApplicationWindowRoots()
+        if (roots.isEmpty()) return false
+
+        val externalRoots = roots.filter {
+            it.packageName?.toString() != packageName
+        }
+        val preferredPackage = lastActivePackage
+        val activeRoots = preferredPackage?.let { active ->
+            roots.filter { it.packageName?.toString() == active }
+        }.orEmpty()
+        val targetRoots = when {
+            activeRoots.isNotEmpty() -> activeRoots
+            externalRoots.size == 1 -> externalRoots
+            externalRoots.isEmpty() -> roots
+            else -> emptyList()
+        }
+
+        return try {
+            targetRoots.any { findAndClick(it, target, true) }
+        } catch (_: Exception) {
+            false
+        } finally {
+            roots.forEach { root -> releaseNode(root) }
+        }
+    }
+
     private fun findAndClick(
         node: AccessibilityNodeInfo?,
         target: String,
@@ -266,13 +483,20 @@ class IsaacAccessibilityService : AccessibilityService() {
                 val description =
                     node.contentDescription?.toString()
                         ?.trim().orEmpty()
+                val hint = if (Build.VERSION.SDK_INT >= 26) {
+                    node.hintText?.toString()?.trim().orEmpty()
+                } else {
+                    ""
+                }
 
                 val matches = if (exactOnly) {
                     nodeText.equals(target, true) ||
-                        description.equals(target, true)
+                        description.equals(target, true) ||
+                        hint.equals(target, true)
                 } else {
                     nodeText.contains(target, true) ||
-                        description.contains(target, true)
+                        description.contains(target, true) ||
+                        hint.contains(target, true)
                 }
 
                 if (matches && node.isEnabled) {
@@ -298,7 +522,10 @@ class IsaacAccessibilityService : AccessibilityService() {
                             releaseNode(current)
                             candidate = null
 
-                            if (clicked) return true
+                            if (clicked) {
+                                lastInteractedPackage = node.packageName?.toString()
+                                return true
+                            }
 
                             break
                         }
@@ -319,7 +546,10 @@ class IsaacAccessibilityService : AccessibilityService() {
                     // accessibility action. A bounded tap at the visible node's
                     // centre is the fallback; the task coordinator verifies the
                     // resulting screen before continuing.
-                    if (tapNodeCenter(node)) return true
+                    if (tapNodeCenter(node)) {
+                        lastInteractedPackage = node.packageName?.toString()
+                        return true
+                    }
                 }
             }
 

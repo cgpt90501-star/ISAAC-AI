@@ -43,7 +43,13 @@ data class HandsAction(
 
 data class HandsOutcome(
     val result: HandsResult,
-    val message: String
+    val message: String,
+    /**
+     * DONE is accepted only when Eyes has checked the resulting phone state.
+     * Dispatching a tap or launch request alone is not completion evidence.
+     */
+    val eyesVerified: Boolean = false,
+    val evidence: String = ""
 )
 
 /**
@@ -201,6 +207,8 @@ class Hands(
             activeJob = currentJob
         }
 
+        val verifiedEvidence = mutableListOf<String>()
+
         try {
 
             for ((index, rawAction) in actions.withIndex()) {
@@ -306,8 +314,19 @@ class Hands(
                     }
 
                     HandsResult.DONE -> {
+                        if (!outcome.eyesVerified) {
+                            return HandsOutcome(
+                                HandsResult.FAILED,
+                                "Eyes did not verify the result of ${action.name}; " +
+                                    "the action was not marked complete."
+                            )
+                        }
+                        verifiedEvidence.add(
+                            outcome.evidence.ifBlank { "${action.name} changed the observed screen." }
+                        )
                         onProgress(
-                            "Completed: ${action.name}"
+                            "Verified by Eyes: ${action.name}" +
+                                if (outcome.evidence.isBlank()) "" else " — ${outcome.evidence}"
                         )
                     }
                 }
@@ -315,7 +334,9 @@ class Hands(
 
             return HandsOutcome(
                 HandsResult.DONE,
-                "All Brain instructions executed successfully."
+                "All Brain instructions were executed and verified by Eyes.",
+                eyesVerified = verifiedEvidence.isNotEmpty(),
+                evidence = verifiedEvidence.joinToString("; ")
             )
 
         } catch (e: CancellationException) {
@@ -403,6 +424,21 @@ class Hands(
         )
     }
 
+    private fun extractAppTarget(instruction: String): String {
+        val match = Regex(
+            """(?i)\b(?:open|launch|start|go\s+to|switch\s+to)\s+(?:the\s+)?(.+?)(?=\s+(?:and|then|to|for|with)\b|[,!?\.]|$)"""
+        ).find(instruction)?.groupValues?.getOrNull(1)?.trim()
+
+        if (match.isNullOrBlank()) return instruction
+
+        return match
+            .removeSuffix(" app")
+            .removeSuffix(" application")
+            .removeSuffix(" browser")
+            .trim()
+            .ifBlank { instruction }
+    }
+
     /**
      * Standardize action names.
      */
@@ -424,7 +460,8 @@ class Hands(
 
         return when (actionName) {
 
-            "OPEN_APP",
+            "OPEN_APP" -> extractAppTarget(instruction)
+
             "CLOSE_APP",
             "SEARCH",
             "SEND_MESSAGE",
