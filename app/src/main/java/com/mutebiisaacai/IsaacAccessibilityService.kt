@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -130,6 +131,97 @@ class IsaacAccessibilityService : AccessibilityService() {
     // =========================================================
     // ISAAC HANDS: FIND AND CLICK SCREEN ELEMENTS
     // =========================================================
+
+    /**
+     * Enter text only into the currently focused, visible, non-password
+     * editable field. Isaac never guesses which field should receive text.
+     */
+    fun typeText(value: String): Boolean {
+        if (value.isBlank()) return false
+        val roots = getApplicationWindowRoots()
+        if (roots.isEmpty()) return false
+
+        try {
+            for (windowRoot in roots) {
+                val focused = try {
+                    windowRoot.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                } catch (_: Exception) {
+                    null
+                }
+
+                if (focused != null) {
+                    try {
+                        if (focused.isVisibleToUser && focused.isEnabled &&
+                            focused.isEditable && !focused.isPassword
+                        ) {
+                            val arguments = Bundle().apply {
+                                putCharSequence(
+                                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                                    value
+                                )
+                            }
+                            return focused.performAction(
+                                AccessibilityNodeInfo.ACTION_SET_TEXT,
+                                arguments
+                            )
+                        }
+                        if (focused.isPassword) return false
+                    } catch (_: Exception) {
+                        return false
+                    } finally {
+                        releaseNode(focused)
+                    }
+                }
+
+                val editable = findFocusedEditable(windowRoot) ?: continue
+                try {
+                    if (editable.isPassword) return false
+                    val arguments = Bundle().apply {
+                        putCharSequence(
+                            AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                            value
+                        )
+                    }
+                    return editable.performAction(
+                        AccessibilityNodeInfo.ACTION_SET_TEXT,
+                        arguments
+                    )
+                } catch (_: Exception) {
+                    return false
+                } finally {
+                    releaseNode(editable)
+                }
+            }
+        } finally {
+            roots.forEach { releaseNode(it) }
+        }
+        return false
+    }
+
+    private fun findFocusedEditable(
+        node: AccessibilityNodeInfo?
+    ): AccessibilityNodeInfo? {
+        if (node == null) return null
+        try {
+            if (node.isVisibleToUser && node.isEnabled &&
+                node.isEditable && node.isFocused
+            ) {
+                return AccessibilityNodeInfo.obtain(node)
+            }
+            for (index in 0 until node.childCount) {
+                val child = node.getChild(index) ?: continue
+                val found = try {
+                    findFocusedEditable(child)
+                } finally {
+                    releaseNode(child)
+                }
+                if (found != null) return found
+            }
+        } catch (_: Exception) {
+            return null
+        }
+        return null
+    }
 
     fun clickByText(targetText: String): Boolean {
         val target = targetText.trim()
