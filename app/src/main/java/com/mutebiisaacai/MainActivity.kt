@@ -4764,7 +4764,7 @@ fun IsaacApp() {
     }
 
     // Dialog is drawn over the current screen; it does not replace the workspace.
-    if (pendingMessageReply != null && pendingMessageReplyText.isNotBlank()) {
+    if (pendingMessageReply != null) {
         val target = pendingMessageReply!!
         AlertDialog(
             onDismissRequest = {
@@ -4772,9 +4772,29 @@ fun IsaacApp() {
                 pendingMessageReplyText = ""
             },
             title = { Text("Confirm reply to " + target.sender, color = Gold) },
-            text = { Text(pendingMessageReplyText, color = Color.White) },
+            text = {
+                Column {
+                    Text("Review the reply before sending. You can type here if the main composer is hidden.", color = Color.LightGray)
+                    Spacer(Modifier.height(8.dp))
+                    TextField(
+                        value = pendingMessageReplyText,
+                        onValueChange = { pendingMessageReplyText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Write your reply...") },
+                        colors = TextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedContainerColor = Color(0xFF242424),
+                            unfocusedContainerColor = Color(0xFF242424),
+                            cursorColor = Gold
+                        )
+                    )
+                }
+            },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(
+                    enabled = pendingMessageReplyText.isNotBlank(),
+                    onClick = {
                     if (IsaacMessageReaderStore.sendReply(context, target.id, pendingMessageReplyText)) {
                         reply("Boss, your reply was handed to " + target.appName + " using its quick-reply action.")
                         speakIsaac("Reply sent, boss.")
