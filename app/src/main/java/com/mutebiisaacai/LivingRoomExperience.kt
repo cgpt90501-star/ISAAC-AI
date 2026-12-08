@@ -45,6 +45,7 @@ private val LivingBackground = Color(0xFF07111F)
 private val LivingPanel = Color(0xD9162638)
 
 @Composable
+// This composable is the single replacement UI mounted at the existing LIVING_ROOM route.
 fun IsaacThreeRoomExperience(
     mode: String,
     onModeChange: (String) -> Unit,
