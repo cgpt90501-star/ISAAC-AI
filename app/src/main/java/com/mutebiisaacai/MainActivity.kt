@@ -3290,6 +3290,7 @@ fun IsaacApp() {
     fun stopLongTask() {
         taskStopRequested = true
         taskPaused = false
+        clearAdaptiveTaskProgress()
 
         if (!taskRunning) {
             adaptiveTaskActive = false
