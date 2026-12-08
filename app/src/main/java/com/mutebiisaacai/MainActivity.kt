@@ -8,10 +8,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Path
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -70,16 +73,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.coroutines.tasks.await
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import androidx.core.content.ContextCompat
+import java.io.ByteArrayInputStream
+import java.util.zip.ZipInputStream
+import javax.xml.parsers.DocumentBuilderFactory
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 private val Gold = Color(0xFFFFD700)
 private val Black = Color(0xFF050505)
@@ -87,7 +96,6 @@ private val DarkBox = Color(0xFF111111)
 private val GoldDark = Color(0xFF332A13)
 
 private const val GROQ_MODEL = "openai/gpt-oss-20b"
-private const val GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 data class Msg(val text: String, val isMe: Boolean)
 
@@ -903,14 +911,6 @@ fun IsaacApp() {
         }
     }
 
-    val groqClient = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
-
     var input by remember { mutableStateOf("") }
 
     var workspace by remember {
@@ -1029,22 +1029,54 @@ fun IsaacApp() {
     }
 
     val messages = remember {
-        mutableStateListOf(
-            Msg(
-                "Welcome! I am Isaac, your AI assistant created by Mutebi Isaac. How can I help you?",
-                false
-            )
-        )
+        mutableStateListOf<Msg>().apply {
+            val saved = runCatching { JSONArray(preferences.getString("chat_history", "[]")) }.getOrNull()
+            if (saved != null) {
+                for (index in 0 until saved.length()) {
+                    val item = saved.optJSONObject(index) ?: continue
+                    val text = item.optString("text")
+                    if (text.isNotBlank()) add(Msg(text, item.optBoolean("isMe")))
+                }
+            }
+            if (isEmpty()) add(Msg("Welcome! I am Isaac, your AI assistant created by Mutebi Isaac. How can I help you?", false))
+        }
+    }
+
+    LaunchedEffect(messages.size) {
+        val saved = JSONArray()
+        messages.takeLast(100).forEach { saved.put(JSONObject().put("text", it.text).put("isMe", it.isMe)) }
+        preferences.edit().putString("chat_history", saved.toString()).apply()
     }
 
     val chatState = rememberLazyListState()
-    val taskSteps = remember { mutableStateListOf<String>() }
+    val taskSteps = remember {
+        mutableStateListOf<String>().apply {
+            val saved = runCatching { JSONArray(preferences.getString("pending_task_steps", "[]")) }.getOrNull()
+            if (saved != null) for (index in 0 until saved.length()) {
+                val step = saved.optString(index)
+                if (step.isNotBlank()) add(step)
+            }
+        }
+    }
 
-    var currentTaskStep by remember { mutableIntStateOf(0) }
+    var currentTaskStep by remember {
+        mutableIntStateOf(preferences.getInt("pending_task_step", 0).coerceIn(0, taskSteps.size))
+    }
     var taskRunning by remember { mutableStateOf(false) }
-    var taskPaused by remember { mutableStateOf(false) }
+    var taskPaused by remember { mutableStateOf(taskSteps.isNotEmpty() && currentTaskStep < taskSteps.size) }
     var taskStopRequested by remember { mutableStateOf(false) }
-    var taskName by remember { mutableStateOf("") }
+    var taskName by remember { mutableStateOf(preferences.getString("pending_task_name", "") ?: "") }
+
+    LaunchedEffect(taskSteps.size, currentTaskStep, taskPaused, taskName) {
+        val saved = JSONArray()
+        taskSteps.forEach { saved.put(it) }
+        preferences.edit()
+            .putString("pending_task_steps", saved.toString())
+            .putInt("pending_task_step", currentTaskStep)
+            .putBoolean("pending_task_paused", taskPaused)
+            .putString("pending_task_name", taskName)
+            .apply()
+    }
     var skipCurrentStepOnContinue by remember { mutableStateOf(false) }
     var currentTime by remember { mutableStateOf("") }
     var currentDate by remember { mutableStateOf("") }
@@ -1135,67 +1167,33 @@ fun IsaacApp() {
         conversation: JSONArray,
         maxTokens: Int = 2048
     ): String {
-        val apiKey = BuildConfig.GROQ_KEY.trim()
+        val auth = FirebaseAuth.getInstance()
+        if (auth.currentUser == null) auth.signInAnonymously().await()
 
-        if (apiKey.isBlank()) {
-            throw IllegalStateException(
-                "GROQ_KEY is missing. Add GROQ_KEY to your GitHub repository secrets and rebuild the APK."
-            )
-        }
-
-        val payload = JSONObject()
-            .put("model", GROQ_MODEL)
-            .put("messages", conversation)
-            .put("temperature", 0.7)
-            .put("max_tokens", maxTokens)
-            .toString()
-
-        val request = Request.Builder()
-            .url(GROQ_URL)
-            .addHeader("Authorization", "Bearer $apiKey")
-            .addHeader("Content-Type", "application/json")
-            .post(
-                payload.toRequestBody(
-                    "application/json; charset=utf-8".toMediaType()
+        val safeMessages = buildList {
+            for (index in 0 until conversation.length()) {
+                val item = conversation.optJSONObject(index) ?: continue
+                add(
+                    mapOf(
+                        "role" to item.optString("role", "user"),
+                        "content" to item.optString("content")
+                    )
                 )
-            )
-            .build()
-
-        return withContext(Dispatchers.IO) {
-            groqClient.newCall(request).execute().use { response ->
-                val responseBody = response.body?.string().orEmpty()
-
-                if (!response.isSuccessful) {
-                    val errorMessage = try {
-                        JSONObject(responseBody)
-                            .optJSONObject("error")
-                            ?.optString("message")
-                            ?.takeIf { it.isNotBlank() }
-                    } catch (_: Exception) {
-                        null
-                    }
-
-                    throw IllegalStateException(
-                        errorMessage ?: "Groq returned HTTP ${response.code}."
-                    )
-                }
-
-                val content = JSONObject(responseBody)
-                    .getJSONArray("choices")
-                    .getJSONObject(0)
-                    .getJSONObject("message")
-                    .optString("content")
-                    .trim()
-
-                if (content.isBlank()) {
-                    throw IllegalStateException(
-                        "Groq returned an empty answer."
-                    )
-                }
-
-                content
             }
         }
+        if (safeMessages.isEmpty()) throw IllegalArgumentException("There is no message to send.")
+
+        val result = FirebaseFunctions.getInstance("us-central1")
+            .getHttpsCallable("chat")
+            .call(mapOf("messages" to safeMessages, "maxTokens" to maxTokens.coerceIn(64, 2048)))
+            .await()
+
+        val data = result.data as? Map<*, *>
+        val content = data?.get("content") as? String
+        if (content.isNullOrBlank()) {
+            throw IllegalStateException("The secure AI service returned an empty answer.")
+        }
+        return content.trim()
     }
 
     fun createChatConversation(): JSONArray {
