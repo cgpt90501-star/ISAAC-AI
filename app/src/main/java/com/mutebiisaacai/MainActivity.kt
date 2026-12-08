@@ -1213,6 +1213,22 @@ fun IsaacApp() {
     var roomEmotion by remember { mutableStateOf("NEUTRAL") }
     var uploadedFileName by remember { mutableStateOf("") }
     var uploadedFileContext by remember { mutableStateOf("") }
+    var openMediaPickerRequested by remember { mutableStateOf(false) }
+
+    val videoCaptureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val capturedUri = result.data?.data
+            if (capturedUri != null) {
+                uploadedFileName = "Recorded video"
+                uploadedFileContext = "Video captured and returned by the camera: $capturedUri"
+                Toast.makeText(context, "Video returned to the Editing Studio.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Camera closed. If the recording was saved to Gallery, choose it from Files.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     var ttsReady by remember { mutableStateOf(false) }
 
@@ -1946,6 +1962,27 @@ fun IsaacApp() {
         }
         reply("I could not find an available camera app on this phone.")
         return false
+    }
+
+    fun recordVideo(): Boolean {
+        val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
+        }
+        return try {
+            if (intent.resolveActivity(context.packageManager) == null) {
+                reply("I could not find a video camera app on this phone.")
+                false
+            } else {
+                livingRoomMode = "EDITING"
+                workspace = "LIVING_ROOM"
+                videoCaptureLauncher.launch(intent)
+                reply("Opening video recording. Stop the recording to return here.")
+                true
+            }
+        } catch (e: Exception) {
+            reply("I could not open video recording: ${e.localizedMessage ?: "unknown error"}")
+            false
+        }
     }
 
     fun openSearch(query: String) {
@@ -3476,6 +3513,21 @@ fun IsaacApp() {
         }
 
         when {
+            lower in listOf("open my files", "open files", "open gallery", "choose media", "select a photo", "select a video") -> {
+                livingRoomMode = "EDITING"
+                workspace = "LIVING_ROOM"
+                openMediaPickerRequested = true
+                reply("Opening your selected media and files.")
+                input = ""
+                return
+            }
+
+            lower.contains("record video") || lower.contains("take a video") || lower.contains("start video recording") -> {
+                recordVideo()
+                input = ""
+                return
+            }
+
             lower in listOf("go to research room", "open research room", "research room", "research living room") -> {
                 livingRoomMode = "RESEARCH"
                 workspace = "LIVING_ROOM"
@@ -3865,6 +3917,13 @@ fun IsaacApp() {
         }
     }
 
+    LaunchedEffect(openMediaPickerRequested) {
+        if (openMediaPickerRequested) {
+            openMediaPickerRequested = false
+            filePickerLauncher.launch(arrayOf("*/*"))
+        }
+    }
+
     // -----------------------------------------------------
     // VOICE RECOGNITION
     // -----------------------------------------------------
@@ -4170,6 +4229,7 @@ fun IsaacApp() {
             onVoiceInput = { requestIsaacVoiceInput(false) },
             onResearchVoiceInput = { requestIsaacVoiceInput(true) },
             onCamera = { openCamera() },
+            onRecordVideo = { recordVideo() },
             onChooseMedia = { filePickerLauncher.launch(arrayOf("*/*")) },
             onBack = { workspace = "HOME" },
             onSit = { setRoomAction("SITTING") },
