@@ -167,9 +167,18 @@ class IsaacAccessibilityService : AccessibilityService() {
         val activePackage = lastActivePackage?.takeIf { it in packages }
             ?: packages.firstOrNull { it != packageName }
             ?: packages.firstOrNull()
-        val activeAppText = activePackage?.let {
-            textByPackage[it]?.joinToString("\n")
-        }.orEmpty().take(10000)
+        val activeLines = activePackage?.let { active ->
+            textByPackage[active]
+                ?.filterNot { it.startsWith("APP WINDOW:", true) }
+                .orEmpty()
+        }.orEmpty()
+        val activeAppText = if (activeLines.isEmpty()) {
+            ""
+        } else {
+            (listOf("APP WINDOW: $activePackage") + activeLines)
+                .joinToString("\n")
+                .take(10000)
+        }
         val focusedField = activePackage?.let { focusByPackage[it] }.orEmpty()
         val revision = activePackage?.let {
             packageRevisions[it]?.get() ?: 0L
