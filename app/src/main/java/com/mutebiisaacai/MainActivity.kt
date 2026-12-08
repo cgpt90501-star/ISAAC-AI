@@ -1059,117 +1059,6 @@ fun IsaacApp() {
         }
     }
 
-    fun openNotificationListenerSettings() {
-        try {
-            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
-            Toast.makeText(context, "Notification access settings are unavailable on this device.", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    fun readIncomingMessage(message: IsaacIncomingMessage) {
-        val content = message.text.ifBlank { "This notification from " + message.appName + " did not include a readable message preview." }
-        val spoken = "Boss, a message from " + message.sender + " on " + message.appName + ". " + content
-        reply(spoken)
-        speakIsaac(spoken)
-        IsaacMessageReaderStore.markRead(context, message.id)
-    }
-
-    fun processCommunicationCommand(command: String) {
-        coroutineScope.launch {
-            val decision = communicationBrain.think(
-                BrainRequest(
-                    instruction = command,
-                    lastMessages = messageReaderMessages.take(5).map {
-                        it.appName + " / " + it.sender + ": " + it.text
-                    }
-                )
-            )
-            when (decision.intent) {
-                BrainIntent.READ_MESSAGES -> {
-                    val unread = IsaacMessageReaderStore.messages.value.filter { !it.isRead }
-                    val targets = if (command.contains("all", true) || command.contains("messages", true)) unread.take(8)
-                        else listOfNotNull(unread.firstOrNull() ?: IsaacMessageReaderStore.messages.value.firstOrNull())
-                    if (targets.isEmpty()) {
-                        val message = "Boss, you have no unread message previews at the moment."
-                        reply(message)
-                        speakIsaac(message)
-                    } else {
-                        targets.forEach { readIncomingMessage(it) }
-                        val remaining = (unread.size - targets.size).coerceAtLeast(0)
-                        if (remaining > 0) {
-                            val note = "Boss, I have read " + targets.size + " messages. You have " + remaining + " more unread messages."
-                            reply(note)
-                            speakIsaac(note)
-                        }
-                    }
-                }
-                BrainIntent.SUMMARIZE_MESSAGES -> {
-                    val unread = IsaacMessageReaderStore.messages.value.filter { !it.isRead }.take(20)
-                    if (unread.isEmpty()) {
-                        val message = "Boss, there are no unread message previews to summarize."
-                        reply(message)
-                        speakIsaac(message)
-                    } else {
-                        val sourceText = unread.joinToString("\n") {
-                            "App: " + it.appName + " | Sender: " + it.sender + " | Message: " + it.text
-                        }
-                        try {
-                            val summaryRequest = JSONArray()
-                                .put(JSONObject().put("role", "system").put("content", "Summarize the supplied phone notification previews accurately. Group by sender or app, identify questions and clear action items, do not invent missing context, and state when a notification has no message preview. Address the user as boss."))
-                                .put(JSONObject().put("role", "user").put("content", sourceText))
-                            val summary = requestGroqResponse(summaryRequest, maxTokens = 420)
-                            reply(summary)
-                            speakIsaac(summary)
-                        } catch (_: Exception) {
-                            val localSummary = "Boss, you have " + unread.size + " unread notification previews. " +
-                                unread.take(5).joinToString(". ") { it.appName + ", " + it.sender + ": " + it.text.take(100) }
-                            reply(localSummary)
-                            speakIsaac(localSummary)
-                        }
-                    }
-                }
-                BrainIntent.REPLY_MESSAGE -> {
-                    val target = IsaacMessageReaderStore.latestUnread()
-                        ?: IsaacMessageReaderStore.messages.value.firstOrNull()
-                    if (target == null) {
-                        reply("Boss, I cannot find a recent message to reply to.")
-                    } else if (!target.canReply) {
-                        reply("Boss, " + target.appName + " did not provide a supported quick-reply action for this notification. I will not open the app or send anything without your direction.")
-                    } else {
-                        val draft = command.replace(
-                            Regex("(?i)^(please\\s+)?(tell him|tell her|reply(?:\\s+to\\s+[^,]+)?|send him|send her)(?:\\s+that)?[,:; ]*"),
-                            ""
-                        ).trim()
-                        pendingMessageReply = target
-                        pendingMessageReplyText = draft
-                        if (draft.isBlank()) {
-                            reply("Boss, what would you like me to tell " + target.sender + "?")
-                        } else {
-                            val prompt = "Boss, I prepared this reply to " + target.sender + ": " + draft + ". Say 'send it' to send, or 'cancel reply' to discard it."
-                            reply(prompt)
-                            speakIsaac(prompt)
-                        }
-                    }
-                }
-                BrainIntent.PLAY_MEDIA -> {
-                    val media = IsaacMessageReaderStore.latestWithMedia()
-                    if (media == null) {
-                        val message = "Boss, I cannot find a video attachment that Android has made available to Second Self. Some apps show only a video notification preview, not the actual video file."
-                        reply(message)
-                        speakIsaac(message)
-                    } else {
-                        selectedMessageMediaUri = media.mediaUri
-                        workspace = "MESSAGE_MEDIA"
-                        reply("Boss, I am opening the accessible video in your Working Space.")
-                        speakIsaac("Boss, I am preparing the video in your Working Space.")
-                    }
-                }
-                else -> Unit
-            }
-        }
-    }
-
     fun detectEmotion(text: String): String {
         val value = text.lowercase(Locale.getDefault())
 
@@ -1419,6 +1308,117 @@ fun IsaacApp() {
             }
         }
         throw lastError ?: IllegalStateException("Groq request failed without an error detail.")
+    }
+
+    fun openNotificationListenerSettings() {
+        try {
+            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Notification access settings are unavailable on this device.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun readIncomingMessage(message: IsaacIncomingMessage) {
+        val content = message.text.ifBlank { "This notification from " + message.appName + " did not include a readable message preview." }
+        val spoken = "Boss, a message from " + message.sender + " on " + message.appName + ". " + content
+        reply(spoken)
+        speakIsaac(spoken)
+        IsaacMessageReaderStore.markRead(context, message.id)
+    }
+
+    fun processCommunicationCommand(command: String) {
+        coroutineScope.launch {
+            val decision = communicationBrain.think(
+                BrainRequest(
+                    instruction = command,
+                    lastMessages = messageReaderMessages.take(5).map {
+                        it.appName + " / " + it.sender + ": " + it.text
+                    }
+                )
+            )
+            when (decision.intent) {
+                BrainIntent.READ_MESSAGES -> {
+                    val unread = IsaacMessageReaderStore.messages.value.filter { !it.isRead }
+                    val targets = if (command.contains("all", true) || command.contains("messages", true)) unread.take(8)
+                        else listOfNotNull(unread.firstOrNull() ?: IsaacMessageReaderStore.messages.value.firstOrNull())
+                    if (targets.isEmpty()) {
+                        val message = "Boss, you have no unread message previews at the moment."
+                        reply(message)
+                        speakIsaac(message)
+                    } else {
+                        targets.forEach { readIncomingMessage(it) }
+                        val remaining = (unread.size - targets.size).coerceAtLeast(0)
+                        if (remaining > 0) {
+                            val note = "Boss, I have read " + targets.size + " messages. You have " + remaining + " more unread messages."
+                            reply(note)
+                            speakIsaac(note)
+                        }
+                    }
+                }
+                BrainIntent.SUMMARIZE_MESSAGES -> {
+                    val unread = IsaacMessageReaderStore.messages.value.filter { !it.isRead }.take(20)
+                    if (unread.isEmpty()) {
+                        val message = "Boss, there are no unread message previews to summarize."
+                        reply(message)
+                        speakIsaac(message)
+                    } else {
+                        val sourceText = unread.joinToString("\n") {
+                            "App: " + it.appName + " | Sender: " + it.sender + " | Message: " + it.text
+                        }
+                        try {
+                            val summaryRequest = JSONArray()
+                                .put(JSONObject().put("role", "system").put("content", "Summarize the supplied phone notification previews accurately. Group by sender or app, identify questions and clear action items, do not invent missing context, and state when a notification has no message preview. Address the user as boss."))
+                                .put(JSONObject().put("role", "user").put("content", sourceText))
+                            val summary = requestGroqResponse(summaryRequest, maxTokens = 420)
+                            reply(summary)
+                            speakIsaac(summary)
+                        } catch (_: Exception) {
+                            val localSummary = "Boss, you have " + unread.size + " unread notification previews. " +
+                                unread.take(5).joinToString(". ") { it.appName + ", " + it.sender + ": " + it.text.take(100) }
+                            reply(localSummary)
+                            speakIsaac(localSummary)
+                        }
+                    }
+                }
+                BrainIntent.REPLY_MESSAGE -> {
+                    val target = IsaacMessageReaderStore.latestUnread()
+                        ?: IsaacMessageReaderStore.messages.value.firstOrNull()
+                    if (target == null) {
+                        reply("Boss, I cannot find a recent message to reply to.")
+                    } else if (!target.canReply) {
+                        reply("Boss, " + target.appName + " did not provide a supported quick-reply action for this notification. I will not open the app or send anything without your direction.")
+                    } else {
+                        val draft = command.replace(
+                            Regex("(?i)^(please\\s+)?(tell him|tell her|reply(?:\\s+to\\s+[^,]+)?|send him|send her)(?:\\s+that)?[,:; ]*"),
+                            ""
+                        ).trim()
+                        pendingMessageReply = target
+                        pendingMessageReplyText = draft
+                        if (draft.isBlank()) {
+                            reply("Boss, what would you like me to tell " + target.sender + "?")
+                        } else {
+                            val prompt = "Boss, I prepared this reply to " + target.sender + ": " + draft + ". Say 'send it' to send, or 'cancel reply' to discard it."
+                            reply(prompt)
+                            speakIsaac(prompt)
+                        }
+                    }
+                }
+                BrainIntent.PLAY_MEDIA -> {
+                    val media = IsaacMessageReaderStore.latestWithMedia()
+                    if (media == null) {
+                        val message = "Boss, I cannot find a video attachment that Android has made available to Second Self. Some apps show only a video notification preview, not the actual video file."
+                        reply(message)
+                        speakIsaac(message)
+                    } else {
+                        selectedMessageMediaUri = media.mediaUri
+                        workspace = "MESSAGE_MEDIA"
+                        reply("Boss, I am opening the accessible video in your Working Space.")
+                        speakIsaac("Boss, I am preparing the video in your Working Space.")
+                    }
+                }
+                else -> Unit
+            }
+        }
     }
 
     fun createChatConversation(): JSONArray {
