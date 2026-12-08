@@ -3341,6 +3341,14 @@ fun IsaacApp() {
 
         val lower = cmd.lowercase(Locale.getDefault())
 
+        if (lower in listOf("test yourself", "run self test", "start self test", "test isaac", "check yourself")) {
+            messages.add(Msg(cmd, true))
+            reply("Opening ISAAC Self-Test Lab. Review the test permissions and press Start Self-Test when you are ready.")
+            input = ""
+            context.startActivity(Intent(context, SelfTestActivity::class.java))
+            return
+        }
+
         if (lower in listOf("stop task", "cancel task", "stop")) {
             messages.add(Msg(cmd, true))
             stopLongTask()
@@ -5025,6 +5033,7 @@ fun IsaacApp() {
 
             val shortcuts = listOf(
                 DockShortcut("live_diagnostics", "🔗") { showLiveDiagnosticBridge = true },
+                DockShortcut("self_test", "🧪") { context.startActivity(Intent(context, SelfTestActivity::class.java)) },
                 DockShortcut("settings", "⚙") { openSettings() },
                 DockShortcut("camera", "📷") { openCamera() },
                 DockShortcut("search", "🔍") {
