@@ -262,6 +262,9 @@ class IsaacNotificationListenerService : NotificationListenerService() {
                 else -> "NORMAL"
             }
 
+            val isMessageNotification = messageBundles?.isNotEmpty() == true ||
+                notification.category == Notification.CATEGORY_MESSAGE || replyAction != null
+
             val message = IsaacIncomingMessage(
                 id = id,
                 packageName = sbn.packageName,
@@ -279,10 +282,10 @@ class IsaacNotificationListenerService : NotificationListenerService() {
             if (announce && isNew &&
                 prefs.getBoolean("message_reader_announcements", true)
             ) {
-                val announcement = if (body.isBlank()) {
-                    "Boss, you have a new notification from " + appLabel + ". Would you like me to check it?"
+                val announcement = if (isMessageNotification) {
+                    "Boss, you have a new message from " + appLabel + ". Would you like me to read it?"
                 } else {
-                    "Boss, you have a new message notification from " + appLabel + ". Would you like me to read it?"
+                    "Boss, you have a new notification from " + appLabel + ". Would you like me to check it?"
                 }
                 if (speechReady) speakAnnouncement(announcement)
                 else if (queuedAnnouncements.size < 5) queuedAnnouncements.addLast(announcement)
