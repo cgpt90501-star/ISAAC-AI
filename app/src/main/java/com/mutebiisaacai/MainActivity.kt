@@ -498,6 +498,49 @@ private fun IsaacLivingRoomScreen(
 // WORKING SPACE SETTINGS POPUP
 // ---------------------------------------------------------
 
+private data class WorkspaceExtraSetting(
+    val category: String, val key: String, val title: String,
+    val description: String, val defaultEnabled: Boolean = true
+)
+
+private val workspaceExtraSettings = listOf(
+    WorkspaceExtraSetting("Home display", "ws_home_brand", "Show Isaac branding", "Show the MUTEBI ISAAC AI heading."),
+    WorkspaceExtraSetting("Home display", "ws_home_ready", "Show ready indicator", "Show the assistant readiness badge."),
+    WorkspaceExtraSetting("Home display", "ws_home_clock", "Show live clock", "Show the local-time clock card."),
+    WorkspaceExtraSetting("Home display", "ws_home_date", "Show date", "Show the date beneath the clock."),
+    WorkspaceExtraSetting("Home display", "ws_home_greeting", "Show welcome greeting", "Show the personal greeting section."),
+    WorkspaceExtraSetting("Home display", "ws_home_talk", "Show Talk to Isaac", "Show the main voice-command button."),
+    WorkspaceExtraSetting("Home display", "ws_home_status", "Show status cards", "Show AI and phone-control status cards."),
+    WorkspaceExtraSetting("Home display", "ws_home_tagline", "Show home tagline", "Show the short footer message."),
+    WorkspaceExtraSetting("Workspace layout", "ws_border", "Show workspace border", "Show the outline around the main working area."),
+    WorkspaceExtraSetting("Workspace layout", "ws_rounding", "Rounded workspace corners", "Use rounded corners on the working area."),
+    WorkspaceExtraSetting("Workspace layout", "ws_compact_padding", "Compact workspace padding", "Give content more usable room."),
+    WorkspaceExtraSetting("Workspace layout", "ws_menu", "Show workspace menu", "Show the three-dot workspace menu."),
+    WorkspaceExtraSetting("Workspace layout", "ws_dock", "Show app dock", "Show pinned and installed app shortcuts."),
+    WorkspaceExtraSetting("Workspace layout", "ws_bottom_nav", "Show bottom navigation", "Show Home, Chart, History and Settings."),
+    WorkspaceExtraSetting("Workspace layout", "ws_composer", "Show message composer", "Show the text and voice command bar."),
+    WorkspaceExtraSetting("Conversation", "ws_copy_controls", "Show copy controls", "Keep copy actions in the workspace menu."),
+    WorkspaceExtraSetting("Conversation", "ws_task_status", "Show task progress", "Show active task and thinking indicators."),
+    WorkspaceExtraSetting("Conversation", "ws_sender_labels", "Show sender labels", "Keep YOU and ISAAC labels visible."),
+    WorkspaceExtraSetting("Conversation", "ws_compact_messages", "Compact message spacing", "Reduce vertical space between messages."),
+    WorkspaceExtraSetting("Conversation", "ws_message_cards", "Use message cards", "Keep responses inside readable cards."),
+    WorkspaceExtraSetting("Conversation", "ws_auto_scroll", "Auto-scroll responses", "Move to the newest response automatically."),
+    WorkspaceExtraSetting("Conversation", "ws_keep_scroll", "Preserve scroll position", "Avoid jumping while older content is read.", false),
+    WorkspaceExtraSetting("Conversation", "ws_input_hint", "Show input guidance", "Keep helpful guidance near the command field."),
+    WorkspaceExtraSetting("Browser and media", "ws_research_upload", "Show research attachment button", "Allow files to be attached in research view."),
+    WorkspaceExtraSetting("Browser and media", "ws_page_swipe", "Enable page swipe navigation", "Allow supported horizontal swipe navigation."),
+    WorkspaceExtraSetting("Browser and media", "ws_browser_zoom", "Allow browser zoom", "Keep pinch zoom available in web content."),
+    WorkspaceExtraSetting("Browser and media", "ws_page_title", "Show page title", "Show the current page title in the workspace."),
+    WorkspaceExtraSetting("Browser and media", "ws_browser_controls", "Show browser controls", "Keep available browser controls visible."),
+    WorkspaceExtraSetting("Browser and media", "ws_image_preview", "Show image previews", "Show available image previews in content."),
+    WorkspaceExtraSetting("Browser and media", "ws_media_fit", "Fit media to workspace", "Prefer media sizing that uses the available panel."),
+    WorkspaceExtraSetting("Accessibility and performance", "ws_large_targets", "Larger touch targets", "Prefer larger tap areas for supported controls."),
+    WorkspaceExtraSetting("Accessibility and performance", "ws_reduce_motion", "Reduce motion", "Prefer reduced optional animation and movement.", false),
+    WorkspaceExtraSetting("Accessibility and performance", "ws_confirm_launch", "Confirm app launches", "Request confirmation before opening an installed app.", false),
+    WorkspaceExtraSetting("Accessibility and performance", "ws_quiet_status", "Quiet status messages", "Reduce repeated progress messages during tasks."),
+    WorkspaceExtraSetting("Accessibility and performance", "ws_pause_refresh", "Pause background refresh", "Pause automatic updates while saving battery or data.", false)
+)
+
 @Composable
 private fun WorkingSpaceSettingsDialog(
     size: Int, onSizeChange: (Int) -> Unit,
@@ -517,6 +560,8 @@ private fun WorkingSpaceSettingsDialog(
     showCopyControls: Boolean, onShowCopyControlsChange: (Boolean) -> Unit,
     showResearchUpload: Boolean, onShowResearchUploadChange: (Boolean) -> Unit,
     extendedScroll: Boolean, onExtendedScrollChange: (Boolean) -> Unit,
+    advancedSettings: Map<String, Boolean>,
+    onAdvancedSettingChange: (String, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -582,6 +627,18 @@ private fun WorkingSpaceSettingsDialog(
                 WorkspaceSettingSwitch("Show copy controls", "Keep copy actions available in the Working Space menu", showCopyControls, onShowCopyControlsChange)
                 WorkspaceSettingSwitch("Show Research attachment plus", "Show only a plus icon inside the browser/research view", showResearchUpload, onShowResearchUploadChange)
                 WorkspaceSettingSwitch("Extended screen scrolling", "Use a longer swipe distance for phone navigation", extendedScroll, onExtendedScrollChange)
+                Spacer(Modifier.height(12.dp))
+                Text("8. ADVANCED WORKSPACE CONTROLS · 35 SETTINGS", color = Gold, fontWeight = FontWeight.Bold)
+                Text("Choose which parts of the workspace remain visible and how the panels behave.", color = Color.LightGray, fontSize = 10.sp)
+                workspaceExtraSettings.groupBy { it.category }.forEach { (category, settings) ->
+                    Spacer(Modifier.height(7.dp))
+                    Text(category.uppercase(), color = Gold, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    settings.forEach { setting ->
+                        WorkspaceSettingSwitch(setting.title, setting.description, advancedSettings[setting.key] ?: setting.defaultEnabled) { enabled ->
+                            onAdvancedSettingChange(setting.key, enabled)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)) {
                     Text("SAVE AND CLOSE", fontWeight = FontWeight.Bold)
@@ -732,6 +789,12 @@ fun IsaacApp() {
             "isaac_workspace_preferences",
             Context.MODE_PRIVATE
         )
+    }
+    val advancedWorkspaceSettings = remember { mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(Unit) {
+        workspaceExtraSettings.forEach { setting ->
+            advancedWorkspaceSettings[setting.key] = preferences.getBoolean(setting.key, setting.defaultEnabled)
+        }
     }
 
     var workspaceSize by remember {
@@ -3541,9 +3604,9 @@ fun IsaacApp() {
                     .clip(RoundedCornerShape(displayCornerRadius.dp))
                     .background(selectedWorkspaceBackground())
                     .border(
-                        if (displayShowWorkspaceBorder) displayBorderWidth.dp else 0.dp,
-                        if (displayShowWorkspaceBorder) displayAccentColor else Color.Transparent,
-                        RoundedCornerShape(displayCornerRadius.dp)
+                        if (displayShowWorkspaceBorder && (advancedWorkspaceSettings["ws_border"] ?: true)) displayBorderWidth.dp else 0.dp,
+                        if (displayShowWorkspaceBorder && (advancedWorkspaceSettings["ws_border"] ?: true)) displayAccentColor else Color.Transparent,
+                        RoundedCornerShape(if (advancedWorkspaceSettings["ws_rounding"] == false) 0.dp else displayCornerRadius.dp)
                     )
                     .combinedClickable(
                         onClick = {},
@@ -3566,7 +3629,7 @@ fun IsaacApp() {
                             ).show()
                         }
                     )
-                    .padding(10.dp)
+                    .padding(if (advancedWorkspaceSettings["ws_compact_padding"] == true) 4.dp else 10.dp)
             ) {
                 if (workspaceBackgroundUri.isNotBlank()) {
                     AndroidView(
@@ -3593,7 +3656,7 @@ fun IsaacApp() {
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Row(
+                            if (advancedWorkspaceSettings["ws_home_brand"] != false) Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -3613,7 +3676,7 @@ fun IsaacApp() {
                                         letterSpacing = 1.sp
                                     )
                                 }
-                                Box(
+                                if (advancedWorkspaceSettings["ws_home_ready"] != false) Box(
                                     Modifier
                                         .clip(RoundedCornerShape(50))
                                         .background(Color(0xFF153526))
@@ -3628,7 +3691,7 @@ fun IsaacApp() {
                                 }
                             }
 
-                            Column(
+                            if (advancedWorkspaceSettings["ws_home_clock"] != false) Column(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(23.dp))
@@ -3664,7 +3727,7 @@ fun IsaacApp() {
                                     fontWeight = FontWeight.Light,
                                     fontFamily = FontFamily.SansSerif
                                 )
-                                Text(
+                                if (advancedWorkspaceSettings["ws_home_date"] != false) Text(
                                     currentDate,
                                     color = Color(0xFFB7C7DC),
                                     fontSize = 12.sp,
@@ -3685,7 +3748,7 @@ fun IsaacApp() {
                                 )
                             }
 
-                            Row(
+                            if (advancedWorkspaceSettings["ws_home_greeting"] != false) Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -3720,7 +3783,7 @@ fun IsaacApp() {
                                 }
                             }
 
-                            Button(
+                            if (advancedWorkspaceSettings["ws_home_talk"] != false) Button(
                                 onClick = {
                                     microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 },
@@ -3734,7 +3797,7 @@ fun IsaacApp() {
                                 Text("🎙   TALK TO ISAAC", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                             }
 
-                            Row(
+                            if (advancedWorkspaceSettings["ws_home_status"] != false) Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -3775,7 +3838,7 @@ fun IsaacApp() {
                                 }
                             }
 
-                            Text(
+                            if (advancedWorkspaceSettings["ws_home_tagline"] != false) Text(
                                 "Your assistant. Your workspace. Your day.",
                                 color = Color(0xFF9A9A9A),
                                 fontSize = 10.sp,
@@ -3799,7 +3862,7 @@ fun IsaacApp() {
                                     fontSize = 15.sp,
                                     modifier = Modifier.weight(1f)
                                 )
-                                if (workspaceShowResearchUpload) {
+                                if (workspaceShowResearchUpload && advancedWorkspaceSettings["ws_research_upload"] != false) {
                                     Box(
                                         Modifier
                                             .size(34.dp)
@@ -3975,10 +4038,10 @@ fun IsaacApp() {
                     }
                 }
 
-                Box(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
+                if (advancedWorkspaceSettings["ws_menu"] != false) Box(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
                     Text("⋮", color = Gold, fontSize = 27.sp, modifier = Modifier.clickable { showWorkspaceMenu = true }.padding(horizontal = 8.dp, vertical = 2.dp))
                     DropdownMenu(expanded = showWorkspaceMenu, onDismissRequest = { showWorkspaceMenu = false }, modifier = Modifier.background(Color(0xFF202020))) {
-                        if (workspaceShowCopyControls) {
+                        if (workspaceShowCopyControls && advancedWorkspaceSettings["ws_copy_controls"] != false) {
                             DropdownMenuItem(
                                 text = { Text("Copy conversation", color = Color.White) },
                                 onClick = {
@@ -4011,7 +4074,7 @@ fun IsaacApp() {
                 }
 
                 // Task status remains visible without replacing the workspace.
-                if (taskRunning || taskPaused || isThinking) {
+                if ((taskRunning || taskPaused || isThinking) && advancedWorkspaceSettings["ws_task_status"] != false) {
                     Column(
                         Modifier
                             .align(Alignment.BottomCenter)
@@ -4264,7 +4327,7 @@ fun IsaacApp() {
                 }
             }
 
-            if (!compactSplitWindow && workspace != "SETTINGS" && workspaceSize < 20) {
+            if (!compactSplitWindow && workspace != "SETTINGS" && workspaceSize < 20 && advancedWorkspaceSettings["ws_dock"] != false) {
             Spacer(Modifier.height(8.dp))
 
             // -------------------------------------------------
@@ -4315,7 +4378,7 @@ fun IsaacApp() {
             // MESSAGE INPUT
             // -------------------------------------------------
 
-            if (workspaceSize < 20 || workspace == "SETTINGS") Row(
+            if ((workspaceSize < 20 || workspace == "SETTINGS") && advancedWorkspaceSettings["ws_composer"] != false) Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -4384,7 +4447,7 @@ fun IsaacApp() {
                 }
             }
 
-            if (!compactSplitWindow && workspace != "SETTINGS" && workspaceSize < 20) {
+            if (!compactSplitWindow && workspace != "SETTINGS" && workspaceSize < 20 && advancedWorkspaceSettings["ws_bottom_nav"] != false) {
             // -------------------------------------------------
             // BOTTOM NAVIGATION
             // -------------------------------------------------
@@ -4433,7 +4496,7 @@ fun IsaacApp() {
     }
 
     if (showUpdatesPage) {
-        UpdatesNewsPage(dataSaver = workspaceDataSaver, refreshInterval = workspaceRefreshInterval, keepOpen = workspaceKeepUpdatesOpen, onBack = { showUpdatesPage = false })
+        UpdatesNewsPage(dataSaver = workspaceDataSaver || advancedWorkspaceSettings["ws_pause_refresh"] == true, refreshInterval = workspaceRefreshInterval, keepOpen = workspaceKeepUpdatesOpen, onBack = { showUpdatesPage = false })
     }
 
     // Dialog is drawn over the current screen; it does not replace the workspace.
@@ -4472,6 +4535,11 @@ fun IsaacApp() {
             onShowResearchUploadChange = { workspaceShowResearchUpload = it },
             extendedScroll = workspaceExtendedScroll,
             onExtendedScrollChange = { workspaceExtendedScroll = it },
+            advancedSettings = advancedWorkspaceSettings,
+            onAdvancedSettingChange = { key, enabled ->
+                advancedWorkspaceSettings[key] = enabled
+                preferences.edit().putBoolean(key, enabled).apply()
+            },
             onDismiss = {
                 showWorkspaceSettings = false
             }
