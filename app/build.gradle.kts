@@ -5,7 +5,6 @@ plugins {
     id("com.google.gms.google-services")
 }
 
-val groqKey = System.getenv("GROQ_KEY") ?: ""
 
 android {
     namespace = "com.mutebi.isaacai"
@@ -18,7 +17,6 @@ android {
         versionCode = 2
         versionName = "1.1"
 
-        buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
     }
 
     buildTypes {
@@ -50,11 +48,18 @@ dependencies {
 
     // Firebase - ONLY AppCheck, NO firebase-ai (NO Gemini)
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
-    implementation("com.google.firebase:firebase-appcheck-debug")
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-functions")
 
     // Groq needs this - THIS WAS MISSING
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+
+    // On-device OCR for PDFs and images selected by the user.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+
+    testImplementation("junit:junit:4.13.2")
 
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("androidx.compose.ui:ui")
