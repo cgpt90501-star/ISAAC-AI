@@ -532,11 +532,16 @@ private fun WorkingSpaceSettingsDialog(
                 }
                 HorizontalDivider(color = GoldDark)
                 Spacer(Modifier.height(10.dp))
-                Text("1. WORKSPACE SIZE · LEVEL $size / 6", color = Gold, fontWeight = FontWeight.Bold)
+                Text("1. WORKSPACE SIZE · LEVEL $size / 20", color = Gold, fontWeight = FontWeight.Bold)
                 Text("Choose how much room the Working Space receives.", color = Color.LightGray, fontSize = 11.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    (1..6).forEach { level -> SettingsSmallChoice(level.toString(), size == level) { onSizeChange(level) } }
-                }
+                Text("Increase the workspace to level 20 for an expanded video and reading view.", color = Color.LightGray, fontSize = 11.sp)
+                Slider(
+                    value = size.toFloat(),
+                    onValueChange = { onSizeChange(it.toInt().coerceIn(1, 20)) },
+                    valueRange = 1f..20f,
+                    steps = 18
+                )
+                Text("LEVEL $size / 20", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Spacer(Modifier.height(10.dp))
                 Text("2. BACKGROUND COLOUR", color = Gold, fontWeight = FontWeight.Bold)
                 SettingsChoiceRow(listOf("Black", "White", "Black and Gold", "Orange"), backgroundName, onBackgroundChange)
@@ -730,7 +735,7 @@ fun IsaacApp() {
     }
 
     var workspaceSize by remember {
-        mutableIntStateOf(preferences.getInt("workspace_size", 4).coerceIn(1, 6))
+        mutableIntStateOf(preferences.getInt("workspace_size", 4).coerceIn(1, 20))
     }
     var workspaceBackgroundUri by remember { mutableStateOf(preferences.getString("workspace_background_uri", "") ?: "") }
     var workspaceBackgroundDim by remember { mutableFloatStateOf(preferences.getFloat("workspace_background_dim", 0.35f).coerceIn(0f, 0.75f)) }
@@ -1344,11 +1349,12 @@ fun IsaacApp() {
 
     fun openDiscoveredApp(app: InstalledApp): Boolean {
         return try {
-            val launchIntent = Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_LAUNCHER)
-                component = app.componentName
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(app.packageName)
+                ?: Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    component = app.componentName
+                }
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
             val metrics = context.resources.displayMetrics
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
@@ -3358,15 +3364,13 @@ fun IsaacApp() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.queryIntentActivities(
                     launcherIntent,
-                    PackageManager.ResolveInfoFlags.of(
-                        PackageManager.MATCH_ALL.toLong()
-                    )
+                    PackageManager.ResolveInfoFlags.of(0L)
                 )
             } else {
                 @Suppress("DEPRECATION")
                 pm.queryIntentActivities(
                     launcherIntent,
-                    PackageManager.MATCH_ALL
+                    0
                 )
             }
 
@@ -3413,7 +3417,9 @@ fun IsaacApp() {
             }
         }
 
-        discoveredApps.distinctBy { it.componentName }
+        // One installed package may publish several launcher activities.
+        // Show one entry per app package to prevent duplicate app tiles.
+        discoveredApps.distinctBy { it.packageName }
             .sortedBy { it.label.lowercase(Locale.getDefault()) }
     }
 
@@ -3639,8 +3645,8 @@ fun IsaacApp() {
                                 Text(
                                     currentTime,
                                     color = Color.White,
-                                    fontSize = 54.sp,
-                                    lineHeight = 58.sp,
+                                    fontSize = 40.sp,
+                                    lineHeight = 44.sp,
                                     fontWeight = FontWeight.Light,
                                     fontFamily = FontFamily.SansSerif
                                 )
@@ -4058,7 +4064,7 @@ fun IsaacApp() {
             // LOWER CHAT AND LIVING ROOM PANELS
             // -------------------------------------------------
 
-            if (workspace != "SETTINGS") Row(
+            if (workspace != "SETTINGS" && workspaceSize < 20) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(if (compactSplitWindow) 0.5f else if (workspaceFocusMode) 0.55f else 0.88f),
