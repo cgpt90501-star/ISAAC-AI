@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
@@ -72,19 +73,64 @@ class IsaacAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** A compact, current accessibility snapshot for Brain/planner context. */
+    /** Monotonic revision used to detect whether Android reported a screen change. */
+    fun getScreenRevision(): Long = screenRevision.get()
+
+    /**
+     * A compact accessibility snapshot across all retrievable interactive windows.
+     * This lets ISAAC inspect both sides of split-screen and visible system/IME
+     * windows instead of reading only rootInActiveWindow.
+     */
     fun getScreenSnapshot(): String {
-        val root = try { rootInActiveWindow } catch (_: Exception) { null }
-            ?: return "ACTIVE_WINDOW_UNAVAILABLE"
         val lines = linkedSetOf<String>()
+        var inspectedWindows = 0
+
         try {
-            lines.add("PACKAGE: ${root.packageName ?: "unknown"}")
-            collectSnapshot(root, lines, 0)
+            val visibleWindows = try {
+                windows.sortedWith(
+                    compareByDescending<AccessibilityWindowInfo> { it.isActive }
+                        .thenByDescending { it.isFocused }
+                )
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            for (window in visibleWindows) {
+                val root = try { window.root } catch (_: Exception) { null }
+                    ?: continue
+                try {
+                    val packageName = root.packageName?.toString().orEmpty()
+                        .ifBlank { "unknown" }
+                    lines.add(
+                        "WINDOW id=${window.id} type=${window.type} " +
+                            "active=${window.isActive} focused=${window.isFocused} " +
+                            "PACKAGE: $packageName"
+                    )
+                    collectSnapshot(root, lines, 0)
+                    inspectedWindows++
+                } finally {
+                    releaseNode(root)
+                }
+                if (lines.sumOf { it.length } >= 16000) break
+            }
         } catch (_: Exception) {
             lines.add("SCREEN_CHANGED_DURING_INSPECTION")
-        } finally {
-            releaseNode(root)
         }
+
+        // Some OEMs return no window list even when the active root is available.
+        if (inspectedWindows == 0) {
+            val root = try { rootInActiveWindow } catch (_: Exception) { null }
+                ?: return "ACTIVE_WINDOW_UNAVAILABLE"
+            try {
+                lines.add("ACTIVE WINDOW PACKAGE: ${root.packageName ?: "unknown"}")
+                collectSnapshot(root, lines, 0)
+            } catch (_: Exception) {
+                lines.add("SCREEN_CHANGED_DURING_INSPECTION")
+            } finally {
+                releaseNode(root)
+            }
+        }
+
         return lines.joinToString("\n").take(16000)
             .ifBlank { "NO_ACCESSIBLE_ELEMENTS" }
     }
