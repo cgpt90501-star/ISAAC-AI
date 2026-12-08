@@ -17,7 +17,7 @@ object TaskUnderstandingEngine {
         val research = listOf("research", "compare sources", "latest", "current information", "find evidence")
             .any { text.contains(it) }
         val media = listOf("video", "image", "picture", "photo", "audio", "make me laugh", "watch")
-            .any(text::contains)
+            .any { text.contains(it) }
         val phoneAction = listOf("open ", "tap ", "click ", "send ", "play ", "search ", "scroll ")
             .any { text.startsWith(it) }
         val question = text.startsWith("what ") || text.startsWith("how ") ||
