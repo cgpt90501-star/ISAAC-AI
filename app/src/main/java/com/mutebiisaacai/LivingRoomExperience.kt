@@ -103,34 +103,36 @@ fun IsaacThreeRoomExperience(
 
         Spacer(Modifier.height(10.dp))
 
-        when (activeMode) {
-            "RESEARCH" -> ResearchRoom(
-                isListening = isListening,
-                onResearchVoiceInput = onResearchVoiceInput,
-                onVoiceInput = onVoiceInput
-            )
-            "EDITING" -> EditingRoom(
-                selectedMediaName = selectedMediaName,
-                onCamera = onCamera,
-                onChooseMedia = onChooseMedia,
-                onVoiceInput = onVoiceInput
-            )
-            else -> ConversationRoom(
-                isListening = isListening,
-                action = action,
-                lampOn = lampOn,
-                tvOn = tvOn,
-                fanOn = fanOn,
-                onVoiceInput = onVoiceInput,
-                onSit = onSit,
-                onStand = onStand,
-                onWave = onWave,
-                onDance = onDance,
-                onTvToggle = onTvToggle,
-                onLightToggle = onLightToggle,
-                onFanToggle = onFanToggle,
-                onSofa = onSofa
-            )
+        Box(modifier = Modifier.weight(1f)) {
+            when (activeMode) {
+                "RESEARCH" -> ResearchRoom(
+                    isListening = isListening,
+                    onResearchVoiceInput = onResearchVoiceInput,
+                    onVoiceInput = onVoiceInput
+                )
+                "EDITING" -> EditingRoom(
+                    selectedMediaName = selectedMediaName,
+                    onCamera = onCamera,
+                    onChooseMedia = onChooseMedia,
+                    onVoiceInput = onVoiceInput
+                )
+                else -> ConversationRoom(
+                    isListening = isListening,
+                    action = action,
+                    lampOn = lampOn,
+                    tvOn = tvOn,
+                    fanOn = fanOn,
+                    onVoiceInput = onVoiceInput,
+                    onSit = onSit,
+                    onStand = onStand,
+                    onWave = onWave,
+                    onDance = onDance,
+                    onTvToggle = onTvToggle,
+                    onLightToggle = onLightToggle,
+                    onFanToggle = onFanToggle,
+                    onSofa = onSofa
+                )
+            }
         }
     }
 }
