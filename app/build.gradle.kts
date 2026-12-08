@@ -15,8 +15,9 @@ android {
         applicationId = "com.mutebi.isaacai"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = 4
+        versionName = "1.3"
 
         buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
     }
