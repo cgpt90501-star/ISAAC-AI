@@ -1346,7 +1346,14 @@ fun IsaacApp() {
                         reply(message)
                         speakIsaac(message)
                     } else {
-                        targets.forEach { readIncomingMessage(it) }
+                        val spokenMessages = targets.joinToString(". ") { item ->
+                            "From " + item.sender + " on " + item.appName + ": " +
+                                item.text.ifBlank { "No readable preview was supplied." }
+                        }
+                        val spoken = "Boss, here are your messages. " + spokenMessages
+                        reply(spoken)
+                        speakIsaac(spoken)
+                        targets.forEach { IsaacMessageReaderStore.markRead(context, it.id) }
                         val remaining = (unread.size - targets.size).coerceAtLeast(0)
                         if (remaining > 0) {
                             val note = "Boss, I have read " + targets.size + " messages. You have " + remaining + " more unread messages."
