@@ -4861,7 +4861,7 @@ fun IsaacApp() {
                         .border(1.dp, Gold, CircleShape)
                         .background(GoldDark)
                         .clickable {
-                            requestIsaacVoiceInput(workspace == "WEB")
+                            requestIsaacVoiceInput(true)
                         },
                     contentAlignment = Alignment.Center
                 ) {
