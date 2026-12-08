@@ -14,6 +14,8 @@ class TaskUnderstandingTest {
         val result = TaskUnderstandingEngine.analyze("Find a video that can make me laugh until I cry")
         assertEquals(TaskRoute.MULTIMODAL, result.route)
         assertTrue(result.requiresEvidenceInspection)
+        assertTrue(result.requiredCapabilities.contains(TaskCapability.VIDEO_UNDERSTANDING))
+        assertTrue(result.requiredCapabilities.contains(TaskCapability.CLOUD_REASONING))
     }
 
     @Test fun simpleAppLaunchUsesPhoneRoute() {
