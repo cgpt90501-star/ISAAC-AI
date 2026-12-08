@@ -2721,7 +2721,7 @@ fun IsaacApp() {
                                     TASK ROUTE: ${taskUnderstanding.route}
                                     TASK COMPLEXITY: ${taskUnderstanding.complexity}
                                     REQUIRED CAPABILITIES: ${taskUnderstanding.requiredCapabilities.joinToString(", ")}
-                                    SUCCESS CRITERIA: ${taskUnderstanding.successCriteria.join("; ")}
+                                    SUCCESS CRITERIA: ${taskUnderstanding.successCriteria.joinToString("; ")}
                                     You must reason from the ORIGINAL GOAL, the latest
                                     visible phone screen, and the execution history.
                                     If this request needs evidence inspection, inspect the
