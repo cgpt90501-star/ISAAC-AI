@@ -136,4 +136,22 @@ class TaskActionPolicyTest {
         assertFalse(TaskActionPolicy.isCompatibleWithGoal(goal, "CLICK", "Like"))
     }
 
+    @Test
+    fun findAndLookForPhrasingCanUseTheNamedAppSearch() {
+        assertTrue(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Open TikTok and look for cat videos",
+                "CLICK",
+                "Search"
+            )
+        )
+        assertTrue(
+            TaskActionPolicy.isCompatibleWithGoal(
+                "Open TikTok and look for cat videos",
+                "TYPE_TEXT",
+                "cat videos"
+            )
+        )
+    }
+
 }
