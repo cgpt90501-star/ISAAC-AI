@@ -45,7 +45,7 @@
 
     <application
         android:allowBackup="true"
-        android:label="MUTEBI ISAAC AI"
+        android:label="@string/app_name"
         android:icon="@drawable/ic_isaac_launcher"
         android:roundIcon="@drawable/ic_isaac_launcher"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
