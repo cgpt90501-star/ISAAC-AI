@@ -1242,6 +1242,7 @@ fun IsaacApp() {
         workspace = "WEB"
         workspaceTitle = title
         workspaceUrl = url
+        IsaacAccessibilityService.instance?.preferIsaacWindowForTask()
     }
 
     fun isIsaacControlOn(): Boolean =
@@ -1673,6 +1674,7 @@ fun IsaacApp() {
 
     fun openSettings() {
         workspace = "SETTINGS"
+        IsaacAccessibilityService.instance?.preferIsaacWindowForTask()
         reply("Your MUTEBI ISAAC AI application settings are open.")
     }
 
