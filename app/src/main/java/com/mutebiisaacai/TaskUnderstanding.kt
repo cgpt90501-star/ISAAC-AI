@@ -45,7 +45,7 @@ object TaskUnderstandingEngine {
         val needsEvidence = research || media || text.contains("compare") || text.contains("best ")
         val capabilities = buildSet {
             if (phoneAction) add(TaskCapability.PHONE_CONTROL)
-            if (question || !phoneAction) add(TaskCapability.CLOUD_REASONING)
+            if (question || !phoneAction || complexity == TaskComplexity.DEEP) add(TaskCapability.CLOUD_REASONING)
             if (research) add(TaskCapability.WEB_RESEARCH)
             if (image) add(TaskCapability.IMAGE_UNDERSTANDING)
             if (video) add(TaskCapability.VIDEO_UNDERSTANDING)
