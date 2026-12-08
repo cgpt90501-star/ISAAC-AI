@@ -1207,6 +1207,7 @@ fun IsaacApp() {
     var voiceResearchMode by remember { mutableStateOf(false) }
     var isListening by remember { mutableStateOf(false) }
     var voiceTranscript by remember { mutableStateOf("") }
+    var researchQuery by remember { mutableStateOf("") }
     var lampOn by remember { mutableStateOf(true) }
     var tvOn by remember { mutableStateOf(false) }
     var fanOn by remember { mutableStateOf(false) }
@@ -3985,8 +3986,12 @@ fun IsaacApp() {
                 voiceTranscript = spoken
                 if (voiceResearchMode) {
                     voiceResearchMode = false
+                    livingRoomMode = "RESEARCH"
+                    researchQuery = spoken
+                    workspace = "LIVING_ROOM"
                     messages.add(Msg(spoken, true))
-                    openSearch(spoken)
+                    reply("I have opened the research results on the large display. Ask me to explain any part.")
+                    speakIsaac("I have opened the research results for $spoken. What would you like me to explain?")
                     input = ""
                 } else {
                     sendCommand(spoken)
@@ -4230,6 +4235,7 @@ fun IsaacApp() {
             voiceEnabled = voiceEnabled,
             isListening = isListening,
             researchTranscript = voiceTranscript,
+            researchQuery = researchQuery,
             action = roomAction,
             lampOn = lampOn,
             tvOn = tvOn,
