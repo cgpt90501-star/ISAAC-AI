@@ -35,18 +35,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Verify Groq key is configured for this legacy provider build
-        env:
-          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+      - name: Validate secure backend source, run unit tests and Android lint
         run: |
-          if [ -z "$GROQ_KEY" ]; then
-            echo "GROQ_KEY is missing from GitHub Secrets."
-            exit 1
-          fi
-          echo "Groq key is configured."
-
-      - name: Run unit tests and Android lint
-        run: gradle testDebugUnitTest lintDebug --stacktrace
+          node --check functions/index.js
+          gradle testDebugUnitTest lintDebug --stacktrace
 
       - name: Enable KVM or allow software CPU emulation
         shell: bash
@@ -84,12 +76,14 @@ jobs:
           path: |
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
+            app/build/reports/lint-results-debug.sarif
+            app/build/test-results/testDebugUnitTest/
           if-no-files-found: warn
 
       - name: Build APK from the exact source that passed validation
         if: success()
-        env:
-          GROQ_KEY: ${{ secrets.GROQ_KEY }}
         run: gradle assembleDebug --stacktrace
 
       - name: Upload latest ISAAC APK
