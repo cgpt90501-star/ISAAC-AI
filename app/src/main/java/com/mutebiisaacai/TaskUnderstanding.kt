@@ -2,22 +2,28 @@ package com.mutebi.isaacai
 
 enum class TaskComplexity { SIMPLE, MODERATE, DEEP }
 enum class TaskRoute { PHONE_CONTROL, KNOWLEDGE, RESEARCH, MULTIMODAL }
+enum class TaskCapability { PHONE_CONTROL, CLOUD_REASONING, WEB_RESEARCH, IMAGE_UNDERSTANDING, VIDEO_UNDERSTANDING }
 
 data class TaskUnderstanding(
     val route: TaskRoute,
     val complexity: TaskComplexity,
     val requiresEvidenceInspection: Boolean,
-    val successCriteria: List<String>
+    val successCriteria: List<String>,
+    val requiredCapabilities: Set<TaskCapability>
 )
 
-/** Lightweight routing only; it never claims to have understood external content. */
+/**
+ * Lightweight intent/capability routing only. This does not itself search the
+ * web or inspect media; it tells the planner which capabilities are required.
+ */
 object TaskUnderstandingEngine {
     fun analyze(request: String): TaskUnderstanding {
         val text = request.lowercase().trim()
         val research = listOf("research", "compare sources", "latest", "current information", "find evidence")
             .any { text.contains(it) }
-        val media = listOf("video", "image", "picture", "photo", "audio", "make me laugh", "watch")
-            .any { text.contains(it) }
+        val video = listOf("video", "watch", "make me laugh").any { text.contains(it) }
+        val image = listOf("image", "picture", "photo").any { text.contains(it) }
+        val media = video || image
         val phoneAction = listOf("open ", "tap ", "click ", "send ", "play ", "search ", "scroll ")
             .any { text.startsWith(it) }
         val question = text.startsWith("what ") || text.startsWith("how ") ||
@@ -28,7 +34,6 @@ object TaskUnderstandingEngine {
             media -> TaskRoute.MULTIMODAL
             research -> TaskRoute.RESEARCH
             phoneAction -> TaskRoute.PHONE_CONTROL
-            question -> TaskRoute.KNOWLEDGE
             else -> TaskRoute.KNOWLEDGE
         }
         val complexity = when {
@@ -38,12 +43,20 @@ object TaskUnderstandingEngine {
             else -> TaskComplexity.SIMPLE
         }
         val needsEvidence = research || media || text.contains("compare") || text.contains("best ")
+        val capabilities = buildSet {
+            if (phoneAction) add(TaskCapability.PHONE_CONTROL)
+            if (question || !phoneAction) add(TaskCapability.CLOUD_REASONING)
+            if (research) add(TaskCapability.WEB_RESEARCH)
+            if (image) add(TaskCapability.IMAGE_UNDERSTANDING)
+            if (video) add(TaskCapability.VIDEO_UNDERSTANDING)
+        }
         val criteria = buildList {
             add("Preserve the user's intended outcome.")
             if (needsEvidence) add("Inspect available evidence before selecting or reporting a result.")
             if (route == TaskRoute.PHONE_CONTROL) add("Verify the requested state on the device.")
             if (route == TaskRoute.KNOWLEDGE || route == TaskRoute.RESEARCH) add("Distinguish established facts from uncertainty.")
+            if (media) add("Do not claim media content was understood unless accessible content was actually inspected.")
         }
-        return TaskUnderstanding(route, complexity, needsEvidence, criteria)
+        return TaskUnderstanding(route, complexity, needsEvidence, criteria, capabilities)
     }
 }
