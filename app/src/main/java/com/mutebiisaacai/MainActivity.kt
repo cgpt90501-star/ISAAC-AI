@@ -3539,6 +3539,19 @@ fun IsaacApp() {
                 return
             }
 
+            lower.startsWith("research ") ||
+                lower.startsWith("make research ") ||
+                lower.startsWith("do research on ") ||
+                lower.contains("research about") -> {
+                livingRoomMode = "RESEARCH"
+                researchQuery = cmd
+                workspace = "LIVING_ROOM"
+                reply("I have opened the Research Living Room and placed your topic on the large display.")
+                speakIsaac("Let's research this together. I have opened the research display.")
+                input = ""
+                return
+            }
+
             lower in listOf("go to editing room", "open editing room", "editing room", "creative editing room", "creative room") -> {
                 livingRoomMode = "EDITING"
                 workspace = "LIVING_ROOM"
