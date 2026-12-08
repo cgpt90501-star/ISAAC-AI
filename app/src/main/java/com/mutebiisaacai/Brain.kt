@@ -137,15 +137,20 @@ class Brain(
             ${request.appName ?: "Unknown"}
 
             Identify the user's intended action.
-            If there are multiple steps, split them into
-            ordered actions.
+            If the user requests a multi-step phone task, return exactly
+            ONE next action based on the supplied screen and history.
+            Use executable action formats such as OPEN_APP:YouTube,
+            CLICK:Search YouTube, SEARCH_WEB:search terms, TYPE_TEXT:text,
+            READ_SCREEN, SCROLL_DOWN, PAUSE_USER:reason, or TASK_COMPLETE.
+            Never return a bare intent label such as GREETING or OPEN_APP
+            as an executable action.
 
             Return ONLY valid JSON:
             {
               "intent": "OPEN_APP",
               "priority": "NORMAL",
               "explanation": "Explanation",
-              "actions": ["IDENTIFY_APP", "OPEN_APP"],
+              "actions": ["OPEN_APP:YouTube"],
               "requiresConfirmation": false
             }
 
@@ -320,7 +325,16 @@ class Brain(
                     "OPEN_APP:MetaTrader 5"
                 normalizedGoal.contains("tradingview") ->
                     "OPEN_APP:TradingView"
-                else -> "UNKNOWN"
+                normalizedGoal.contains("settings") ->
+                    "OPEN_APP:Settings"
+                else -> {
+                    val appName = normalizedGoal
+                        .removePrefix("open ")
+                        .removePrefix("launch ")
+                        .removePrefix("start ")
+                        .trim()
+                    if (appName.isNotBlank()) "OPEN_APP:" + appName else "UNKNOWN"
+                }
             }
 
             BrainIntent.SEARCH -> {
