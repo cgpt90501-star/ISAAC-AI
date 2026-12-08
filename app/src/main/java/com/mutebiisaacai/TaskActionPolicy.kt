@@ -24,7 +24,7 @@ internal object TaskActionPolicy {
         if (goal.isBlank() || action.isBlank() || target.isBlank()) return false
 
         val mentionedApp = knownApps.firstOrNull {
-            Regex("\\b" + Regex.escape(it) + "\\b", RegexOption.IGNORE_CASE)
+            Regex("\b" + Regex.escape(it) + "\b", RegexOption.IGNORE_CASE)
                 .containsMatchIn(goal)
         }
 
@@ -61,13 +61,13 @@ internal object TaskActionPolicy {
 
     internal fun extractSearchQuery(goal: String): String? {
         val quoted = Regex(
-            """(?is)\\b(?:search|look\\s+for|find)\\s+(?:for\\s+)?["“'‘](.+?)["”'’]"""
+            """(?is)\b(?:search|look\s+for|find)\s+(?:for\s+)?["“'‘](.+?)["”'’]"""
         ).find(goal)?.groupValues?.getOrNull(1)?.trim()
 
         if (!quoted.isNullOrBlank()) return quoted
 
         val plain = Regex(
-            """(?is)\\b(?:search|look\\s+for|find)\\s+for\\s+(.+?)(?=\\s+(?:in|on|using)\\s+(?:the\\s+)?(?:tiktok|youtube|google|chrome|whatsapp|instagram|facebook|telegram)\\b|\\s+and\\s+(?:then\\s+)?(?:play|open|watch|click|scroll|tap)\\b|[.!?]|$)"""
+            """(?is)\b(?:search|look\s+for|find)\s+for\s+(.+?)(?=\s+(?:in|on|using)\s+(?:the\s+)?(?:tiktok|youtube|google|chrome|whatsapp|instagram|facebook|telegram)\b|\s+and\s+(?:then\s+)?(?:play|open|watch|click|scroll|tap)\b|[.!?]|$)"""
         ).find(goal)?.groupValues?.getOrNull(1)?.trim()
 
         return plain?.takeIf { it.isNotBlank() }
