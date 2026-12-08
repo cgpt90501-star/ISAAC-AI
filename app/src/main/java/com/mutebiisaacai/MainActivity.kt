@@ -2149,6 +2149,7 @@ fun IsaacApp() {
                             LONG_PRESS
                             DRAG:x1,y1,x2,y2
                             WAIT:seconds
+                                     TYPE_TEXT:text for the focused non-sensitive search or text field
                             PAUSE_USER:explain what the user must do personally
                             Drag coordinates must be decimal screen percentages from 0.0 to 1.0.
                             Do not include explanations outside JSON.
@@ -2343,7 +2344,7 @@ fun IsaacApp() {
                                     the user's original intent and report in the selected language.
 
                                     IMPORTANT: choose ONLY ONE next action per response.
-                                    Do not produce a multi-step list. After that action
+                                    Do not produce a multi-step list. For an in-app search, open the app, inspect it, click its visible search field, enter the user's exact search words with TYPE_TEXT, submit using the visible Search control, and inspect the results. After that action
                                     is executed, the phone screen will be observed again
                                     and you will receive another planning turn.
 
@@ -2364,6 +2365,7 @@ fun IsaacApp() {
                                     LONG_PRESS
                                     DRAG:x1,y1,x2,y2
                                     WAIT:seconds
+                                     TYPE_TEXT:text for the focused non-sensitive search or text field
                                     PAUSE_USER:what the user must do
                                     STOP_ALL_ACTIONS
                                     TASK_COMPLETE
@@ -2494,7 +2496,8 @@ fun IsaacApp() {
                                         Return ONLY JSON: {"action":"SEARCH_WEB:search words","explanation":"short reason"}.
                                         Choose exactly ONE supported safe action: OPEN_APP:name, OPEN_URL:https://...,
                                         SEARCH_WEB:words, CLICK:visible label, READ_SCREEN, SCROLL_DOWN, SCROLL_UP,
-                                        SWIPE_LEFT, SWIPE_RIGHT, BACK, LONG_PRESS, DRAG:x1,y1,x2,y2, WAIT:seconds,
+                                        SWIPE_LEFT, SWIPE_RIGHT, BACK, LONG_PRESS, DRAG:x1,y1,x2,y2, WAIT:seconds
+                                     TYPE_TEXT:text for the focused non-sensitive search or text field,
                                         PAUSE_USER:reason, STOP_ALL_ACTIONS, TASK_COMPLETE.
                                         Never return a list or tool call. Do not ask for clarification when the
                                         original goal is already clear. Use PAUSE_USER only for required login,
@@ -2828,12 +2831,7 @@ fun IsaacApp() {
             "\\b(video|videos|football|match|versus|vs|youtube|market|steps|link|website|page|results|live|news|messages)\\b",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(value)
-        val multiAction = listOf(" and ", " then ", " until ", " so that ", " first ").any { value.contains(it) }
-
-        return goalVerb && outcomeTarget && (multiAction || Regex(
-            "\\b(find|search|look for|watch|show me)\\b",
-            RegexOption.IGNORE_CASE
-        ).containsMatchIn(value))
+        return goalVerb && outcomeTarget
     }
 
     // -----------------------------------------------------
