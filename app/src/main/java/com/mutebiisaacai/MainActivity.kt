@@ -1126,12 +1126,25 @@ fun IsaacApp() {
             (messages.size - 1).coerceAtLeast(0)
         }
 
-        if (workspaceAutoScrollResponses && advancedWorkspaceSettings["ws_auto_scroll"] != false && lastIndex >= 0) {
-            chatState.animateScrollToItem(lastIndex)
+        if (workspaceAutoScrollResponses &&
+            advancedWorkspaceSettings["ws_auto_scroll"] != false &&
+            advancedWorkspaceSettings["ws_keep_scroll"] != true &&
+            lastIndex >= 0
+        ) {
+            if (advancedWorkspaceSettings["ws_reduce_motion"] == true) {
+                chatState.scrollToItem(lastIndex)
+            } else {
+                chatState.animateScrollToItem(lastIndex)
+            }
         }
     }
 
     fun reply(message: String) {
+        if (advancedWorkspaceSettings["ws_quiet_status"] == true &&
+            (message.startsWith("TASK IN PROGRESS", true) ||
+             message.startsWith("Opening", true) ||
+             message.startsWith("Asking Android", true))
+        ) return
         messages.add(Msg(message, false))
         if (workingSpaceResponseMode && message.isNotBlank()) {
             workspace = "INFO"
@@ -3580,16 +3593,18 @@ fun IsaacApp() {
             modifier = Modifier
                 .fillMaxSize()
                 .background(Black)
-                .pointerInput(showUpdatesPage) {
-                    var horizontalDistance = 0f
-                    detectHorizontalDragGestures(
-                        onHorizontalDrag = { _, dragAmount -> horizontalDistance += dragAmount },
-                        onDragEnd = {
-                            if (!showUpdatesPage && horizontalDistance < -70f) showUpdatesPage = true
-                            horizontalDistance = 0f
-                        }
-                    )
-                }
+                .then(
+                    if (advancedWorkspaceSettings["ws_page_swipe"] != false) Modifier.pointerInput(showUpdatesPage) {
+                        var horizontalDistance = 0f
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { _, dragAmount -> horizontalDistance += dragAmount },
+                            onDragEnd = {
+                                if (!showUpdatesPage && horizontalDistance < -70f) showUpdatesPage = true
+                                horizontalDistance = 0f
+                            }
+                        )
+                    } else Modifier
+                )
                 .padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -3850,7 +3865,7 @@ fun IsaacApp() {
 
                     "WEB" -> {
                         Column(Modifier.fillMaxSize()) {
-                            Row(
+                            if (advancedWorkspaceSettings["ws_browser_controls"] != false) Row(
                                 Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -4638,6 +4653,9 @@ private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, keepOpe
                     settings.domStorageEnabled = true
                     settings.builtInZoomControls = advancedWorkspaceSettings["ws_browser_zoom"] != false
                     settings.displayZoomControls = false
+                    settings.loadsImagesAutomatically = advancedWorkspaceSettings["ws_image_preview"] != false
+                    settings.loadWithOverviewMode = advancedWorkspaceSettings["ws_media_fit"] != false
+                    settings.useWideViewPort = advancedWorkspaceSettings["ws_media_fit"] != false
                     webViewClient = WebViewClient()
                     loadUrl(newsUrl)
                 }
