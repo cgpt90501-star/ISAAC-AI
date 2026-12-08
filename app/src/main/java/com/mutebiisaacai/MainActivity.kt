@@ -520,11 +520,11 @@ private fun WorkingSpaceSettingsDialog(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.88f).heightIn(max = 540.dp),
-            shape = RoundedCornerShape(20.dp), color = Color(0xFF171717),
-            border = androidx.compose.foundation.BorderStroke(1.5.dp, Gold)
+            modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 470.dp),
+            shape = RoundedCornerShape(12.dp), color = Color(0xFF171717),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Gold)
         ) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(15.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(11.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("WORKING SPACE SETTINGS", color = Gold, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text("✕", color = Gold, fontSize = 22.sp, modifier = Modifier.clickable { onDismiss() }.padding(5.dp))
@@ -532,9 +532,9 @@ private fun WorkingSpaceSettingsDialog(
                 HorizontalDivider(color = GoldDark)
                 Spacer(Modifier.height(10.dp))
                 Text("1. WORKSPACE SIZE · LEVEL $size / 6", color = Gold, fontWeight = FontWeight.Bold)
-                Text("Level 8 gives the Working Space the largest available share of the screen.", color = Color.LightGray, fontSize = 11.sp)
+                Text("Choose how much room the Working Space receives.", color = Color.LightGray, fontSize = 11.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    (1..8).forEach { level -> SettingsSmallChoice(level.toString(), size == level) { onSizeChange(level) } }
+                    (1..6).forEach { level -> SettingsSmallChoice(level.toString(), size == level) { onSizeChange(level) } }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text("2. BACKGROUND COLOUR", color = Gold, fontWeight = FontWeight.Bold)
@@ -729,7 +729,7 @@ fun IsaacApp() {
     }
 
     var workspaceSize by remember {
-        mutableIntStateOf(preferences.getInt("workspace_size", 4).coerceIn(1, 8))
+        mutableIntStateOf(preferences.getInt("workspace_size", 4).coerceIn(1, 6))
     }
     var workspaceBackgroundUri by remember { mutableStateOf(preferences.getString("workspace_background_uri", "") ?: "") }
     var workspaceBackgroundDim by remember { mutableFloatStateOf(preferences.getFloat("workspace_background_dim", 0.35f).coerceIn(0f, 0.75f)) }
@@ -1761,8 +1761,10 @@ fun IsaacApp() {
                     return true
                 }
 
-                appName.contains("youtube", true) ->
-                    return openChrome("https://www.youtube.com")
+                appName.contains("youtube", true) -> {
+                    val openedApp = installedAppOpener?.invoke("YouTube") ?: false
+                    return if (openedApp) true else openChrome("https://www.youtube.com")
+                }
 
                 appName.contains("settings", true) -> {
                     openSettings()
@@ -1805,6 +1807,28 @@ fun IsaacApp() {
             return openChrome(
                 "https://www.google.com/search?q=${Uri.encode(query)}"
             )
+        }
+
+        if (upper.startsWith("TYPE_TEXT:")) {
+            val textToEnter = normalized.substringAfter(":", "").trim()
+            if (textToEnter.isBlank()) {
+                reply("There is no text to enter.")
+                return false
+            }
+            val service = accessibilityService()
+            if (service == null) {
+                taskPaused = true
+                reply(accessibilityUnavailableMessage())
+                return false
+            }
+            val entered = service.typeText(textToEnter)
+            if (entered) {
+                reply("I entered the requested text in the focused field. I will check the screen before continuing.")
+                delay(500L)
+                return true
+            }
+            reply("I could not safely enter text. Please focus a normal text field; password and protected fields are never filled automatically.")
+            return false
         }
 
         if (upper.startsWith("CLICK:")) {
@@ -2444,8 +2468,8 @@ fun IsaacApp() {
                     val recentHistory = adaptiveTaskHistory.toList()
                     val request = BrainRequest(
                         instruction =
-                            "Continue toward the original user goal. " +
-                            "Choose exactly one safe next action based on the current screen.",
+                            "ORIGINAL USER GOAL: $taskName. " +
+                            "Continue toward this exact outcome. Choose exactly one safe next action based on the current screen.",
                         screenText = visibleScreen.take(10000),
                         appName = null,
                         lastMessages = listOf(
@@ -2783,6 +2807,36 @@ fun IsaacApp() {
     }
 
     // -----------------------------------------------------
+    // NATURAL-LANGUAGE GOAL ROUTING
+    // -----------------------------------------------------
+
+    fun isAgentTaskRequest(command: String): Boolean {
+        val value = command.lowercase(Locale.getDefault()).trim()
+        val directCommands = setOf(
+            "whatsapp", "open whatsapp", "open camera", "camera",
+            "open chrome", "chrome", "open google", "google",
+            "open settings", "settings", "open metatrader 5",
+            "open meta trader 5", "mt5", "open tradingview"
+        )
+        if (value in directCommands) return false
+
+        val goalVerb = Regex(
+            "\\b(find|search|look for|watch|show me|bring|take me|navigate|see|check|read|reach|until)\\b",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(value)
+        val outcomeTarget = Regex(
+            "\\b(video|videos|football|match|versus|vs|youtube|market|steps|link|website|page|results|live|news|messages)\\b",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(value)
+        val multiAction = listOf(" and ", " then ", " until ", " so that ", " first ").any { value.contains(it) }
+
+        return goalVerb && outcomeTarget && (multiAction || Regex(
+            "\\b(find|search|look for|watch|show me)\\b",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(value))
+    }
+
+    // -----------------------------------------------------
     // COMMAND HANDLER
     // -----------------------------------------------------
 
@@ -2984,7 +3038,8 @@ fun IsaacApp() {
                 lower.startsWith("do these steps") ||
                 lower.startsWith("long task") ||
                 lower.startsWith("task:") ||
-                hasSequenceWords
+                hasSequenceWords ||
+                isAgentTaskRequest(cmd)
 
         when {
             isLongTask ->
@@ -3463,7 +3518,7 @@ fun IsaacApp() {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(if (compactSplitWindow) 1.8f else workspaceSize * 0.5f)
+                    .weight(if (compactSplitWindow) 1.8f else if (workspace == "SETTINGS") 1f else workspaceSize * 0.5f)
                     .clip(RoundedCornerShape(displayCornerRadius.dp))
                     .background(selectedWorkspaceBackground())
                     .border(
@@ -3857,7 +3912,7 @@ fun IsaacApp() {
             // LOWER CHAT AND LIVING ROOM PANELS
             // -------------------------------------------------
 
-            Row(
+            if (workspace != "SETTINGS") Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(if (compactSplitWindow) 0.5f else if (workspaceFocusMode) 0.55f else 0.88f),
@@ -3973,7 +4028,7 @@ fun IsaacApp() {
                     }
                 }
 
-                if (showLivingRoomPanel && !workspaceFocusMode && !compactSplitWindow) Box(
+                if (showLivingRoomPanel && !workspaceFocusMode && !compactSplitWindow && workspace != "SETTINGS") Box(
                     modifier = Modifier
                         .weight(0.95f)
                         .fillMaxHeight()
@@ -4043,7 +4098,7 @@ fun IsaacApp() {
                 }
             }
 
-            if (!compactSplitWindow) {
+            if (!compactSplitWindow && workspace != "SETTINGS") {
             Spacer(Modifier.height(8.dp))
 
             // -------------------------------------------------
@@ -4163,7 +4218,7 @@ fun IsaacApp() {
                 }
             }
 
-            if (!compactSplitWindow) {
+            if (!compactSplitWindow && workspace != "SETTINGS") {
             // -------------------------------------------------
             // BOTTOM NAVIGATION
             // -------------------------------------------------
