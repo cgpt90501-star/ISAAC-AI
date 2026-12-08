@@ -2702,8 +2702,14 @@ fun IsaacApp() {
         coroutineScope.launch {
             try {
                 val taskUnderstanding = TaskUnderstandingEngine.analyze(taskName)
+                var plannerProviderFailure: Exception? = null
+                var plannerProviderUnavailable = false
                 val brain = Brain(
                     BrainPlanner { prompt ->
+                        if (plannerProviderUnavailable) {
+                            throw plannerProviderFailure
+                                ?: IllegalStateException("The configured AI provider is unavailable for this task.")
+                        }
                         val plannerConversation = JSONArray()
                         plannerConversation.put(
                             JSONObject()
@@ -2780,7 +2786,13 @@ fun IsaacApp() {
                                 .put("role", "user")
                                 .put("content", prompt)
                         )
-                        requestGroqResponse(plannerConversation, maxTokens = 350)
+                        try {
+                            requestGroqResponse(plannerConversation, maxTokens = 350)
+                        } catch (error: Exception) {
+                            plannerProviderFailure = error
+                            plannerProviderUnavailable = true
+                            throw error
+                        }
                     }
                 )
 
@@ -2873,6 +2885,22 @@ fun IsaacApp() {
                     var nextAction = decision.actions.firstOrNull()?.trim().orEmpty()
 
                     if (nextAction.isBlank() || !isSupportedAdaptiveAction(nextAction) || !decision.understood) {
+                        if (plannerProviderUnavailable) {
+                            taskPaused = true
+                            taskOrchestrator.pause()
+                            val failureKind = IntelligenceRouter.classifyProviderFailure(
+                                plannerProviderFailure?.message.orEmpty()
+                            )
+                            val reason = when (failureKind) {
+                                ProviderFailureKind.QUOTA_OR_RATE_LIMIT -> "The AI provider has reached its usage limit."
+                                ProviderFailureKind.AUTHENTICATION -> "The AI provider rejected its credentials."
+                                ProviderFailureKind.NETWORK -> "The AI provider cannot be reached."
+                                ProviderFailureKind.SERVICE_UNAVAILABLE -> "The AI provider is temporarily unavailable."
+                                else -> "The AI planner did not return a usable action."
+                            }
+                            reply("$reason I did not send repeated requests to the same unavailable provider. Your goal and progress are saved; say CONTINUE when the provider is available or the screen has changed.")
+                            break
+                        }
                         try {
                             val recoveryConversation = JSONArray()
                             recoveryConversation.put(
@@ -2995,6 +3023,12 @@ fun IsaacApp() {
                     )
 
                     if (nextAction.equals("TASK_COMPLETE", true)) {
+                        if (plannerProviderUnavailable) {
+                            taskPaused = true
+                            taskOrchestrator.pause()
+                            reply("I reached the apparent final step, but the AI provider is unavailable and I cannot complete the independent verification. I will not claim success without evidence. Your task is saved.")
+                            break
+                        }
                         val verified = verifyAdaptiveCompletion(
                             visibleScreen,
                             recentHistory
