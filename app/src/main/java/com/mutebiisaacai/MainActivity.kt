@@ -1108,6 +1108,9 @@ fun IsaacApp() {
     var taskPaused by remember { mutableStateOf(false) }
     var taskStopRequested by remember { mutableStateOf(false) }
     var taskName by remember { mutableStateOf("") }
+    val taskProgressPreferences = remember(context) {
+        context.getSharedPreferences("isaac_adaptive_task_progress", Context.MODE_PRIVATE)
+    }
     var skipCurrentStepOnContinue by remember { mutableStateOf(false) }
     var adaptiveTaskActive by remember { mutableStateOf(false) }
     val adaptiveTaskHistory = remember { mutableStateListOf<String>() }
@@ -1182,6 +1185,50 @@ fun IsaacApp() {
             workspaceTitle = "ISAAC RESPONSE"
             workspaceInfo = message
             workingSpaceResponseMode = false
+        }
+    }
+
+    fun saveAdaptiveTaskProgress() {
+        val historyJson = JSONArray()
+        adaptiveTaskHistory.takeLast(24).forEach { historyJson.put(it) }
+        taskProgressPreferences.edit()
+            .putBoolean("active", adaptiveTaskActive)
+            .putString("goal", taskName)
+            .putString("history", historyJson.toString())
+            .apply()
+    }
+
+    fun clearAdaptiveTaskProgress() {
+        taskProgressPreferences.edit()
+            .remove("active")
+            .remove("goal")
+            .remove("history")
+            .apply()
+    }
+
+    LaunchedEffect(Unit) {
+        if (taskProgressPreferences.getBoolean("active", false)) {
+            val savedGoal = taskProgressPreferences.getString("goal", "").orEmpty()
+            if (savedGoal.isNotBlank()) {
+                taskName = savedGoal
+                adaptiveTaskHistory.clear()
+                val savedHistory = runCatching {
+                    JSONArray(taskProgressPreferences.getString("history", "[]"))
+                }.getOrNull()
+                if (savedHistory != null) {
+                    for (index in 0 until savedHistory.length()) {
+                        adaptiveTaskHistory.add(savedHistory.optString(index))
+                    }
+                }
+                adaptiveTaskActive = true
+                taskPaused = true
+                reply(
+                    "I restored your unfinished task after the app restarted. " +
+                        "It is safely paused. Say CONTINUE and I will inspect the current screen before resuming."
+                )
+            } else {
+                clearAdaptiveTaskProgress()
+            }
         }
     }
 
@@ -2512,7 +2559,9 @@ fun IsaacApp() {
             context.packageManager.queryIntentActivities(launcherIntent, 0)
         }
         val byKnownPackage = resolved.firstOrNull {
-            it.activityInfo?.packageName in knownPackages
+            it.activityInfo?.packageName?.let { packageName ->
+                packageName in knownPackages
+            } == true
         }?.activityInfo?.packageName
         if (byKnownPackage != null) return byKnownPackage
 
@@ -2971,6 +3020,7 @@ fun IsaacApp() {
                     if (nextAction.isBlank() || nextAction.equals("UNKNOWN", true)) {
                         consecutivePlannerFailures++
                         adaptiveTaskHistory.add("Cycle $cycle: invalid planner response; automatic retry $consecutivePlannerFailures.")
+                        saveAdaptiveTaskProgress()
                         if (consecutivePlannerFailures >= 3) {
                             taskPaused = true
                             reply("The AI planner could not produce a valid next action after three automatic retries. Your original goal is saved. Check the AI connection; you do not need to type the task again.")
@@ -3001,10 +3051,12 @@ fun IsaacApp() {
                             finished = true
                             adaptiveTaskActive = false
                             taskPaused = false
+                            clearAdaptiveTaskProgress()
                         } else {
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle: completion was not verified; continue checking."
                             )
+                            saveAdaptiveTaskProgress()
                             reply(
                                 "I cannot yet verify that the goal is complete. " +
                                     "I will continue checking instead of reporting success."
@@ -3069,6 +3121,7 @@ fun IsaacApp() {
                             while (adaptiveTaskHistory.size > 24) {
                                 adaptiveTaskHistory.removeAt(0)
                             }
+                            saveAdaptiveTaskProgress()
                         }
 
                         HandsResult.NEED_CONFIRMATION -> {
@@ -3078,6 +3131,7 @@ fun IsaacApp() {
                                 "SAFETY PAUSE: ${outcome.message}\n" +
                                     "Please handle this step yourself, then say CONTINUE."
                             )
+                            saveAdaptiveTaskProgress()
                             break
                         }
 
@@ -3086,6 +3140,7 @@ fun IsaacApp() {
                             adaptiveTaskHistory.add(
                                 "Cycle $cycle action failed: $nextAction. ${outcome.message}"
                             )
+                            saveAdaptiveTaskProgress()
                             if (consecutiveActionFailures >= 3) {
                                 taskPaused = true
                                 skipCurrentStepOnContinue = false
@@ -3136,6 +3191,11 @@ fun IsaacApp() {
                     taskStopRequested = false
                     taskPaused = false
                 }
+                if (adaptiveTaskActive) {
+                    saveAdaptiveTaskProgress()
+                } else {
+                    clearAdaptiveTaskProgress()
+                }
             }
         }
     }
@@ -3169,6 +3229,7 @@ fun IsaacApp() {
         taskPaused = false
         taskStopRequested = false
         skipCurrentStepOnContinue = false
+        saveAdaptiveTaskProgress()
 
         reply(
             "I understand your goal:\n$cleanTask\n\n" +
@@ -3188,6 +3249,7 @@ fun IsaacApp() {
             taskPaused = false
             taskStopRequested = false
             skipCurrentStepOnContinue = false
+            saveAdaptiveTaskProgress()
             reply("Resuming your original goal. I will inspect the current screen before choosing the next action.")
             startAdaptiveTaskExecution()
             return
