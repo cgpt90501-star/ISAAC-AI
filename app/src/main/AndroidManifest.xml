@@ -36,7 +36,7 @@
     </queries>
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:label="MUTEBI ISAAC AI"
         android:icon="@drawable/ic_isaac_launcher"
         android:roundIcon="@drawable/ic_isaac_launcher"
