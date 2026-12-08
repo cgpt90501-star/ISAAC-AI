@@ -81,7 +81,10 @@ class IsaacAccessibilityService : AccessibilityService() {
 
         val collected = linkedSetOf<String>()
         try {
-            roots.forEach { root -> collectText(root, collected) }
+            roots.forEach { root ->
+                collected.add("APP WINDOW: ${root.packageName ?: "unknown"}")
+                collectText(root, collected)
+            }
         } catch (_: Exception) {
             return "I had trouble reading this screen."
         } finally {
@@ -141,8 +144,15 @@ class IsaacAccessibilityService : AccessibilityService() {
         val roots = getApplicationWindowRoots()
         if (roots.isEmpty()) return false
 
+        val externalRoots = roots.filter {
+            it.packageName?.toString() != packageName
+        }
+        // When another app is open, never type into Isaac's own chat composer
+        // just because it happens to retain keyboard focus.
+        val targetRoots = externalRoots.ifEmpty { roots }
+
         try {
-            for (windowRoot in roots) {
+            for (windowRoot in targetRoots) {
                 val focused = try {
                     windowRoot.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 } catch (_: Exception) {
