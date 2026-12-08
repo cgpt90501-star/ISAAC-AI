@@ -38,7 +38,7 @@ jobs:
       - name: Verify Groq secret is not included in the Android app
         shell: bash
         run: |
-          if grep -R -nE 'BuildConfig\\.GROQ_KEY|buildConfigField.*GROQ_KEY|GROQ_KEY' app/src app/build.gradle.kts; then
+          if grep -R -nE 'BuildConfig\.GROQ_KEY|buildConfigField.*GROQ_KEY|GROQ_KEY' app/src app/build.gradle.kts; then
             echo "::error::A server-only Groq secret reference was found in Android app sources or build configuration."
             exit 1
           fi
