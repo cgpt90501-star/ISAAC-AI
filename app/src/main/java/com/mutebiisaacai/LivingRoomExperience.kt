@@ -43,6 +43,7 @@ fun IsaacThreeRoomExperience(
     onModeChange: (String) -> Unit,
     voiceEnabled: Boolean,
     isListening: Boolean,
+    researchTranscript: String,
     action: String,
     lampOn: Boolean,
     tvOn: Boolean,
@@ -108,6 +109,7 @@ fun IsaacThreeRoomExperience(
             when (activeMode) {
                 "RESEARCH" -> ResearchRoom(
                     isListening = isListening,
+                    researchTranscript = researchTranscript,
                     onResearchVoiceInput = onResearchVoiceInput,
                     onVoiceInput = onVoiceInput
                 )
@@ -225,6 +227,7 @@ private fun ConversationRoom(
 @Composable
 private fun ResearchRoom(
     isListening: Boolean,
+    researchTranscript: String,
     onResearchVoiceInput: () -> Unit,
     onVoiceInput: () -> Unit
 ) {
@@ -261,6 +264,9 @@ private fun ResearchRoom(
         Spacer(Modifier.height(12.dp))
         Button(onClick = onResearchVoiceInput, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = LivingGold, contentColor = Color(0xFF101820)), shape = RoundedCornerShape(14.dp)) {
             Text(if (isListening) "LISTENING TO YOUR RESEARCH TOPIC…" else "🎙  START VOICE RESEARCH", fontWeight = FontWeight.Black, fontSize = 12.sp)
+        }
+        if (researchTranscript.isNotBlank()) {
+            Text("LIVE VOICE CAPTION  ·  $researchTranscript", color = LivingBlue, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp))
         }
         RoomActionButton("ASK A FOLLOW-UP QUESTION", onVoiceInput, Modifier.fillMaxWidth())
         Text("You speak first; the small transcript is only a support, never a requirement to type.", color = Color.Gray, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
