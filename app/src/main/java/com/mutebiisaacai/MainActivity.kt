@@ -1424,14 +1424,6 @@ fun IsaacApp() {
         }
     }
 
-    fun openDiscoveredApp(app: InstalledApp): Boolean {
-        if (advancedWorkspaceSettings["ws_confirm_launch"] == true) {
-            pendingAppLaunch = app
-            return true
-        }
-        return launchDiscoveredAppNow(app)
-    }
-
     fun launchDiscoveredAppNow(app: InstalledApp): Boolean {
         return try {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(app.packageName)
@@ -1465,6 +1457,13 @@ fun IsaacApp() {
         }
     }
 
+    fun openDiscoveredApp(app: InstalledApp): Boolean {
+        if (advancedWorkspaceSettings["ws_confirm_launch"] == true) {
+            pendingAppLaunch = app
+            return true
+        }
+        return launchDiscoveredAppNow(app)
+    }
     fun openChrome(
         url: String = "https://www.google.com"
     ): Boolean {
