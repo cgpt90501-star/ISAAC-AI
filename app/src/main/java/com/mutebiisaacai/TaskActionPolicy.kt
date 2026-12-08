@@ -46,6 +46,38 @@ internal object TaskActionPolicy {
         }
 
         val exactQuery = extractSearchQuery(goal)
+
+        if (action == "TYPE_TEXT") {
+            val explicitTextIntent = listOf(
+                "search", "type", "enter", "write", "message",
+                "reply", "send", "fill", "comment"
+            ).any { goal.contains(it, ignoreCase = true) }
+            if (!explicitTextIntent) return false
+            if (goal.contains("search", true) && exactQuery == null) return false
+        }
+
+        if (action == "CLICK") {
+            val guardedTargets = listOf(
+                "search", "like", "share", "comment", "follow",
+                "subscribe", "download", "delete", "buy", "purchase"
+            )
+            val guardedTarget = guardedTargets.firstOrNull {
+                target.contains(it, ignoreCase = true)
+            }
+            if (guardedTarget != null &&
+                !goal.contains(guardedTarget, ignoreCase = true)
+            ) {
+                return false
+            }
+            if (target.contains("send", true) &&
+                !listOf("send", "reply", "message").any {
+                    goal.contains(it, ignoreCase = true)
+                }
+            ) {
+                return false
+            }
+        }
+
         if (exactQuery != null &&
             action in listOf("SEARCH_WEB", "TYPE_TEXT") &&
             !target.equals(exactQuery, ignoreCase = true)
