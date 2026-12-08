@@ -47,7 +47,7 @@ class IntelligenceRouter(private val providers: List<IntelligenceProvider>) {
         fun classifyProviderFailure(message: String): ProviderFailureKind {
             val value = message.lowercase()
             return when {
-                listOf("429", "rate_limit", "quota", "usage limit").any(value::contains) ->
+                listOf("429", "rate_limit", "quota", "usage limit").any { value.contains(it) } ->
                     ProviderFailureKind.QUOTA_OR_RATE_LIMIT
                 listOf("401", "403", "api key", "authentication", "unauthorized").any(value::contains) ->
                     ProviderFailureKind.AUTHENTICATION
