@@ -2110,6 +2110,8 @@ fun IsaacApp() {
                 return false
             }
 
+            val beforeRevision = service.getScreenRevision()
+            val beforeSnapshot = service.getScreenSnapshot()
             val success = when (upper) {
                 "SCROLL_DOWN" -> service.scrollIsaacScreen(true)
                 "SCROLL_UP" -> service.scrollIsaacScreen(false)
@@ -2122,14 +2124,24 @@ fun IsaacApp() {
                 else -> false
             }
 
-            if (success) {
-                reply("I performed $upper.")
-                delay(500L)
-                return true
+            if (!success) {
+                reply("I could not complete $upper.")
+                return false
             }
 
-            reply("I could not complete $upper.")
-            return false
+            delay(700L)
+            val afterRevision = service.getScreenRevision()
+            val afterSnapshot = service.getScreenSnapshot()
+            val observedChange = afterRevision > beforeRevision ||
+                afterSnapshot != beforeSnapshot
+
+            if (!observedChange) {
+                reply("I sent $upper, but Android did not report a screen or accessibility change. I am pausing instead of assuming it worked.")
+                return false
+            }
+
+            reply("I performed $upper and detected an accessibility/screen change. Current screen checked:\\n$afterSnapshot")
+            return true
         }
 
         if (upper.startsWith("DRAG:")) {
@@ -2150,6 +2162,8 @@ fun IsaacApp() {
                 return false
             }
 
+            val beforeRevision = service.getScreenRevision()
+            val beforeSnapshot = service.getScreenSnapshot()
             val success = service.dragIsaacScreen(
                 values[0],
                 values[1],
@@ -2157,14 +2171,24 @@ fun IsaacApp() {
                 values[3]
             )
 
-            if (success) {
-                reply("I performed the drag gesture.")
-                delay(500L)
-                return true
+            if (!success) {
+                reply("I could not perform the drag gesture.")
+                return false
             }
 
-            reply("I could not perform the drag gesture.")
-            return false
+            delay(700L)
+            val afterRevision = service.getScreenRevision()
+            val afterSnapshot = service.getScreenSnapshot()
+            val observedChange = afterRevision > beforeRevision ||
+                afterSnapshot != beforeSnapshot
+
+            if (!observedChange) {
+                reply("I sent the drag gesture, but Android did not report a screen or accessibility change. I am pausing instead of assuming it worked.")
+                return false
+            }
+
+            reply("I performed the drag gesture and detected an accessibility/screen change. Current screen checked:\\n$afterSnapshot")
+            return true
         }
 
         if (upper.startsWith("WAIT:")) {
