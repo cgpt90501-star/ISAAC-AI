@@ -121,4 +121,19 @@ class TaskActionPolicyTest {
         )
     }
 
+    @Test
+    fun videoTaskCannotDriftIntoSearchOrUnrequestedTyping() {
+        val goal = "Open TikTok and play the first video"
+        assertFalse(TaskActionPolicy.isCompatibleWithGoal(goal, "CLICK", "Search"))
+        assertFalse(TaskActionPolicy.isCompatibleWithGoal(goal, "TYPE_TEXT", "viral videos"))
+        assertTrue(TaskActionPolicy.isCompatibleWithGoal(goal, "CLICK", "For You"))
+    }
+
+    @Test
+    fun unrequestedFollowAndLikeActionsAreRejected() {
+        val goal = "Open TikTok and play the first video"
+        assertFalse(TaskActionPolicy.isCompatibleWithGoal(goal, "CLICK", "Follow"))
+        assertFalse(TaskActionPolicy.isCompatibleWithGoal(goal, "CLICK", "Like"))
+    }
+
 }
