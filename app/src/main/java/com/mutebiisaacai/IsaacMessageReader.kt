@@ -217,29 +217,17 @@ class IsaacNotificationListenerService : NotificationListenerService() {
 
             val extras = notification.extras ?: Bundle()
             @Suppress("DEPRECATION")
-            val messageBundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
-            val lastMessage = messageBundles?.lastOrNull() as? Bundle
-
+            val rawMessageBundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            val messageBundles = rawMessageBundles?.mapNotNull { it as? Bundle }.orEmpty()
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
             val ordinaryText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
                 ?.takeIf { it.isNotBlank() }
                 ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-
-            val senderFromBundle = lastMessage?.getCharSequence("sender")?.toString()
-                ?: run {
-                    @Suppress("DEPRECATION")
-                    val person = lastMessage?.getParcelable("sender_person") as? android.app.Person
-                    person?.name?.toString()
-                }
-            val sender = senderFromBundle?.takeIf { it.isNotBlank() } ?: title
-            val body = lastMessage?.getCharSequence("text")?.toString()
-                ?.takeIf { it.isNotBlank() } ?: ordinaryText
-            @Suppress("DEPRECATION")
-            val mediaUri = lastMessage?.getParcelable("dataUri") as? Uri
-            val mediaMime = lastMessage?.getString("type")
-                ?: lastMessage?.getString("dataMimeType")
-                ?: ""
-            val timestamp = lastMessage?.getLong("time")?.takeIf { it > 0L } ?: sbn.postTime
+            val replyAction = notification.actions?.firstOrNull {
+                !it.remoteInputs.isNullOrEmpty() && it.actionIntent != null
+            }
+            val isMessageNotification = messageBundles.isNotEmpty() ||
+                notification.category == Notification.CATEGORY_MESSAGE || replyAction != null
 
             val appLabel = try {
                 val app = packageManager.getApplicationInfo(sbn.packageName, 0)
@@ -248,38 +236,59 @@ class IsaacNotificationListenerService : NotificationListenerService() {
                 sbn.packageName.substringAfterLast(".")
             }
 
-            if (sender.isBlank() && body.isBlank() && mediaUri == null) return
-
-            val id = sbn.key + "|" + timestamp + "|" +
-                (sender + body + mediaUri).hashCode().toString()
-            val replyAction = notification.actions?.firstOrNull {
-                !it.remoteInputs.isNullOrEmpty() && it.actionIntent != null
+            val payloads: List<Bundle?> = if (messageBundles.isNotEmpty()) {
+                messageBundles
+            } else {
+                listOf(null)
             }
-            val lower = body.lowercase(Locale.getDefault())
-            val priority = when {
-                listOf("emergency", "urgent", "as soon as possible").any { lower.contains(it) } -> "HIGH"
-                listOf("important", "appointment", "meeting today").any { lower.contains(it) } -> "IMPORTANT"
-                else -> "NORMAL"
+            var addedAny = false
+
+            payloads.forEach { messageBundle ->
+                val senderFromBundle = messageBundle?.getCharSequence("sender")?.toString()
+                    ?: run {
+                        @Suppress("DEPRECATION")
+                        val person = messageBundle?.getParcelable("sender_person") as? android.app.Person
+                        person?.name?.toString()
+                    }
+                val sender = senderFromBundle?.takeIf { it.isNotBlank() } ?: title
+                val body = messageBundle?.getCharSequence("text")?.toString()
+                    ?.takeIf { it.isNotBlank() } ?: ordinaryText
+                @Suppress("DEPRECATION")
+                val mediaUri = messageBundle?.getParcelable("dataUri") as? Uri
+                val mediaMime = messageBundle?.getString("type")
+                    ?: messageBundle?.getString("dataMimeType")
+                    ?: ""
+                val timestamp = messageBundle?.getLong("time")?.takeIf { it > 0L } ?: sbn.postTime
+
+                if (sender.isBlank() && body.isBlank() && mediaUri == null) return@forEach
+
+                val id = sbn.key + "|" + timestamp + "|" +
+                    (sender + body + mediaUri).hashCode().toString()
+                val lower = body.lowercase(Locale.getDefault())
+                val priority = when {
+                    listOf("emergency", "urgent", "as soon as possible").any { lower.contains(it) } -> "HIGH"
+                    listOf("important", "appointment", "meeting today").any { lower.contains(it) } -> "IMPORTANT"
+                    else -> "NORMAL"
+                }
+
+                val message = IsaacIncomingMessage(
+                    id = id,
+                    packageName = sbn.packageName,
+                    appName = appLabel,
+                    sender = sender.ifBlank { appLabel },
+                    text = body,
+                    timestamp = timestamp,
+                    mediaMimeType = mediaMime,
+                    mediaUri = mediaUri?.toString().orEmpty(),
+                    priority = priority,
+                    canReply = replyAction != null
+                )
+                if (IsaacMessageReaderStore.add(this, message, replyAction)) {
+                    addedAny = true
+                }
             }
 
-            val isMessageNotification = messageBundles?.isNotEmpty() == true ||
-                notification.category == Notification.CATEGORY_MESSAGE || replyAction != null
-
-            val message = IsaacIncomingMessage(
-                id = id,
-                packageName = sbn.packageName,
-                appName = appLabel,
-                sender = sender.ifBlank { appLabel },
-                text = body,
-                timestamp = timestamp,
-                mediaMimeType = mediaMime,
-                mediaUri = mediaUri?.toString().orEmpty(),
-                priority = priority,
-                canReply = replyAction != null
-            )
-
-            val isNew = IsaacMessageReaderStore.add(this, message, replyAction)
-            if (announce && isNew &&
+            if (announce && addedAny &&
                 prefs.getBoolean("message_reader_announcements", true)
             ) {
                 val announcement = if (isMessageNotification) {
