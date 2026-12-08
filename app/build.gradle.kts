@@ -46,6 +46,9 @@ dependencies {
     implementation("androidx.activity:activity:1.10.1")
     implementation("androidx.activity:activity-compose:1.10.1")
 
+    // HTTP transport for the authenticated Firebase callable endpoint.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
