@@ -463,7 +463,6 @@ private fun PixelVoxelAvatarFace() {
     )
     Canvas(Modifier.size(width = 96.dp, height = 104.dp)) {
         val cell = 6.5.dp.toPx()
-        val gridWidth = 13 * cell
         pixels.forEachIndexed { row, line ->
             val rowWidth = line.length * cell
             val left = (size.width - rowWidth) / 2f
