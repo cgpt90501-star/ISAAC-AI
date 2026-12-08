@@ -28,8 +28,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
+      - name: Validate backend source and run Android tests
+        run: |
+          node --check functions/index.js
+          gradle testDebugUnitTest lintDebug --stacktrace
+
       - name: Build APK with automatic retries
-        env:
         run: |
           set -e
 
