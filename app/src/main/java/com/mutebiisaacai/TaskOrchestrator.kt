@@ -62,7 +62,7 @@ class TaskOrchestrator(private val store: TaskCheckpointStore? = null) {
             normalize(it.action) == actionKey &&
                 it.screenFingerprint == screenKey
         }
-        return lastAttempt?.succeeded != false
+        return lastAttempt == null
     }
 
     @Synchronized
