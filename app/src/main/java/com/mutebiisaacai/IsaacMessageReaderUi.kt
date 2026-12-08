@@ -119,7 +119,7 @@ fun IsaacMessageReaderScreen(
             ) { Text("SUMMARIZE", fontSize = 10.sp) }
         }
         Text(
-            "Privacy: notification previews are kept in this app's private storage. When you request a summary, the selected previews are sent to your configured Groq AI provider.",
+            "Privacy: notification previews are kept in this app's private storage. When you request a summary, up to 20 unread previews are sent to your configured Groq AI provider.",
             color = Color.LightGray,
             fontSize = 9.sp,
             modifier = Modifier.padding(bottom = 5.dp)
