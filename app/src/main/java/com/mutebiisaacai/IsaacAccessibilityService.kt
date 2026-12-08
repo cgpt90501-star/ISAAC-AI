@@ -10,11 +10,14 @@ import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 data class IsaacScreenSnapshot(
     val activePackage: String?,
     val visiblePackages: List<String>,
     val text: String,
+    val activeAppText: String,
     val focusedField: String,
     val revision: Long,
     val fingerprint: String
@@ -28,8 +31,7 @@ class IsaacAccessibilityService : AccessibilityService() {
     @Volatile
     private var lastInteractedPackage: String? = null
 
-    @Volatile
-    private var contentRevision: Long = 0L
+    private val packageRevisions = ConcurrentHashMap<String, AtomicLong>()
 
     companion object {
         @Volatile
@@ -59,13 +61,17 @@ class IsaacAccessibilityService : AccessibilityService() {
             }
         }
 
-        when (event.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
-            AccessibilityEvent.TYPE_VIEW_SCROLLED,
-            AccessibilityEvent.TYPE_VIEW_FOCUSED,
-            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
-                contentRevision++
+        if (!eventPackage.isNullOrBlank() && eventPackage != packageName) {
+            when (event.eventType) {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                AccessibilityEvent.TYPE_VIEW_SCROLLED,
+                AccessibilityEvent.TYPE_VIEW_FOCUSED,
+                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                    packageRevisions
+                        .computeIfAbsent(eventPackage) { AtomicLong(0L) }
+                        .incrementAndGet()
+                }
             }
         }
     }
@@ -121,8 +127,9 @@ class IsaacAccessibilityService : AccessibilityService() {
                 activePackage = null,
                 visiblePackages = emptyList(),
                 text = unavailable,
+                activeAppText = "",
                 focusedField = "",
-                revision = contentRevision,
+                revision = 0L,
                 fingerprint = unavailable.hashCode().toString()
             )
         }
@@ -132,13 +139,20 @@ class IsaacAccessibilityService : AccessibilityService() {
         }.distinct()
 
         val collected = linkedSetOf<String>()
-        val focusedDescriptions = mutableListOf<String>()
+        val textByPackage = linkedMapOf<String, LinkedHashSet<String>>()
+        val focusByPackage = linkedMapOf<String, String>()
         try {
             roots.forEach { root ->
-                collected.add("APP WINDOW: ${root.packageName ?: "unknown"}")
-                collectText(root, collected)
+                val windowPackage = root.packageName?.toString().orEmpty()
+                val windowText = textByPackage.getOrPut(windowPackage) {
+                    linkedSetOf<String>()
+                }
+                windowText.add("APP WINDOW: ${windowPackage.ifBlank { "unknown" }}")
+                collectText(root, windowText)
+                collected.addAll(windowText)
+
                 describeFocusedField(root).takeIf { it.isNotBlank() }?.let {
-                    focusedDescriptions.add(it)
+                    focusByPackage[windowPackage] = it
                 }
             }
         } catch (_: Exception) {
@@ -150,22 +164,29 @@ class IsaacAccessibilityService : AccessibilityService() {
         val visibleText = collected.joinToString("\n").take(12000).ifBlank {
             "No readable text was found in the visible app windows."
         }
-        val focusedField = focusedDescriptions.distinct().joinToString(" | ")
         val activePackage = lastActivePackage?.takeIf { it in packages }
             ?: packages.firstOrNull { it != packageName }
             ?: packages.firstOrNull()
+        val activeAppText = activePackage?.let {
+            textByPackage[it]?.joinToString("\n")
+        }.orEmpty().take(10000)
+        val focusedField = activePackage?.let { focusByPackage[it] }.orEmpty()
+        val revision = activePackage?.let {
+            packageRevisions[it]?.get() ?: 0L
+        } ?: 0L
+        // Fingerprint only the app ISAAC is currently operating. Updates to
+        // ISAAC's own chat pane must never count as progress in another app.
         val fingerprint = (
-            (activePackage ?: "") + "|" +
-                packages.sorted().joinToString(",") + "|" +
-                visibleText + "|" + focusedField
+            (activePackage ?: "") + "|" + activeAppText + "|" + focusedField
             ).hashCode().toString()
 
         return IsaacScreenSnapshot(
             activePackage = activePackage,
             visiblePackages = packages,
             text = visibleText,
+            activeAppText = activeAppText,
             focusedField = focusedField,
-            revision = contentRevision,
+            revision = revision,
             fingerprint = fingerprint
         )
     }
