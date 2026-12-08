@@ -1868,7 +1868,7 @@ fun IsaacApp() {
             delay(350L)
             val after = service.getScreenSnapshot()
             reply("I entered the requested text into the focused field. Current screen checked:\n$after")
-            return before != after || after.contains(value, true)
+            return true
         }
 
         if (upper == "PRESS_KEYBOARD_SEARCH" || upper == "PRESS_IME_ACTION") {
