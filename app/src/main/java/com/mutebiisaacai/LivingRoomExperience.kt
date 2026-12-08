@@ -35,7 +35,6 @@ import android.webkit.WebViewClient
 import android.widget.ImageView
 import android.widget.MediaController
 import android.widget.VideoView
-import android.net.Uri
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
