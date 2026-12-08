@@ -96,9 +96,6 @@ private val Black = Color(0xFF050505)
 private val DarkBox = Color(0xFF111111)
 private val GoldDark = Color(0xFF332A13)
 
-private const val GROQ_MODEL = "openai/gpt-oss-20b"
-private const val GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-
 data class Msg(val text: String, val isMe: Boolean)
 
 private data class InstalledApp(
@@ -956,11 +953,11 @@ fun IsaacApp() {
         }
     }
 
-    val groqClient = remember {
+    val secureAiHttpClient = remember {
         OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(95, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
             .build()
     }
 
@@ -1218,96 +1215,42 @@ fun IsaacApp() {
     suspend fun requestGroqResponse(
         conversation: JSONArray,
         maxTokens: Int = 2048
-    ): String {
-        val apiKey = BuildConfig.GROQ_KEY.trim()
-        if (apiKey.isBlank()) {
-            throw IllegalStateException(
-                "GROQ_KEY is missing. Add GROQ_KEY to your GitHub repository secrets and rebuild the APK."
-            )
-        }
-
+    ): String = withContext(Dispatchers.IO) {
+        val idToken = FirebaseAnonymousSession.getIdToken(context)
         val payload = JSONObject()
-            .put("model", GROQ_MODEL)
-            .put("messages", conversation)
-            .put("temperature", 0.7)
-            .put("max_tokens", maxTokens)
+            .put(
+                "data",
+                JSONObject()
+                    .put("messages", conversation)
+                    .put("maxTokens", maxTokens.coerceIn(64, 2048))
+            )
             .toString()
-
         val request = Request.Builder()
-            .url(GROQ_URL)
-            .addHeader("Authorization", "Bearer " + apiKey)
+            .url("https://us-central1-mutebi-isaac-ai.cloudfunctions.net/chat")
+            .addHeader("Authorization", "Bearer $idToken")
             .addHeader("Content-Type", "application/json")
             .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
-        var lastError: Exception? = null
-        for (attempt in 1..3) {
-            try {
-                return withContext(Dispatchers.IO) {
-                    groqClient.newCall(request).execute().use { response ->
-                        val responseBody = response.body?.string().orEmpty()
-                        val root = try {
-                            JSONObject(responseBody)
-                        } catch (_: Exception) {
-                            JSONObject()
-                        }
-
-                        if (!response.isSuccessful) {
-                            val providerMessage = root.optJSONObject("error")
-                                ?.optString("message")
-                                ?.takeIf { it.isNotBlank() }
-                            throw IllegalStateException(
-                                providerMessage ?: ("Groq returned HTTP " + response.code + ".")
-                            )
-                        }
-
-                        val choices = root.optJSONArray("choices")
-                        if (choices == null || choices.length() == 0) {
-                            val providerMessage = root.optJSONObject("error")
-                                ?.optString("message")
-                                ?.takeIf { it.isNotBlank() }
-                            throw IllegalStateException(
-                                providerMessage ?: "Groq returned no response choices. Check the selected model and provider response."
-                            )
-                        }
-
-                        val message = choices.optJSONObject(0)?.optJSONObject("message") ?: JSONObject()
-                        val content = message.optString("content").trim()
-                        if (content.isNotBlank() && content != "null") {
-                            content
-                        } else {
-                            // Some compatible providers return structured tool arguments
-                            // instead of message.content. Treat the arguments as planner
-                            // data only; MainActivity still validates every Android action.
-                            val calls = message.optJSONArray("tool_calls")
-                            val arguments = calls?.optJSONObject(0)
-                                ?.optJSONObject("function")
-                                ?.optString("arguments")
-                                ?.trim()
-                                .orEmpty()
-                            if (arguments.isNotBlank()) {
-                                arguments
-                            } else {
-                                throw IllegalStateException(
-                                    "Groq returned an empty message and no usable tool arguments."
-                                )
-                            }
-                        }
-                    }
-                }
-            } catch (error: Exception) {
-                lastError = error
-                val detail = error.message.orEmpty()
-                val retryable = error is IOException ||
-                    detail.contains("HTTP 500") ||
-                    detail.contains("HTTP 502") ||
-                    detail.contains("HTTP 503") ||
-                    detail.contains("HTTP 504")
-                if (!retryable || attempt == 3) throw error
-                delay(700L * attempt)
+        secureAiHttpClient.newCall(request).execute().use { response ->
+            val responseBody = response.body?.string().orEmpty()
+            val root = runCatching { JSONObject(responseBody) }.getOrNull()
+                ?: throw IllegalStateException("The secure AI server returned an unreadable response.")
+            if (!response.isSuccessful) {
+                val error = root.optJSONObject("error")
+                val status = error?.optString("status").orEmpty()
+                val message = error?.optString("message").orEmpty()
+                throw IllegalStateException(
+                    listOf(status, message).filter { it.isNotBlank() }.joinToString(": ")
+                        .ifBlank { "Secure AI request failed with HTTP ${response.code}." }
+                )
             }
+            val content = root.optJSONObject("result")?.optString("content").orEmpty()
+            if (content.isBlank()) {
+                throw IllegalStateException("The secure AI service returned an empty answer.")
+            }
+            content.trim()
         }
-        throw lastError ?: IllegalStateException("Groq request failed without an error detail.")
     }
 
     fun openNotificationListenerSettings() {
@@ -1494,33 +1437,34 @@ fun IsaacApp() {
         val message = error.message.orEmpty()
 
         return when {
+            message.contains("OPERATION_NOT_ALLOWED", true) ->
+                "Anonymous sign-in must be enabled in the Firebase project before online AI can work."
+            message.contains("NOT_FOUND", true) || message.contains("UNIMPLEMENTED", true) ->
+                "The secure AI backend has not been deployed yet. I will use web search until it is ready."
+            message.contains("FAILED_PRECONDITION", true) ->
+                "The secure AI server key needs to be checked by the app administrator."
+            message.contains("RESOURCE_EXHAUSTED", true) ->
+                "The AI service is busy or has reached its usage limit. Please try again later."
+            message.contains("UNAVAILABLE", true) ->
+                "The secure AI service is temporarily unavailable."
             message.contains("401") ||
                 message.contains("invalid_api_key", true) ||
                 message.contains("authentication", true) ->
-                "Groq rejected the API key. Please check the GROQ_KEY secret in GitHub and rebuild the APK."
-
-            message.contains("429") ||
-                message.contains("rate_limit", true) ->
-                "Groq is receiving too many requests or the account has reached its usage limit. Please wait and try again."
-
+                "The secure AI server could not authenticate with Groq. The administrator must check the server-side secret."
+            message.contains("429") || message.contains("rate_limit", true) ->
+                "The AI service is receiving too many requests or has reached its usage limit. Please wait and try again."
             message.contains("model_decommissioned", true) ||
                 message.contains("model_not_found", true) ||
                 message.contains("model does not exist", true) ||
                 message.contains("invalid model", true) ->
-                "The selected Groq AI model is unavailable. Please check the model ID in the application."
-
+                "The selected AI model is unavailable. The server model configuration needs to be checked."
             message.contains("Unable to resolve host", true) ||
                 message.contains("No address associated with hostname", true) ->
-                "I cannot connect to Groq. Please check your internet connection."
-
+                "I cannot connect to the secure AI service. Please check your internet connection."
             message.contains("timeout", true) ->
-                "The connection to Groq timed out. Please try again."
-
-            message.contains("GROQ_KEY is missing", true) ->
-                message
-
+                "The secure AI connection timed out. Please try again."
             else ->
-                "I encountered a Groq connection error: $message"
+                "I encountered a secure AI connection error: $message"
         }
     }
 
