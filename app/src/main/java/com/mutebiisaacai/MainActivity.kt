@@ -3155,7 +3155,7 @@ fun IsaacApp() {
             return
         }
 
-        if (listOf("read it", "read the message", "read my messages", "read messages", "read latest message", "read notification", "summarize my messages", "summarize messages", "summary of my messages", "play that video", "play the video", "play video", "tell him", "tell her", "reply to", "reply", "send him", "send her").any { lower.contains(it) }) {
+        if (listOf("read it", "read message", "read the message", "read my messages", "read messages", "read latest message", "read notification", "check my messages", "check messages", "any new messages", "unread messages", "what messages came in", "summarize my messages", "summarize messages", "summary of my messages", "play that video", "play the video", "play video", "tell him", "tell her", "reply to", "reply", "send him", "send her").any { lower.contains(it) }) {
             messages.add(Msg(cmd, true))
             processCommunicationCommand(cmd)
             input = ""
