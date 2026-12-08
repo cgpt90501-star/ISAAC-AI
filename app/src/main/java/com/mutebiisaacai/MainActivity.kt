@@ -2741,11 +2741,10 @@ fun IsaacApp() {
 
                 val hands = Hands(
                     HandsExecutor { action ->
-                        val command = if (action.target.isBlank()) {
-                            action.name
-                        } else {
-                            "${action.name}:${action.target}"
-                        }
+                        val command = AdaptiveActionContract.executorCommand(
+                            actionName = action.name,
+                            target = action.target
+                        )
 
                         val executed = executeTaskAction(command)
                         when {
@@ -4022,9 +4021,12 @@ fun IsaacApp() {
     }
 
     installedAppOpener = { appName ->
+        val resolvedLabel = AdaptiveActionContract.resolveInstalledAppLabel(
+            requestedName = appName,
+            availableLabels = installedApps.map { it.label }
+        )
         val match = installedApps.firstOrNull {
-            it.label.equals(appName, true) ||
-                it.label.contains(appName, true)
+            it.label.equals(resolvedLabel, ignoreCase = true)
         }
 
         if (match == null) {
