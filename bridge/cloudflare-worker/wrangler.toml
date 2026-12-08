@@ -1,3 +1,8 @@
 name = "isaac-live-diagnostic-bridge"
 main = "src/index.js"
 compatibility_date = "2026-12-09"
+
+[vars]
+GITHUB_REPOSITORY = "cgpt90501-star/ISAAC-AI"
+GITHUB_BRANCH = "isaac-test-findings"
+OPENAI_MODEL = "gpt-4.1-mini"
