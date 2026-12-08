@@ -242,6 +242,19 @@ class IsaacAccessibilityService : AccessibilityService() {
     fun pressKeyboardSearch(): Boolean {
         val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return false
         try {
+            // Prefer Android's semantic IME action on the focused editor.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val focused = findFocusedEditable(root)
+                if (focused != null) {
+                    try {
+                        val imeAction = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+                        if (focused.actionList.any { it.id == imeAction } &&
+                            focused.performAction(imeAction)
+                        ) return true
+                    } finally { releaseNode(focused) }
+                }
+            }
+            // Older keyboards expose a clickable Search/Go/Done key in the tree.
             val labels = setOf("search", "go", "done", "next", "send", "enter")
             return clickUniqueKeyboardAction(root, labels)
         } finally { releaseNode(root) }
