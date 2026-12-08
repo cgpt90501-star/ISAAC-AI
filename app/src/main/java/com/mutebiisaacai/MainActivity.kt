@@ -1201,6 +1201,7 @@ fun IsaacApp() {
     }
 
     var isThinking by remember { mutableStateOf(false) }
+    var livingRoomMode by remember { mutableStateOf("CONVERSATION") }
     var aiRequestCount by remember { mutableIntStateOf(0) }
     var voiceEnabled by remember { mutableStateOf(true) }
     var voiceResearchMode by remember { mutableStateOf(false) }
@@ -3475,10 +3476,37 @@ fun IsaacApp() {
         }
 
         when {
+            lower in listOf("go to research room", "open research room", "research room", "research living room") -> {
+                livingRoomMode = "RESEARCH"
+                workspace = "LIVING_ROOM"
+                reply("The Research Living Room is ready. Tell me what you would like to investigate.")
+                speakIsaac("Welcome to the Research Living Room. What shall we investigate?")
+                input = ""
+                return
+            }
+
+            lower in listOf("go to editing room", "open editing room", "editing room", "creative editing room", "creative room") -> {
+                livingRoomMode = "EDITING"
+                workspace = "LIVING_ROOM"
+                reply("The Creative Editing Room is ready.")
+                speakIsaac("Welcome to the Creative Editing Room.")
+                input = ""
+                return
+            }
+
+            lower in listOf("go to conversation room", "open conversation room", "conversation room", "go to living room") -> {
+                livingRoomMode = "CONVERSATION"
+                workspace = "LIVING_ROOM"
+                roomAction = "STANDING"
+                reply("Welcome to the Conversation Living Room.")
+                speakIsaac("Welcome back. I'm here with you.")
+                input = ""
+                return
+            }
+
             lower in listOf(
                 "open living room",
-                "living room",
-                "go to living room"
+                "living room"
             ) -> {
                 workspace = "LIVING_ROOM"
                 roomAction = "STANDING"
@@ -4127,9 +4155,21 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     if (workspace == "LIVING_ROOM") {
-        IsaacLivingRoomScreen(
+        IsaacThreeRoomExperience(
+            mode = livingRoomMode,
+            onModeChange = { livingRoomMode = it },
             voiceEnabled = voiceEnabled,
+            isListening = isListening,
+            action = roomAction,
+            lampOn = lampOn,
+            tvOn = tvOn,
+            fanOn = fanOn,
+            selectedMediaName = uploadedFileName,
             onVoiceToggle = { toggleRoomVoice() },
+            onVoiceInput = { requestIsaacVoiceInput(false) },
+            onResearchVoiceInput = { requestIsaacVoiceInput(true) },
+            onCamera = { openCamera() },
+            onChooseMedia = { filePickerLauncher.launch(arrayOf("*/*")) },
             onBack = { workspace = "HOME" },
             onSit = { setRoomAction("SITTING") },
             onStand = { setRoomAction("STANDING") },
