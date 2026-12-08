@@ -4519,7 +4519,7 @@ fun IsaacApp() {
     }
 
     if (showUpdatesPage) {
-        UpdatesNewsPage(dataSaver = workspaceDataSaver || advancedWorkspaceSettings["ws_pause_refresh"] == true, refreshInterval = workspaceRefreshInterval, keepOpen = workspaceKeepUpdatesOpen, onBack = { showUpdatesPage = false })
+        UpdatesNewsPage(dataSaver = workspaceDataSaver || advancedWorkspaceSettings["ws_pause_refresh"] == true, refreshInterval = workspaceRefreshInterval, keepOpen = workspaceKeepUpdatesOpen, advancedSettings = advancedWorkspaceSettings, onBack = { showUpdatesPage = false })
     }
 
     // Dialog is drawn over the current screen; it does not replace the workspace.
@@ -4590,7 +4590,7 @@ fun IsaacApp() {
 }
 
 @Composable
-private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, keepOpen: Boolean, onBack: () -> Unit) {
+private fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, keepOpen: Boolean, advancedSettings: Map<String, Boolean>, onBack: () -> Unit) {
     val categories = listOf("Top stories", "Uganda", "World", "Technology & AI", "Business", "Forex & Gold", "Sports", "Weather")
     var selectedCategory by remember { mutableStateOf("Top stories") }
     var selectedSource by remember { mutableStateOf("All sources") }
