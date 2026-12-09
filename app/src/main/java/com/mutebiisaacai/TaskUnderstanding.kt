@@ -24,11 +24,20 @@ object TaskUnderstandingEngine {
         val video = listOf("video", "watch", "make me laugh").any { text.contains(it) }
         val image = listOf("image", "picture", "photo").any { text.contains(it) }
         val media = video || image
-        val phoneAction = listOf("open ", "tap ", "click ", "send ", "play ", "search ", "scroll ")
-            .any { text.startsWith(it) }
+        val phoneAction = Regex(
+            """^(?:(?:please|kindly|can you|could you|would you|i want you to|i need you to)\\s+)*(?:open|launch|start|tap|click|press|select|send|play|search|scroll|swipe|type|write|save|create|read|check|find|navigate|go to|take me to)\\b"""
+        ).containsMatchIn(text)
+        val actionVerbCount = Regex(
+            """\\b(open|launch|start|tap|click|press|select|send|play|search|scroll|swipe|type|write|save|create|read|check|find|navigate)\\b"""
+        ).findAll(text).count()
         val question = text.startsWith("what ") || text.startsWith("how ") ||
             text.startsWith("why ") || text.startsWith("explain ") ||
             text.startsWith("teach me ") || text.startsWith("design ")
+        val multiStepPhoneTask = phoneAction && (
+            actionVerbCount > 1 ||
+                listOf(" then ", " and then ", " after that ", " next ", " finally ")
+                    .any { text.contains(it) }
+            )
 
         val route = when {
             media -> TaskRoute.MULTIMODAL
@@ -38,7 +47,7 @@ object TaskUnderstandingEngine {
         }
         val complexity = when {
             research || media || text.contains("engineer") || text.contains("design") -> TaskComplexity.DEEP
-            phoneAction && (text.contains(" then ") || text.contains(" after that ")) -> TaskComplexity.DEEP
+            multiStepPhoneTask -> TaskComplexity.DEEP
             phoneAction -> TaskComplexity.MODERATE
             else -> TaskComplexity.SIMPLE
         }
