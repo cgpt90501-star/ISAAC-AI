@@ -565,7 +565,7 @@ internal fun EditingStudioWorkspace(
                             StudioAction("ROTATE +90", { recordEdit(); rotation += 90f }, Modifier.weight(1f))
                             StudioAction("FLIP", { recordEdit(); flipped = !flipped }, Modifier.weight(1f))
                         }
-                        Text("Selected crop: ${if (cropAspect == 0f) "Original" else when (cropAspect) { 1f -> "Square"; 0.8f -> "Portrait 4:5"; else -> "Wide 16:9" }}", color = Color.LightGray, fontSize = 8.sp)
+                        Text("Selected crop: ${if (cropAspect == 0f) "Original" else when (cropAspect) { 1f -> "Square 1:1"; 0.8f -> "Portrait 4:5"; 16f / 9f -> "Wide 16:9"; 1.5f -> "Photo 3:2"; 0.75f -> "Portrait 3:4"; 9f / 16f -> "Story 9:16"; else -> "Custom" }}", color = Color.LightGray, fontSize = 8.sp)
                     }
                     "ADJUST" -> {
                         Text("Brightness", color = Color.White, fontSize = 8.sp)
