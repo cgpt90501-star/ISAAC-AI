@@ -278,6 +278,23 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        publishNotificationAction(intent)
+    }
+
+    private fun publishNotificationAction(intent: Intent?) {
+        val sourceIntent = intent ?: return
+        val action = sourceIntent.getStringExtra(IsaacNotificationListenerService.EXTRA_ACTION).orEmpty()
+        val messageId = sourceIntent.getStringExtra(IsaacNotificationListenerService.EXTRA_MESSAGE_ID).orEmpty()
+        if (action.isNotBlank() && messageId.isNotBlank()) {
+            IsaacNotificationActionBus.post(IsaacNotificationAction(action, messageId))
+            sourceIntent.removeExtra(IsaacNotificationListenerService.EXTRA_ACTION)
+            sourceIntent.removeExtra(IsaacNotificationListenerService.EXTRA_MESSAGE_ID)
+        }
+    }
 }
 
 // ---------------------------------------------------------
@@ -777,22 +794,6 @@ private fun RowScope.SettingsSmallChoice(
         )
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        publishNotificationAction(intent)
-    }
-
-    private fun publishNotificationAction(intent: Intent?) {
-        val sourceIntent = intent ?: return
-        val action = sourceIntent.getStringExtra(IsaacNotificationListenerService.EXTRA_ACTION).orEmpty()
-        val messageId = sourceIntent.getStringExtra(IsaacNotificationListenerService.EXTRA_MESSAGE_ID).orEmpty()
-        if (action.isNotBlank() && messageId.isNotBlank()) {
-            IsaacNotificationActionBus.post(IsaacNotificationAction(action, messageId))
-            sourceIntent.removeExtra(IsaacNotificationListenerService.EXTRA_ACTION)
-            sourceIntent.removeExtra(IsaacNotificationListenerService.EXTRA_MESSAGE_ID)
-        }
-    }
 }
 
 // ---------------------------------------------------------
