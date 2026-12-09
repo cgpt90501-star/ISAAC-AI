@@ -652,7 +652,7 @@ private fun WorkingSpaceSettingsDialog(
                 WorkspaceSettingSwitch("Show Research attachment plus", "Show only a plus icon inside the browser/research view", showResearchUpload, onShowResearchUploadChange)
                 WorkspaceSettingSwitch("Extended screen scrolling", "Use a longer swipe distance for phone navigation", extendedScroll, onExtendedScrollChange)
                 Spacer(Modifier.height(12.dp))
-                Text("9. DEVICE CARE", color = Gold, fontWeight = FontWeight.Bold)
+                Text("8. DEVICE CARE", color = Gold, fontWeight = FontWeight.Bold)
                 Text("Battery, charging, app health, data use, permissions and connectivity tools.", color = Color.LightGray, fontSize = 10.sp)
                 Button(
                     onClick = onOpenDeviceCare,
@@ -660,7 +660,7 @@ private fun WorkingSpaceSettingsDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)
                 ) { Text("OPEN DEVICE CARE", fontWeight = FontWeight.Bold) }
                 Spacer(Modifier.height(12.dp))
-                Text("8. ADVANCED WORKSPACE CONTROLS · 35 SETTINGS", color = Gold, fontWeight = FontWeight.Bold)
+                Text("9. ADVANCED WORKSPACE CONTROLS · 35 SETTINGS", color = Gold, fontWeight = FontWeight.Bold)
                 Text("Choose which parts of the workspace remain visible and how the panels behave.", color = Color.LightGray, fontSize = 10.sp)
                 workspaceExtraSettings.groupBy { it.category }.forEach { (category, settings) ->
                     Spacer(Modifier.height(7.dp))
