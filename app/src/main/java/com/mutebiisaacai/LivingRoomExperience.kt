@@ -205,7 +205,8 @@ private fun ConversationRoom(
 ) {
     Box(Modifier.fillMaxSize()) {
         IsaacLivingRoomImage()
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x220A1A2A), Color.Transparent, Color(0x9903070D)))))
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
