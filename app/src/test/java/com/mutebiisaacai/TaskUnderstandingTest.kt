@@ -22,4 +22,16 @@ class TaskUnderstandingTest {
         val result = TaskUnderstandingEngine.analyze("open WhatsApp")
         assertEquals(TaskRoute.PHONE_CONTROL, result.route)
     }
+    @Test fun politeMultiActionCommandsUseDeepPhoneControlRoute() {
+        val result = TaskUnderstandingEngine.analyze("Please open WhatsApp and search for Kevin")
+        assertEquals(TaskRoute.PHONE_CONTROL, result.route)
+        assertEquals(TaskComplexity.DEEP, result.complexity)
+        assertTrue(result.requiredCapabilities.contains(TaskCapability.PHONE_CONTROL))
+    }
+
+    @Test fun howToQuestionsAreNotMistakenForPhoneActions() {
+        val result = TaskUnderstandingEngine.analyze("How do I open WhatsApp?")
+        assertEquals(TaskRoute.KNOWLEDGE, result.route)
+        assertFalse(result.requiredCapabilities.contains(TaskCapability.PHONE_CONTROL))
+    }
 }
