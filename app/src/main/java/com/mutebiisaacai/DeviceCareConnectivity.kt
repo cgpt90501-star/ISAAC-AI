@@ -77,15 +77,25 @@ fun DeviceCareConnectivitySection() {
         } catch (_: Exception) { false }
     }
 
-    fun requiredPermissions(): Array<String> {
+    fun wifiPermissions(): Array<String> {
         val permissions = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        if (Build.VERSION.SDK_INT >= 33) permissions += Manifest.permission.NEARBY_WIFI_DEVICES
+        return permissions.distinct().toTypedArray()
+    }
+
+    fun bluetoothPermissions(): Array<String> {
+        val permissions = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= 31) {
             permissions += Manifest.permission.BLUETOOTH_SCAN
             permissions += Manifest.permission.BLUETOOTH_CONNECT
-            if (Build.VERSION.SDK_INT >= 33) permissions += Manifest.permission.NEARBY_WIFI_DEVICES
+        } else {
+            permissions += Manifest.permission.ACCESS_FINE_LOCATION
         }
-        return permissions.distinct().toTypedArray()
+        return permissions.toTypedArray()
     }
+
+    fun allConnectivityPermissions(): Array<String> =
+        (wifiPermissions().toList() + bluetoothPermissions().toList()).distinct().toTypedArray()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -134,8 +144,12 @@ fun DeviceCareConnectivitySection() {
         }
         val filter = IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
         try {
-            if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(wifiReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            else @Suppress("DEPRECATION") context.registerReceiver(wifiReceiver, filter)
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(wifiReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                context.registerReceiver(wifiReceiver, filter)
+            }
         } catch (_: Exception) { }
         onDispose {
             try { context.unregisterReceiver(wifiReceiver) } catch (_: Exception) { }
@@ -148,9 +162,12 @@ fun DeviceCareConnectivitySection() {
                 when (intent?.action) {
                     BluetoothDevice.ACTION_FOUND -> {
                         try {
-                            val device = if (Build.VERSION.SDK_INT >= 33)
+                            val device = if (Build.VERSION.SDK_INT >= 33) {
                                 intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                            else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                            }
                             if (device != null && bluetoothDevices.none { it.address == device.address }) {
                                 bluetoothDevices.add(device)
                             }
@@ -169,8 +186,12 @@ fun DeviceCareConnectivitySection() {
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
         }
         try {
-            if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            else @Suppress("DEPRECATION") context.registerReceiver(receiver, filter)
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                context.registerReceiver(receiver, filter)
+            }
         } catch (_: Exception) { }
         onDispose {
             try {
@@ -209,9 +230,9 @@ fun DeviceCareConnectivitySection() {
     }
 
     fun startWifiScan() {
-        if (requiredPermissions().any { !hasPermission(it) }) {
-            permissionStatus = "ISAAC needs nearby-device permissions before it can scan."
-            permissionLauncher.launch(requiredPermissions())
+        if (wifiPermissions().any { !hasPermission(it) }) {
+            permissionStatus = "ISAAC needs Wi-Fi scan permissions before it can scan."
+            permissionLauncher.launch(wifiPermissions())
             return
         }
         if (!locationServicesEnabled()) {
@@ -241,9 +262,9 @@ fun DeviceCareConnectivitySection() {
     }
 
     fun startBluetoothScan() {
-        if (requiredPermissions().any { !hasPermission(it) }) {
-            permissionStatus = "ISAAC needs nearby-device permissions before it can scan."
-            permissionLauncher.launch(requiredPermissions())
+        if (bluetoothPermissions().any { !hasPermission(it) }) {
+            permissionStatus = "ISAAC needs Bluetooth discovery permissions before it can scan."
+            permissionLauncher.launch(bluetoothPermissions())
             return
         }
         if (bluetoothAdapter == null) {
@@ -339,7 +360,7 @@ fun DeviceCareConnectivitySection() {
                 Button(
                     onClick = {
                         if (Build.VERSION.SDK_INT >= 31 && !hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
-                            permissionLauncher.launch(requiredPermissions())
+                            permissionLauncher.launch(bluetoothPermissions())
                         } else {
                             try { bluetoothEnableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
                             catch (_: Exception) { bluetoothStatus = "Android could not show its Bluetooth approval dialog." }
@@ -391,7 +412,7 @@ fun DeviceCareConnectivitySection() {
             color = Color.LightGray, fontSize = 10.sp
         )
         Button(
-            onClick = { permissionLauncher.launch(requiredPermissions()) },
+            onClick = { permissionLauncher.launch(allConnectivityPermissions()) },
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF242424), contentColor = Color.White)
         ) { Text("CHECK / REQUEST CONNECTIVITY PERMISSIONS") }
