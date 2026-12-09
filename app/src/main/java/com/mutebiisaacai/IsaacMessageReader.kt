@@ -401,7 +401,8 @@ class IsaacNotificationListenerService : NotificationListenerService() {
             }
 
             if (announce && addedAny &&
-                prefs.getBoolean("message_reader_announcements", true)
+                prefs.getBoolean("message_reader_announcements", true) &&
+                !prefs.getBoolean("hands_free_enabled", false)
             ) {
                 val target = latestAddedMessage
                 if (target != null) showActionPanel(target, isMessageNotification)
