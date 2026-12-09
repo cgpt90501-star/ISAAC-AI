@@ -127,7 +127,7 @@ fun DeviceCareConnectivitySection() {
                 } catch (_: Exception) {
                     wifiScanStatus = "Android could not return Wi-Fi scan results."
                 }
-}
+            }
         }
         val filter = IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
         try {
@@ -213,7 +213,7 @@ fun DeviceCareConnectivitySection() {
         } catch (_: SecurityException) {
             "Android requires Bluetooth permission before ISAAC can inspect the adapter."
         } catch (_: Exception) { "ISAAC could not read Bluetooth state." }
-}
+    }
 
     fun startWifiScan() {
         if (wifiPermissions().any { !hasPermission(it) }) {
