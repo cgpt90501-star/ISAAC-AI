@@ -259,6 +259,7 @@ private fun IsaacAccessibilityService.dragIsaacScreen(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        publishNotificationAction(intent)
 
         setContent {
             MaterialTheme {
@@ -773,6 +774,22 @@ private fun RowScope.SettingsSmallChoice(
             color = if (selected) Black else Gold,
             fontWeight = FontWeight.Bold
         )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        publishNotificationAction(intent)
+    }
+
+    private fun publishNotificationAction(intent: Intent?) {
+        val action = intent?.getStringExtra(IsaacNotificationListenerService.EXTRA_ACTION).orEmpty()
+        val messageId = intent?.getStringExtra(IsaacNotificationListenerService.EXTRA_MESSAGE_ID).orEmpty()
+        if (action.isNotBlank() && messageId.isNotBlank()) {
+            IsaacNotificationActionBus.post(IsaacNotificationAction(action, messageId))
+            intent.removeExtra(IsaacNotificationListenerService.EXTRA_ACTION)
+            intent.removeExtra(IsaacNotificationListenerService.EXTRA_MESSAGE_ID)
+        }
     }
 }
 
@@ -1370,6 +1387,27 @@ fun IsaacApp() {
         reply(spoken)
         speakIsaac(spoken)
         IsaacMessageReaderStore.markRead(context, message.id)
+    }
+
+    fun explainIncomingMessage(message: IsaacIncomingMessage) {
+        coroutineScope.launch {
+            val source = message.text.ifBlank {
+                "The notification from " + message.appName + " did not include a readable text preview."
+            }
+            val explanation = try {
+                val request = JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", "Explain the supplied phone notification clearly and simply. Identify what it means, any requested action, dates or deadlines, and anything the user should be careful about. Do not invent details. Speak naturally and address the user as boss."))
+                    .put(JSONObject().put("role", "user").put("content", "App: " + message.appName + "\\nSender: " + message.sender + "\\nNotification: " + source))
+                requestGroqResponse(request, maxTokens = 520)
+            } catch (_: Exception) {
+                "I can read the notification, but I cannot generate a fuller explanation without an internet connection. The available information says: " + source
+            }
+            val spoken = "Boss, let me explain it. " + explanation
+            reply(spoken)
+            speakIsaac(spoken)
+            IsaacMessageReaderStore.markRead(context, message.id)
+            messageReaderPreferences.edit().remove("voice_context_message_id").apply()
+        }
     }
 
     fun processCommunicationCommand(command: String) {
@@ -3414,6 +3452,23 @@ fun IsaacApp() {
 
         val lower = cmd.lowercase(Locale.getDefault())
 
+        val contextualMessageId = messageReaderPreferences.getString("voice_context_message_id", "").orEmpty()
+        val contextualMessage = contextualMessageId.takeIf { it.isNotBlank() }
+            ?.let { IsaacMessageReaderStore.findById(it) }
+        if (contextualMessage != null && lower in listOf("read it", "read that", "read this", "read it to me", "please read it")) {
+            messages.add(Msg(cmd, true))
+            readIncomingMessage(contextualMessage)
+            messageReaderPreferences.edit().remove("voice_context_message_id").apply()
+            input = ""
+            return
+        }
+        if (contextualMessage != null && lower in listOf("explain it", "explain that", "explain this", "explain it to me", "please explain it", "what does it mean")) {
+            messages.add(Msg(cmd, true))
+            explainIncomingMessage(contextualMessage)
+            input = ""
+            return
+        }
+
         if (lower in listOf("stop task", "cancel task", "stop")) {
             messages.add(Msg(cmd, true))
             stopLongTask()
@@ -4079,6 +4134,30 @@ fun IsaacApp() {
         if (ttsReady) tts.stop()
         voiceResearchMode = researchMode
         microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    LaunchedEffect(Unit) {
+        IsaacNotificationActionBus.pending.collect { pending ->
+            if (pending != null) {
+                IsaacNotificationActionBus.clear()
+                IsaacMessageReaderStore.initialize(context)
+                messageReaderPreferences.edit()
+                    .putString("voice_context_message_id", pending.messageId)
+                    .apply()
+                val target = IsaacMessageReaderStore.findById(pending.messageId)
+                when (pending.action) {
+                    IsaacNotificationListenerService.ACTION_READ -> {
+                        if (target != null) readIncomingMessage(target)
+                        else reply("Boss, I could not find that notification preview. It may have expired.")
+                    }
+                    IsaacNotificationListenerService.ACTION_EXPLAIN -> {
+                        if (target != null) explainIncomingMessage(target)
+                        else reply("Boss, I could not find that notification preview to explain.")
+                    }
+                    IsaacNotificationListenerService.ACTION_TALK -> requestIsaacVoiceInput()
+                }
+            }
+        }
     }
 
     // -----------------------------------------------------
