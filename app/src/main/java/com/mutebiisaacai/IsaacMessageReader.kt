@@ -171,6 +171,7 @@ object IsaacMessageReaderStore {
 
     private fun shouldAutoAcknowledge(message: IsaacIncomingMessage): Boolean {
         val body = message.text.trim()
+        if (message.mediaMimeType.startsWith("audio/", true)) return true
         if (body.isBlank()) return false
         return body.contains("?") || Regex(
             "(?i)\\b(please|can you|could you|would you|are you|were you|will you|have you|did you|do you|let me know|call me|message me|send me|where are you|when can|what time|how soon|need you|urgent|as soon as possible)\\b"
