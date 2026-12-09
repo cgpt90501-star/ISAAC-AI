@@ -77,7 +77,10 @@ fun DeviceCareConnectivitySection() {
     }
 
     fun wifiPermissions(): Array<String> {
-        val permissions = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        val permissions = mutableListOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
         if (Build.VERSION.SDK_INT >= 33) permissions += Manifest.permission.NEARBY_WIFI_DEVICES
         return permissions.distinct().toTypedArray()
     }
