@@ -497,7 +497,7 @@ internal fun EditingStudioWorkspace(
                         }
                         Text("Selected crop: ${if (cropAspect == 0f) "Original" else when (cropAspect) { 1f -> "Square"; 0.8f -> "Portrait 4:5"; else -> "Wide 16:9" }}", color = Color.LightGray, fontSize = 8.sp)
                     }
-                    "ADJUST", "FILTER" -> {
+                    "ADJUST" -> {
                         Text("Brightness", color = Color.White, fontSize = 8.sp)
                         Slider(value = brightness, onValueChange = { brightness = it }, valueRange = -80f..80f)
                         Text("Saturation", color = Color.White, fontSize = 8.sp)
@@ -508,6 +508,19 @@ internal fun EditingStudioWorkspace(
                         Slider(value = warmth, onValueChange = { warmth = it }, valueRange = -35f..35f)
                         Text("Preview zoom", color = Color.White, fontSize = 8.sp)
                         Slider(value = zoom, onValueChange = { zoom = it }, valueRange = 0.65f..2f)
+                    }
+                    "FILTER" -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("ONE-TOUCH LOOKS · preview and export use the selected look", color = Color.LightGray, fontSize = 8.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            StudioAction("NATURAL", { brightness = 0f; saturation = 1f; contrast = 1f; warmth = 0f }, Modifier.weight(1f))
+                            StudioAction("VIVID", { brightness = 3f; saturation = 1.35f; contrast = 1.15f; warmth = 2f }, Modifier.weight(1f))
+                            StudioAction("WARM", { brightness = 4f; saturation = 1.12f; contrast = 1.05f; warmth = 24f }, Modifier.weight(1f))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            StudioAction("COOL", { brightness = 0f; saturation = 1.08f; contrast = 1.08f; warmth = -22f }, Modifier.weight(1f))
+                            StudioAction("MONO", { brightness = 0f; saturation = 0f; contrast = 1.18f; warmth = 0f }, Modifier.weight(1f))
+                            StudioAction("FADE", { brightness = 8f; saturation = 0.78f; contrast = 0.82f; warmth = 4f }, Modifier.weight(1f))
+                        }
                     }
                     "MEDIA" -> Text("Choose a photo, record video or open a selected file.", color = Color.LightGray, fontSize = 9.sp)
                     "TEXT" -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
