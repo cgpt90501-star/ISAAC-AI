@@ -585,6 +585,7 @@ private fun WorkingSpaceSettingsDialog(
     extendedScroll: Boolean, onExtendedScrollChange: (Boolean) -> Unit,
     advancedSettings: Map<String, Boolean>,
     onAdvancedSettingChange: (String, Boolean) -> Unit,
+    onOpenDeviceCare: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -650,6 +651,14 @@ private fun WorkingSpaceSettingsDialog(
                 WorkspaceSettingSwitch("Show copy controls", "Keep copy actions available in the Working Space menu", showCopyControls, onShowCopyControlsChange)
                 WorkspaceSettingSwitch("Show Research attachment plus", "Show only a plus icon inside the browser/research view", showResearchUpload, onShowResearchUploadChange)
                 WorkspaceSettingSwitch("Extended screen scrolling", "Use a longer swipe distance for phone navigation", extendedScroll, onExtendedScrollChange)
+                Spacer(Modifier.height(12.dp))
+                Text("9. DEVICE CARE", color = Gold, fontWeight = FontWeight.Bold)
+                Text("Battery, charging, app health, data use, permissions and connectivity tools.", color = Color.LightGray, fontSize = 10.sp)
+                Button(
+                    onClick = onOpenDeviceCare,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)
+                ) { Text("OPEN DEVICE CARE", fontWeight = FontWeight.Bold) }
                 Spacer(Modifier.height(12.dp))
                 Text("8. ADVANCED WORKSPACE CONTROLS · 35 SETTINGS", color = Gold, fontWeight = FontWeight.Bold)
                 Text("Choose which parts of the workspace remain visible and how the panels behave.", color = Color.LightGray, fontSize = 10.sp)
@@ -918,6 +927,7 @@ fun IsaacApp() {
     }
 
     var showWorkspaceSettings by remember { mutableStateOf(false) }
+    var showDeviceCare by remember { mutableStateOf(false) }
     var showWorkspaceMenu by remember { mutableStateOf(false) }
     var showUpdatesPage by remember { mutableStateOf(false) }
     var workingSpaceResponseMode by remember { mutableStateOf(false) }
@@ -4406,9 +4416,12 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     BackHandler(
-        enabled = showWorkspaceSettings || showUpdatesPage || workspace != "HOME"
+        enabled = showDeviceCare || showWorkspaceSettings || showUpdatesPage || workspace != "HOME"
     ) {
-        if (showWorkspaceSettings) {
+        if (showDeviceCare) {
+            showDeviceCare = false
+            showWorkspaceSettings = true
+        } else if (showWorkspaceSettings) {
             showWorkspaceSettings = false
         } else if (showUpdatesPage) {
             showUpdatesPage = false
@@ -5558,8 +5571,21 @@ fun IsaacApp() {
                 advancedWorkspaceSettings[key] = enabled
                 preferences.edit().putBoolean(key, enabled).apply()
             },
+            onOpenDeviceCare = {
+                showWorkspaceSettings = false
+                showDeviceCare = true
+            },
             onDismiss = {
                 showWorkspaceSettings = false
+            }
+        )
+    }
+
+    if (showDeviceCare) {
+        DeviceCareScreen(
+            onClose = {
+                showDeviceCare = false
+                showWorkspaceSettings = true
             }
         )
     }
