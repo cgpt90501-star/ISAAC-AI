@@ -799,6 +799,7 @@ fun IsaacApp() {
     val communicationBrain = remember { Brain() }
     var messageReaderEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_reader_enabled", false)) }
     var messageAnnouncementsEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_reader_announcements", true)) }
+    var autoBusyReplyEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_auto_busy_reply", true)) }
     var notificationAccessGranted by remember { mutableStateOf(false) }
     var pendingMessageReply by remember { mutableStateOf<IsaacIncomingMessage?>(null) }
     var pendingMessageReplyText by remember { mutableStateOf("") }
@@ -816,10 +817,11 @@ fun IsaacApp() {
             delay(1200L)
         }
     }
-    LaunchedEffect(messageReaderEnabled, messageAnnouncementsEnabled) {
+    LaunchedEffect(messageReaderEnabled, messageAnnouncementsEnabled, autoBusyReplyEnabled) {
         messageReaderPreferences.edit()
             .putBoolean("message_reader_enabled", messageReaderEnabled)
             .putBoolean("message_reader_announcements", messageAnnouncementsEnabled)
+            .putBoolean("message_auto_busy_reply", autoBusyReplyEnabled)
             .apply()
     }
     LaunchedEffect(Unit) {
@@ -4165,8 +4167,10 @@ fun IsaacApp() {
                             hasNotificationAccess = notificationAccessGranted,
                             enabled = messageReaderEnabled,
                             announcementsEnabled = messageAnnouncementsEnabled,
+                            autoBusyReplyEnabled = autoBusyReplyEnabled,
                             onEnabledChange = { messageReaderEnabled = it },
                             onAnnouncementsChange = { messageAnnouncementsEnabled = it },
+                            onAutoBusyReplyChange = { autoBusyReplyEnabled = it },
                             onOpenAccessSettings = { openNotificationListenerSettings() },
                             onRead = { readIncomingMessage(it) },
                             onReply = {
