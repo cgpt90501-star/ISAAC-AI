@@ -819,6 +819,7 @@ fun IsaacApp() {
     val communicationBrain = remember { Brain() }
     var messageReaderEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_reader_enabled", false)) }
     var messageAnnouncementsEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_reader_announcements", true)) }
+    var messageAutoAcknowledgeEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_auto_ack_enabled", false)) }
     var notificationAccessGranted by remember { mutableStateOf(false) }
     var pendingMessageReply by remember { mutableStateOf<IsaacIncomingMessage?>(null) }
     var pendingMessageReplyText by remember { mutableStateOf("") }
@@ -836,10 +837,11 @@ fun IsaacApp() {
             delay(1200L)
         }
     }
-    LaunchedEffect(messageReaderEnabled, messageAnnouncementsEnabled) {
+    LaunchedEffect(messageReaderEnabled, messageAnnouncementsEnabled, messageAutoAcknowledgeEnabled) {
         messageReaderPreferences.edit()
             .putBoolean("message_reader_enabled", messageReaderEnabled)
             .putBoolean("message_reader_announcements", messageAnnouncementsEnabled)
+            .putBoolean("message_auto_ack_enabled", messageAutoAcknowledgeEnabled)
             .apply()
     }
     LaunchedEffect(Unit) {
@@ -1409,6 +1411,30 @@ fun IsaacApp() {
             speakIsaac(spoken)
             IsaacMessageReaderStore.markRead(context, message.id)
             messageReaderPreferences.edit().remove("voice_context_message_id").apply()
+        }
+    }
+
+    fun preparePoliteReply(target: IsaacIncomingMessage, userIntent: String) {
+        coroutineScope.launch {
+            val fallback = if (Regex("(?i)\\b(busy|occupied|cannot talk|can't talk|not free)\\b").containsMatchIn(userIntent)) {
+                "Hello, I’m a little busy at the moment. I’ll get back to you as soon as I can. Thank you for understanding."
+            } else {
+                userIntent.trim().let { if (it.endsWith(".") || it.endsWith("!") || it.endsWith("?")) it else "$it." }
+            }
+            val draft = try {
+                val request = JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", "Rewrite the user's intended reply as a concise, natural, polite message suitable for WhatsApp, Gmail, or another messaging app. Preserve the user's meaning and facts. Do not add promises, dates, explanations, or personal details that the user did not provide. Return only the message text."))
+                    .put(JSONObject().put("role", "user").put("content", "Recipient: " + target.sender + "\\nUser's intended reply: " + userIntent))
+                requestGroqResponse(request, maxTokens = 180).trim().trim('"').ifBlank { fallback }
+            } catch (_: Exception) {
+                fallback
+            }
+            pendingMessageReply = target
+            pendingMessageReplyText = draft
+            val prompt = "Boss, I prepared a polite reply to " + target.sender + ": " + draft +
+                ". Say 'send it' to send, or 'cancel reply' to discard it."
+            reply(prompt)
+            speakIsaac(prompt)
         }
     }
 
@@ -3471,6 +3497,23 @@ fun IsaacApp() {
             return
         }
 
+        val replyMode = messageReaderPreferences.getBoolean("voice_context_reply_mode", false)
+        val replyLead = Regex("(?i)^(?:please\\s+)?(?:tell\\s+(?:him|her|them)|reply(?:\\s+to\\s+[^,]+)?|send\\s+(?:him|her|them)|message)(?:\\s+that)?\\s*[,;:]?\\s*")
+        if (contextualMessage != null && (replyMode || replyLead.containsMatchIn(cmd))) {
+            val intendedReply = if (replyLead.containsMatchIn(cmd)) cmd.replaceFirst(replyLead, "").trim() else cmd
+            messages.add(Msg(cmd, true))
+            if (intendedReply.isBlank()) {
+                val prompt = "Boss, what would you like me to tell " + contextualMessage.sender + "?"
+                reply(prompt)
+                speakIsaac(prompt)
+            } else {
+                preparePoliteReply(contextualMessage, intendedReply)
+            }
+            messageReaderPreferences.edit().remove("voice_context_reply_mode").apply()
+            input = ""
+            return
+        }
+
         if (lower in listOf("stop task", "cancel task", "stop")) {
             messages.add(Msg(cmd, true))
             stopLongTask()
@@ -4150,15 +4193,36 @@ fun IsaacApp() {
                 when (pending.action) {
                     IsaacNotificationListenerService.ACTION_READ -> {
                         if (target != null) {
+                            IsaacMessageReaderStore.cancelAutoAcknowledgement(target.id)
                             readIncomingMessage(target)
                             messageReaderPreferences.edit().remove("voice_context_message_id").apply()
                         } else reply("Boss, I could not find that notification preview. It may have expired.")
                     }
                     IsaacNotificationListenerService.ACTION_EXPLAIN -> {
-                        if (target != null) explainIncomingMessage(target)
-                        else reply("Boss, I could not find that notification preview to explain.")
+                        if (target != null) {
+                            IsaacMessageReaderStore.cancelAutoAcknowledgement(target.id)
+                            explainIncomingMessage(target)
+                        } else reply("Boss, I could not find that notification preview to explain.")
                     }
-                    IsaacNotificationListenerService.ACTION_TALK -> requestIsaacVoiceInput()
+                    IsaacNotificationListenerService.ACTION_REPLY -> {
+                        if (target != null && target.canReply) {
+                            IsaacMessageReaderStore.cancelAutoAcknowledgement(target.id)
+                            messageReaderPreferences.edit().putBoolean("voice_context_reply_mode", true).apply()
+                            val prompt = "Boss, what would you like me to tell " + target.sender + "?"
+                            reply(prompt)
+                            speakIsaac(prompt)
+                            coroutineScope.launch {
+                                delay(450L)
+                                requestIsaacVoiceInput()
+                            }
+                        } else {
+                            reply("Boss, this app did not provide a supported quick-reply action for that message.")
+                        }
+                    }
+                    IsaacNotificationListenerService.ACTION_TALK -> {
+                        messageReaderPreferences.edit().remove("voice_context_reply_mode").apply()
+                        requestIsaacVoiceInput()
+                    }
                 }
             }
         }
@@ -4763,13 +4827,16 @@ fun IsaacApp() {
                             hasNotificationAccess = notificationAccessGranted,
                             enabled = messageReaderEnabled,
                             announcementsEnabled = messageAnnouncementsEnabled,
+                            autoAcknowledgeEnabled = messageAutoAcknowledgeEnabled,
                             onEnabledChange = { messageReaderEnabled = it },
                             onAnnouncementsChange = { messageAnnouncementsEnabled = it },
+                            onAutoAcknowledgeChange = { messageAutoAcknowledgeEnabled = it },
                             onOpenAccessSettings = { openNotificationListenerSettings() },
                             onRead = { readIncomingMessage(it) },
                             onExplain = { explainIncomingMessage(it) },
                             onReply = {
                                 if (it.canReply) {
+                                    IsaacMessageReaderStore.cancelAutoAcknowledgement(it.id)
                                     pendingMessageReply = it
                                     pendingMessageReplyText = ""
                                     reply("Boss, what would you like me to tell " + it.sender + "?")
