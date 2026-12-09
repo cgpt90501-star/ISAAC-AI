@@ -1,6 +1,14 @@
 package com.mutebi.isaacai
 
 import android.net.Uri
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.os.Build
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.webkit.WebView
@@ -307,6 +315,62 @@ internal fun EditingStudioWorkspace(
     var warmth by remember { mutableFloatStateOf(0f) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var previewOriginal by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    fun saveEditedPhoto() {
+        val uri = selectedMediaUri
+        if (uri == null || !selectedMediaType.startsWith("image/")) {
+            Toast.makeText(context, "Choose a photo before saving.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val source = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                ?: throw IllegalStateException("The selected photo could not be opened.")
+            val transform = Matrix().apply {
+                postRotate(rotation)
+                postScale(if (flipped) -zoom else zoom, zoom, source.width / 2f, source.height / 2f)
+            }
+            val transformed = Bitmap.createBitmap(source, 0, 0, source.width, source.height, transform, true)
+            val output = Bitmap.createBitmap(transformed.width, transformed.height, Bitmap.Config.ARGB_8888)
+            val matrix = ColorMatrix().apply { setSaturation(saturation) }
+            val c = contrast
+            val offset = 128f * (1f - c) + brightness
+            matrix.postConcat(ColorMatrix(floatArrayOf(c,0f,0f,0f,offset, 0f,c,0f,0f,offset, 0f,0f,c,0f,offset, 0f,0f,0f,1f,0f)))
+            val warm = warmth / 100f
+            matrix.postConcat(ColorMatrix(floatArrayOf(1f + warm,0f,0f,0f,0f, 0f,1f,0f,0f,0f, 0f,0f,1f - warm,0f,0f, 0f,0f,0f,1f,0f)))
+            android.graphics.Canvas(output).drawBitmap(
+                transformed, 0f, 0f,
+                android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    colorFilter = ColorMatrixColorFilter(matrix)
+                }
+            )
+            if (transformed !== source) transformed.recycle()
+            if (source !== transformed) source.recycle()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                output.recycle()
+                throw IllegalStateException("Saving edited copies requires Android 10 or newer.")
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "ISAAC_EDITED_${System.currentTimeMillis()}.jpg")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ISAAC Studio")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val savedUri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Android could not create the image file.")
+            context.contentResolver.openOutputStream(savedUri)?.use { stream ->
+                if (!output.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
+                    throw IllegalStateException("The edited image could not be encoded.")
+                }
+            } ?: throw IllegalStateException("Android could not open the output file.")
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            context.contentResolver.update(savedUri, values, null, null)
+            output.recycle()
+            Toast.makeText(context, "Edited copy saved in Pictures / ISAAC Studio.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            Toast.makeText(context, "Could not save photo: ${error.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+        }
+    }
     val tools = listOf("MEDIA", "CROP", "ADJUST", "FILTER", "TEXT", "LAYERS", "VIDEO", "AUDIO")
     val symbols = listOf("▣", "⌗", "☼", "✦", "T", "▤", "✂", "♫")
 
@@ -365,6 +429,12 @@ internal fun EditingStudioWorkspace(
                     Button(onClick = { previewOriginal = !previewOriginal }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(30.dp),
                         contentPadding = PaddingValues(2.dp), colors = ButtonDefaults.buttonColors(containerColor = if (previewOriginal) Color(0xFF34566B) else WorkspacePanel, contentColor = Color.White)) {
                         Text(if (previewOriginal) "SHOW EDITED PREVIEW" else "SHOW ORIGINAL", fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (selectedMediaType.startsWith("image/")) {
+                    Button(onClick = { saveEditedPhoto() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(34.dp),
+                        contentPadding = PaddingValues(2.dp), colors = ButtonDefaults.buttonColors(containerColor = WorkspaceGold, contentColor = Color(0xFF101820))) {
+                        Text("SAVE EDITED COPY TO GALLERY", fontSize = 8.sp, fontWeight = FontWeight.Black)
                     }
                 }
             }
