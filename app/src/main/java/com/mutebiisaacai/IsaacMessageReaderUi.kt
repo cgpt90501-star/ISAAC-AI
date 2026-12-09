@@ -118,7 +118,7 @@ fun IsaacMessageReaderScreen(
             Column(Modifier.weight(1f)) {
                 Text("One-minute polite auto-acknowledgement", color = Color.White, fontSize = 12.sp)
                 Text(
-                    "Optional. Sends only ISAAC’s fixed busy notice when a message offers quick reply. Opening that app or reading/replying through ISAAC cancels it. Requires ISAAC accessibility and notification access.",
+                    "Optional. After one minute, sends only ISAAC’s fixed busy notice when a message appears to need a response and offers quick reply. Opening that app or reading/replying through ISAAC cancels it. Requires ISAAC accessibility and notification access.",
                     color = Color.LightGray,
                     fontSize = 9.sp
                 )
