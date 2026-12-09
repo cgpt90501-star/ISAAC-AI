@@ -76,6 +76,7 @@ internal fun ResearchRoomWorkspace(
     var robotLift by remember { mutableFloatStateOf(18f) }
     var robotDepth by remember { mutableFloatStateOf(0.12f) }
     var robotSide by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current.density
     val robotIdleTransition = rememberInfiniteTransition(label = "research_robot_idle")
     val robotBob by robotIdleTransition.animateFloat(
         initialValue = -3f,
@@ -325,7 +326,6 @@ internal fun EditingStudioWorkspace(
     var cropAspect by remember { mutableFloatStateOf(0f) }
     var previewOriginal by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val density = LocalDensity.current.density
     fun saveEditedPhoto() {
         val uri = selectedMediaUri
         if (uri == null || !selectedMediaType.startsWith("image/")) {
