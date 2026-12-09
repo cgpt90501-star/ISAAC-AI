@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,7 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import java.util.Locale
 
 private val isaacGold = Color(0xFFFFD700)
 private val isaacPanel = Color(0xFF171717)
@@ -103,14 +100,6 @@ fun DeviceCareConnectivitySection() {
         val granted = results.values.all { it }
         permissionStatus = if (granted) "Required nearby-device permissions granted." else
             "Some permissions were declined. Scanning needs the relevant permission and, on Android 11, Location services enabled."
-    }
-
-    val bluetoothEnableLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-bluetoothStatus = if (bluetoothAdapter?.isEnabled == true)
-            "Bluetooth is switched on. You can now scan for nearby devices."
-        else "Bluetooth was not enabled. Android did not approve or complete the request."
     }
 
     DisposableEffect(context, wifiManager) {
@@ -285,10 +274,32 @@ bluetoothStatus = if (bluetoothAdapter?.isEnabled == true)
         }
     }
 
+    val bluetoothEnableLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (bluetoothAdapter?.isEnabled == true) {
+            bluetoothStatus = "Bluetooth is switched on. ISAAC is starting a nearby-device scan."
+            startBluetoothScan()
+        } else {
+            bluetoothStatus = "Bluetooth was not enabled. Android did not approve or complete the request."
+        }
+    }
+
+    val wifiPanelLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (wifiManager?.isWifiEnabled == true) {
+            wifiScanStatus = "Wi-Fi is enabled. ISAAC is starting a network scan."
+            startWifiScan()
+        } else {
+            wifiScanStatus = "Wi-Fi is still off. Android did not complete the enable request."
+        }
+    }
+
     LaunchedEffect(Unit) { diagnose() }
 
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         Text("CONNECTIVITY RECOVERY", color = isaacGold, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -311,9 +322,9 @@ bluetoothStatus = if (bluetoothAdapter?.isEnabled == true)
                         try {
                             val intent = if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_WIFI)
                                 else Intent(Settings.ACTION_WIFI_SETTINGS)
-                            context.startActivity(intent)
+                            wifiPanelLauncher.launch(intent)
                         } catch (_: Exception) {
-                            try { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) } catch (_: Exception) {
+                            try { wifiPanelLauncher.launch(Intent(Settings.ACTION_WIFI_SETTINGS)) } catch (_: Exception) {
                                 wifiScanStatus = "Android could not open its Wi-Fi control panel."
                             }
                         }
