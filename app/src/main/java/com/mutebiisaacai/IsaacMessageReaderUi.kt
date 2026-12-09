@@ -52,6 +52,7 @@ fun IsaacMessageReaderScreen(
     onAnnouncementsChange: (Boolean) -> Unit,
     onOpenAccessSettings: () -> Unit,
     onRead: (IsaacIncomingMessage) -> Unit,
+    onExplain: (IsaacIncomingMessage) -> Unit,
     onReply: (IsaacIncomingMessage) -> Unit,
     onPlay: (IsaacIncomingMessage) -> Unit,
     onSummarize: () -> Unit
@@ -142,6 +143,7 @@ fun IsaacMessageReaderScreen(
                             Text(message.text.ifBlank { "This notification does not include a readable text preview." }, color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Button(onClick = { onRead(message) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF332A13), contentColor = MessageGold)) { Text("READ", fontSize = 9.sp) }
+                                Button(onClick = { onExplain(message) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF202B3C), contentColor = Color(0xFFB7C7DC))) { Text("EXPLAIN", fontSize = 9.sp) }
                                 Button(onClick = { onReply(message) }, enabled = message.canReply, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF24352B), contentColor = Color(0xFF8BE0AE))) { Text("REPLY", fontSize = 9.sp) }
                                 if (message.mediaUri.isNotBlank() && message.mediaMimeType.startsWith("video/", true)) {
                                     Button(onClick = { onPlay(message) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF202B3C), contentColor = Color(0xFFB7C7DC))) { Text("PLAY VIDEO", fontSize = 9.sp) }
