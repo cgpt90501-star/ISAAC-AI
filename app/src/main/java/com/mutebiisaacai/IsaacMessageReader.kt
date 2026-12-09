@@ -6,6 +6,8 @@ import android.app.RemoteInput
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.speech.tts.TextToSpeech
@@ -50,6 +52,31 @@ object IsaacMessageReaderStore {
     private val _messages = MutableStateFlow<List<IsaacIncomingMessage>>(emptyList())
     val messages: StateFlow<List<IsaacIncomingMessage>> = _messages.asStateFlow()
     private val replyTargets = ConcurrentHashMap<String, IsaacReplyTarget>()
+    private val autoReplyHandler = Handler(Looper.getMainLooper())
+    private val autoReplyTasks = ConcurrentHashMap<String, Runnable>()
+    private const val AUTO_BUSY_REPLY = "Hello, this is Isaac's assistant. He is currently busy and may not be able to respond immediately. He will get back to you when he is available. Thank you for understanding."
+
+    fun cancelAutoReply(id: String) {
+        autoReplyTasks.remove(id)?.let { autoReplyHandler.removeCallbacks(it) }
+    }
+
+    private fun scheduleAutoReply(context: Context, message: IsaacIncomingMessage) {
+        if (!message.canReply || message.text.isBlank()) return
+        val task = Runnable {
+            autoReplyTasks.remove(message.id)
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("message_auto_busy_reply", true)) return@Runnable
+            val latest = _messages.value.firstOrNull { it.id == message.id } ?: return@Runnable
+            if (latest.isRead) return@Runnable
+            val sent = sendReply(context, message.id, AUTO_BUSY_REPLY)
+            if (sent) {
+                prefs.edit().putLong("last_auto_busy_reply_at", System.currentTimeMillis()).apply()
+            }
+        }
+        cancelAutoReply(message.id)
+        autoReplyTasks[message.id] = task
+        autoReplyHandler.postDelayed(task, 60_000L)
+    }
 
     fun initialize(context: Context) {
         synchronized(lock) {
@@ -101,6 +128,9 @@ object IsaacMessageReaderStore {
             }
             _messages.value = (listOf(message) + _messages.value).take(60)
             persist(context)
+            if (message.packageName == "com.whatsapp" || message.packageName == "com.whatsapp.w4b") {
+                scheduleAutoReply(context.applicationContext, message)
+            }
             return true
         }
     }
@@ -134,6 +164,7 @@ object IsaacMessageReaderStore {
             }
             RemoteInput.addResultsToIntent(target.remoteInputs, fillInIntent, results)
             target.pendingIntent.send(context, 0, fillInIntent)
+            cancelAutoReply(id)
             markRead(context, id)
             replyTargets.remove(id)
             true
@@ -286,10 +317,13 @@ class IsaacNotificationListenerService : NotificationListenerService() {
             if (announce && addedAny &&
                 prefs.getBoolean("message_reader_announcements", true)
             ) {
-                val announcement = if (isMessageNotification) {
-                    "Boss, you have a new message from " + appLabel + ". Would you like me to read it?"
+                val latestMessage = _messages.value.firstOrNull { it.packageName == sbn.packageName && it.timestamp <= sbn.postTime }
+                val announcement = if (isMessageNotification && latestMessage != null) {
+                    "Boss, a WhatsApp message from " + latestMessage.sender + ". " + latestMessage.text
+                } else if (isMessageNotification) {
+                    "Boss, you have a new message from " + appLabel + "."
                 } else {
-                    "Boss, you have a new notification from " + appLabel + ". Would you like me to check it?"
+                    "Boss, you have a new notification from " + appLabel + "."
                 }
                 if (speechReady) speakAnnouncement(announcement)
                 else if (queuedAnnouncements.size < 5) queuedAnnouncements.addLast(announcement)
