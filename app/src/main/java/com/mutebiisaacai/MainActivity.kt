@@ -4201,6 +4201,7 @@ fun IsaacApp() {
                     .putString("voice_context_message_id", pending.messageId)
                     .apply()
                 val target = IsaacMessageReaderStore.findById(pending.messageId)
+                target?.let { IsaacMessageReaderStore.cancelAutoAcknowledgement(it.id) }
                 when (pending.action) {
                     IsaacNotificationListenerService.ACTION_READ -> {
                         if (target != null) {
