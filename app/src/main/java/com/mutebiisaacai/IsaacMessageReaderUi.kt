@@ -48,8 +48,10 @@ fun IsaacMessageReaderScreen(
     hasNotificationAccess: Boolean,
     enabled: Boolean,
     announcementsEnabled: Boolean,
+    autoBusyReplyEnabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     onAnnouncementsChange: (Boolean) -> Unit,
+    onAutoBusyReplyChange: (Boolean) -> Unit,
     onOpenAccessSettings: () -> Unit,
     onRead: (IsaacIncomingMessage) -> Unit,
     onReply: (IsaacIncomingMessage) -> Unit,
@@ -103,10 +105,17 @@ fun IsaacMessageReaderScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Gentle voice announcements", color = Color.White, fontSize = 12.sp)
-                Text("Announce the app, not the private message", color = Color.LightGray, fontSize = 9.sp)
+                Text("Read message previews aloud", color = Color.White, fontSize = 12.sp)
+                Text("Speak the available message text", color = Color.LightGray, fontSize = 9.sp)
             }
             Switch(checked = announcementsEnabled, onCheckedChange = onAnnouncementsChange, enabled = enabled)
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("Automatic busy reply (WhatsApp)", color = Color.White, fontSize = 12.sp)
+                Text("After 1 minute if you have not replied", color = Color.LightGray, fontSize = 9.sp)
+            }
+            Switch(checked = autoBusyReplyEnabled, onCheckedChange = onAutoBusyReplyChange, enabled = enabled && hasNotificationAccess)
         }
         Divider(color = Color(0xFF49412A), modifier = Modifier.padding(vertical = 6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
