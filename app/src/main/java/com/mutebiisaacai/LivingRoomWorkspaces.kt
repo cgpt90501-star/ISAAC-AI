@@ -9,6 +9,11 @@ import android.widget.ImageView
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,6 +67,13 @@ internal fun ResearchRoomWorkspace(
     var robotLift by remember { mutableFloatStateOf(18f) }
     var robotDepth by remember { mutableFloatStateOf(0.12f) }
     var robotSide by remember { mutableFloatStateOf(0f) }
+    val robotIdleTransition = rememberInfiniteTransition(label = "research_robot_idle")
+    val robotBob by robotIdleTransition.animateFloat(
+        initialValue = -3f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(animation = tween(1800), repeatMode = RepeatMode.Reverse),
+        label = "research_robot_bob"
+    )
     var currentStroke by remember { mutableStateOf(listOf<Offset>()) }
     val strokes = remember { mutableStateListOf<List<Offset>>() }
 
@@ -192,7 +204,7 @@ internal fun ResearchRoomWorkspace(
                             .graphicsLayer {
                                 val depthScale = 1f - (robotDepth * 0.30f)
                                 translationX = robotSide.dp.toPx()
-                                translationY = -robotLift.dp.toPx()
+                                translationY = (-robotLift + robotBob).dp.toPx()
                                 scaleX = depthScale
                                 scaleY = depthScale
                                 rotationY = robotSide * 0.18f
