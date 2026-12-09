@@ -225,15 +225,20 @@ fun DeviceCareConnectivitySection() {
             wifiScanStatus = "Turn on Android Location services to allow Wi-Fi scanning on this phone's Android version."
             return
         }
-        if (wifiManager?.isWifiEnabled != true) {
+        val manager = wifiManager
+        if (manager == null) {
+            wifiScanStatus = "Android did not expose its Wi-Fi system service to ISAAC."
+            return
+        }
+        if (!manager.isWifiEnabled) {
             wifiScanStatus = "Wi-Fi radio is OFF. Request Android to switch it on first."
             return
         }
         wifiScanStatus = "Asking Android to scan…"
         try {
-            val accepted = wifiManager.startScan()
+            val accepted = manager.startScan()
             if (!accepted) {
-                val cached = wifiManager.scanResults.orEmpty()
+                val cached = manager.scanResults.orEmpty()
                 wifiNames = cached.mapNotNull { r ->
                     val name = r.SSID?.trim().orEmpty()
                     if (name.isBlank() || name == "<unknown ssid>") null else "$name  ·  ${r.level} dBm"
@@ -251,6 +256,10 @@ fun DeviceCareConnectivitySection() {
         if (bluetoothPermissions().any { !hasPermission(it) }) {
             permissionStatus = "ISAAC needs Bluetooth discovery permissions before it can scan."
             permissionLauncher.launch(bluetoothPermissions())
+            return
+        }
+        if (Build.VERSION.SDK_INT <= 30 && !locationServicesEnabled()) {
+            bluetoothScanStatus = "Turn on Android Location services to allow Bluetooth discovery on this Android version."
             return
         }
         if (bluetoothAdapter == null) {
