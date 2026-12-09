@@ -4147,8 +4147,10 @@ fun IsaacApp() {
                 val target = IsaacMessageReaderStore.findById(pending.messageId)
                 when (pending.action) {
                     IsaacNotificationListenerService.ACTION_READ -> {
-                        if (target != null) readIncomingMessage(target)
-                        else reply("Boss, I could not find that notification preview. It may have expired.")
+                        if (target != null) {
+                            readIncomingMessage(target)
+                            messageReaderPreferences.edit().remove("voice_context_message_id").apply()
+                        } else reply("Boss, I could not find that notification preview. It may have expired.")
                     }
                     IsaacNotificationListenerService.ACTION_EXPLAIN -> {
                         if (target != null) explainIncomingMessage(target)
