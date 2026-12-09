@@ -48,4 +48,10 @@ class BrainTest {
         )
         assertEquals(listOf("CLICK:Search YouTube"), decision.actions)
     }
+    @Test
+    fun howToQuestionIsNotMisclassifiedAsAnAppLaunch() = runBlocking {
+        val decision = Brain().think(BrainRequest("How do I open WhatsApp?"))
+        assertEquals(BrainIntent.QUESTION, decision.intent)
+        assertEquals(listOf("QUESTION"), decision.actions)
+    }
 }
