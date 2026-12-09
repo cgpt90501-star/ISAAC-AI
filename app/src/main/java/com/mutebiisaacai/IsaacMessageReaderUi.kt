@@ -164,7 +164,7 @@ fun IsaacMessageReaderScreen(
             Column(Modifier.weight(1f)) {
                 Text("Hands-Free Mode", color = Color.White, fontSize = 12.sp)
                 Text(
-                    "Keep ISAAC listening in an Android foreground service after you enable it. The microphone stays active between messages and after reading or replying, until you switch Hands-Free Mode off. Android shows its microphone privacy indicator; continuous listening can use battery and data.",
+                    "Keep ISAAC's Android foreground hands-free service active. Android speech recognition listens in short sessions and automatically restarts after each result, including after reading or replying, until you switch Hands-Free Mode off. The microphone privacy indicator appears while a session is active; continued use can consume battery and data.",
                     color = Color.LightGray, fontSize = 9.sp
                 )
             }
