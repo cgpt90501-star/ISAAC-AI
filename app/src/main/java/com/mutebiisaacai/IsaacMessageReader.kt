@@ -44,6 +44,7 @@ private data class IsaacReplyTarget(
     val remoteInputs: Array<RemoteInput>
 )
 
+// Keeps notification announcements reading the shared message store.
 object IsaacMessageReaderStore {
     private const val PREFS = "isaac_message_reader"
     private const val HISTORY_KEY = "message_history"
