@@ -25,7 +25,14 @@ class IsaacAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Screen information is read when Isaac requests it.
+        // If the user opens the app that received a message, cancel its pending
+        // automatic acknowledgement so ISAAC does not reply while the user is reading.
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val foregroundPackage = event.packageName?.toString().orEmpty()
+            if (foregroundPackage.isNotBlank() && foregroundPackage != packageName) {
+                IsaacMessageReaderStore.noteForegroundPackage(foregroundPackage)
+            }
+        }
     }
 
     override fun onInterrupt() {
