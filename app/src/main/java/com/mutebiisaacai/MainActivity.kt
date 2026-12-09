@@ -115,6 +115,7 @@ private data class InstalledApp(
 private data class DockShortcut(
     val id: String,
     val icon: String,
+    val label: String,
     val action: () -> Unit
 )
 
@@ -5112,28 +5113,32 @@ fun IsaacApp() {
             // -------------------------------------------------
 
             val shortcuts = listOf(
-                DockShortcut("settings", "⚙") { openSettings() },
-                DockShortcut("camera", "📷") { openCamera() },
-                DockShortcut("search", "🔍") {
+                DockShortcut("settings", "⚙", "Settings") { openSettings() },
+                DockShortcut("camera", "📷", "Camera") { openCamera() },
+                DockShortcut("search", "🔍", "Search") {
                     openSearch(input.ifBlank { "ISAAC AI" })
                 },
-                DockShortcut("whatsapp", "💬") { openWhatsApp() },
-                DockShortcut("marketing", "📢") { openMarketing() },
-                DockShortcut("tradingview", "📈") { openTradingView() },
-                DockShortcut("mt5", "MT5") { openMetaTrader() },
-                DockShortcut("chrome", "🌐") { openChrome() },
-                DockShortcut("google", "G") { openGoogle() }
+                DockShortcut("whatsapp", "💬", "WhatsApp") { openWhatsApp() },
+                DockShortcut("marketing", "📢", "Marketing") { openMarketing() },
+                DockShortcut("tradingview", "📈", "TradingView") { openTradingView() },
+                DockShortcut("mt5", "MT5", "MetaTrader") { openMetaTrader() },
+                DockShortcut("chrome", "🌐", "Chrome") { openChrome() },
+                DockShortcut("google", "G", "Google") { openGoogle() }
             )
 
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp),
+                    .height(60.dp),
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items(shortcuts, key = { it.id }) { shortcut ->
-                    ToolBtn(shortcut.icon, shortcut.action)
+                    LabeledDockButton(
+                        icon = shortcut.icon,
+                        label = shortcut.label,
+                        onClick = shortcut.action
+                    )
                 }
 
                 items(
@@ -5507,28 +5512,81 @@ private fun InstalledAppButton(
     app: InstalledApp,
     onClick: () -> Unit
 ) {
-    Box(
-        Modifier
-            .size(43.dp)
-            .clip(CircleShape)
-            .border(1.3.dp, Gold, CircleShape)
-            .background(Black)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
+    Column(
+        modifier = Modifier.width(54.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        AndroidView(
-            modifier = Modifier.size(27.dp),
-            factory = { ctx ->
-                ImageView(ctx).apply {
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    setImageDrawable(app.icon)
-                    contentDescription = app.label
+        Box(
+            Modifier
+                .size(35.dp)
+                .clip(CircleShape)
+                .border(1.3.dp, Gold, CircleShape)
+                .background(Black)
+                .clickable { onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            AndroidView(
+                modifier = Modifier.size(24.dp),
+                factory = { ctx ->
+                    ImageView(ctx).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setImageDrawable(app.icon)
+                        contentDescription = app.label
+                    }
+                },
+                update = {
+                    it.setImageDrawable(app.icon)
+                    it.contentDescription = app.label
                 }
-            },
-            update = {
-                it.setImageDrawable(app.icon)
-                it.contentDescription = app.label
-            }
+            )
+        }
+        Text(
+            text = app.label,
+            color = Color.White,
+            fontSize = 8.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun LabeledDockButton(
+    icon: String,
+    label: String,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier.width(54.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            Modifier
+                .size(35.dp)
+                .clip(CircleShape)
+                .border(1.3.dp, Gold, CircleShape)
+                .background(Black)
+                .clickable { onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = icon,
+                color = Gold,
+                fontSize = if (icon == "MT5" || icon == "G") 11.sp else 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 8.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
     }
 }
