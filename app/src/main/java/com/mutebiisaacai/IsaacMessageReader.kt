@@ -317,7 +317,7 @@ class IsaacNotificationListenerService : NotificationListenerService() {
             if (announce && addedAny &&
                 prefs.getBoolean("message_reader_announcements", true)
             ) {
-                val latestMessage = _messages.value.firstOrNull { it.packageName == sbn.packageName && it.timestamp <= sbn.postTime }
+                val latestMessage = IsaacMessageReaderStore.messages.value.firstOrNull { it.packageName == sbn.packageName && it.timestamp <= sbn.postTime }
                 val announcement = if (isMessageNotification && latestMessage != null) {
                     "Boss, a WhatsApp message from " + latestMessage.sender + ". " + latestMessage.text
                 } else if (isMessageNotification) {
