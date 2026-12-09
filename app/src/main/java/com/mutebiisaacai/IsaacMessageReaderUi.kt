@@ -48,8 +48,10 @@ fun IsaacMessageReaderScreen(
     hasNotificationAccess: Boolean,
     enabled: Boolean,
     announcementsEnabled: Boolean,
+    autoAcknowledgeEnabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     onAnnouncementsChange: (Boolean) -> Unit,
+    onAutoAcknowledgeChange: (Boolean) -> Unit,
     onOpenAccessSettings: () -> Unit,
     onRead: (IsaacIncomingMessage) -> Unit,
     onExplain: (IsaacIncomingMessage) -> Unit,
@@ -108,6 +110,24 @@ fun IsaacMessageReaderScreen(
                 Text("Announce the app, not the private message", color = Color.LightGray, fontSize = 9.sp)
             }
             Switch(checked = announcementsEnabled, onCheckedChange = onAnnouncementsChange, enabled = enabled)
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("One-minute polite auto-acknowledgement", color = Color.White, fontSize = 12.sp)
+                Text(
+                    "Optional. Sends only ISAAC’s fixed busy notice when a message offers quick reply. Opening that app or reading/replying through ISAAC cancels it. Requires ISAAC accessibility and notification access.",
+                    color = Color.LightGray,
+                    fontSize = 9.sp
+                )
+            }
+            Switch(
+                checked = autoAcknowledgeEnabled,
+                onCheckedChange = onAutoAcknowledgeChange,
+                enabled = enabled
+            )
         }
         Divider(color = Color(0xFF49412A), modifier = Modifier.padding(vertical = 6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
