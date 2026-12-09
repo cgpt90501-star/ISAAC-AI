@@ -193,7 +193,6 @@ internal fun ResearchRoomWorkspace(
                                 val depthScale = 1f - (robotDepth * 0.30f)
                                 translationX = robotSide.dp.toPx()
                                 translationY = -robotLift.dp.toPx()
-                                translationZ = -robotDepth * 190f
                                 scaleX = depthScale
                                 scaleY = depthScale
                                 rotationY = robotSide * 0.18f
