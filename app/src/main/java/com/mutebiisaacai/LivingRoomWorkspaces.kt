@@ -350,10 +350,12 @@ internal fun EditingStudioWorkspace(
                         Button(onClick = action, modifier = Modifier.weight(1f).height(37.dp), contentPadding = PaddingValues(2.dp), colors = ButtonDefaults.buttonColors(containerColor = WorkspacePanel, contentColor = Color.White)) { Text(label, fontSize = 8.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
-            }
-            Button(onClick = { previewOriginal = !previewOriginal }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(30.dp),
-                contentPadding = PaddingValues(2.dp), colors = ButtonDefaults.buttonColors(containerColor = if (previewOriginal) Color(0xFF34566B) else WorkspacePanel, contentColor = Color.White)) {
-                Text(if (previewOriginal) "SHOW EDITED PREVIEW" else "HOLD TO COMPARE · ORIGINAL", fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                if (selectedMediaType.startsWith("image/")) {
+                    Button(onClick = { previewOriginal = !previewOriginal }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(30.dp),
+                        contentPadding = PaddingValues(2.dp), colors = ButtonDefaults.buttonColors(containerColor = if (previewOriginal) Color(0xFF34566B) else WorkspacePanel, contentColor = Color.White)) {
+                        Text(if (previewOriginal) "SHOW EDITED PREVIEW" else "SHOW ORIGINAL", fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
         Card(Modifier.fillMaxWidth().padding(top = 7.dp), colors = CardDefaults.cardColors(containerColor = WorkspacePanel), shape = RoundedCornerShape(11.dp)) {
