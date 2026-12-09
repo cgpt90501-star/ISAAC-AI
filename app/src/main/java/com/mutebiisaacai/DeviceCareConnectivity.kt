@@ -108,8 +108,7 @@ fun DeviceCareConnectivitySection() {
     val bluetoothEnableLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        refresh++
-        bluetoothStatus = if (bluetoothAdapter?.isEnabled == true)
+bluetoothStatus = if (bluetoothAdapter?.isEnabled == true)
             "Bluetooth is switched on. You can now scan for nearby devices."
         else "Bluetooth was not enabled. Android did not approve or complete the request."
     }
@@ -139,8 +138,7 @@ fun DeviceCareConnectivitySection() {
                 } catch (_: Exception) {
                     wifiScanStatus = "Android could not return Wi-Fi scan results."
                 }
-                refresh++
-            }
+}
         }
         val filter = IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
         try {
@@ -226,8 +224,7 @@ fun DeviceCareConnectivitySection() {
         } catch (_: SecurityException) {
             "Android requires Bluetooth permission before ISAAC can inspect the adapter."
         } catch (_: Exception) { "ISAAC could not read Bluetooth state." }
-        refresh++
-    }
+}
 
     fun startWifiScan() {
         if (wifiPermissions().any { !hasPermission(it) }) {
