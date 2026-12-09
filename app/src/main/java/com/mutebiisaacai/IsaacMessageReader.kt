@@ -1,9 +1,14 @@
 package com.mutebi.isaacai
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.net.Uri
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
@@ -41,6 +46,15 @@ private data class IsaacReplyTarget(
     val pendingIntent: PendingIntent,
     val remoteInputs: Array<RemoteInput>
 )
+
+data class IsaacNotificationAction(val action: String, val messageId: String)
+
+object IsaacNotificationActionBus {
+    private val _pending = MutableStateFlow<IsaacNotificationAction?>(null)
+    val pending: StateFlow<IsaacNotificationAction?> = _pending.asStateFlow()
+    fun post(action: IsaacNotificationAction) { _pending.value = action }
+    fun clear() { _pending.value = null }
+}
 
 object IsaacMessageReaderStore {
     private const val PREFS = "isaac_message_reader"
@@ -115,6 +129,9 @@ object IsaacMessageReaderStore {
         }
     }
 
+    fun findById(id: String): IsaacIncomingMessage? =
+        _messages.value.firstOrNull { it.id == id }
+
     fun latestUnread(): IsaacIncomingMessage? =
         _messages.value.firstOrNull { !it.isRead }
 
@@ -169,6 +186,15 @@ object IsaacMessageReaderStore {
 }
 
 class IsaacNotificationListenerService : NotificationListenerService() {
+    companion object {
+        const val ACTION_READ = "com.mutebi.isaacai.action.READ_NOTIFICATION"
+        const val ACTION_EXPLAIN = "com.mutebi.isaacai.action.EXPLAIN_NOTIFICATION"
+        const val ACTION_TALK = "com.mutebi.isaacai.action.TALK_NOTIFICATION"
+        const val EXTRA_ACTION = "isaac_notification_action"
+        const val EXTRA_MESSAGE_ID = "isaac_notification_message_id"
+        private const val ACTION_PANEL_CHANNEL = "isaac_voice_message_prompts"
+    }
+
     private var speech: TextToSpeech? = null
     private var speechReady = false
     private val queuedAnnouncements = ArrayDeque<String>()
@@ -176,6 +202,7 @@ class IsaacNotificationListenerService : NotificationListenerService() {
     override fun onCreate() {
         super.onCreate()
         IsaacMessageReaderStore.initialize(this)
+        createActionPanelChannel()
         speech = TextToSpeech(applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 speechReady = true
@@ -242,6 +269,7 @@ class IsaacNotificationListenerService : NotificationListenerService() {
                 listOf(null)
             }
             var addedAny = false
+            var latestAddedMessage: IsaacIncomingMessage? = null
 
             payloads.forEach { messageBundle ->
                 val senderFromBundle = messageBundle?.getCharSequence("sender")?.toString()
@@ -280,22 +308,101 @@ class IsaacNotificationListenerService : NotificationListenerService() {
                 )
                 if (IsaacMessageReaderStore.add(this, message, replyAction)) {
                     addedAny = true
+                    latestAddedMessage = message
                 }
             }
 
             if (announce && addedAny &&
                 prefs.getBoolean("message_reader_announcements", true)
             ) {
+                val target = latestAddedMessage
+                if (target != null) showActionPanel(target, isMessageNotification)
                 val announcement = if (isMessageNotification) {
-                    "Boss, you have a new message from " + appLabel + ". Would you like me to read it?"
+                    "Boss, you have a new message from " + appLabel + ". I have displayed options to read it, explain it, or talk to me."
                 } else {
-                    "Boss, you have a new notification from " + appLabel + ". Would you like me to check it?"
+                    "Boss, you have a new notification from " + appLabel + ". I have displayed options to read it, explain it, or talk to me."
                 }
                 if (speechReady) speakAnnouncement(announcement)
                 else if (queuedAnnouncements.size < 5) queuedAnnouncements.addLast(announcement)
             }
         } catch (_: Exception) {
             // One malformed notification must not stop the listener.
+        }
+    }
+
+    private fun createActionPanelChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java) ?: return
+            val channel = NotificationChannel(
+                ACTION_PANEL_CHANNEL,
+                "ISAAC voice message prompts",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Compact prompts with Read it, Explain it, and Talk to ISAAC actions."
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    private fun showActionPanel(message: IsaacIncomingMessage, isMessage: Boolean) {
+        try {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val title = if (isMessage) "ISAAC has a new message" else "ISAAC found new information"
+            val body = buildString {
+                append(message.appName)
+                if (message.sender.isNotBlank() && message.sender != message.appName) append(" · ").append(message.sender)
+                append("\nChoose what you want ISAAC to do.")
+                if (message.text.isNotBlank()) append("\n").append(message.text.take(180))
+            }
+            fun actionIntent(action: String): PendingIntent {
+                val intent = Intent(this, MainActivity::class.java).apply {
+                    putExtra(EXTRA_ACTION, action)
+                    putExtra(EXTRA_MESSAGE_ID, message.id)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                val requestCode = (message.id + action).hashCode()
+                return PendingIntent.getActivity(
+                    this,
+                    requestCode,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(this, ACTION_PANEL_CHANNEL)
+            } else {
+                Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH)
+            }
+            val notification = builder
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle(title)
+                .setContentText(message.appName + " · Read it or explain it")
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setAutoCancel(true)
+                .setContentIntent(actionIntent(ACTION_TALK))
+                .addAction(Notification.Action.Builder(
+                    Icon.createWithResource(this, android.R.drawable.ic_media_play),
+                    "READ IT",
+                    actionIntent(ACTION_READ)
+                ).build())
+                .addAction(Notification.Action.Builder(
+                    Icon.createWithResource(this, android.R.drawable.ic_menu_info_details),
+                    "EXPLAIN IT",
+                    actionIntent(ACTION_EXPLAIN)
+                ).build())
+                .addAction(Notification.Action.Builder(
+                    Icon.createWithResource(this, android.R.drawable.ic_btn_speak_now),
+                    "TALK TO ISAAC",
+                    actionIntent(ACTION_TALK)
+                ).build())
+                .build()
+            manager.notify(message.id.hashCode(), notification)
+        } catch (_: Exception) {
+            // Notification access may be granted while posting notifications is restricted.
         }
     }
 
