@@ -314,6 +314,7 @@ internal fun EditingStudioWorkspace(
     var contrast by remember { mutableFloatStateOf(1f) }
     var warmth by remember { mutableFloatStateOf(0f) }
     var zoom by remember { mutableFloatStateOf(1f) }
+    var cropAspect by remember { mutableFloatStateOf(0f) }
     var previewOriginal by remember { mutableStateOf(false) }
     val context = LocalContext.current
     fun saveEditedPhoto() {
@@ -330,7 +331,17 @@ internal fun EditingStudioWorkspace(
                 postScale(if (flipped) -zoom else zoom, zoom, source.width / 2f, source.height / 2f)
             }
             val transformed = Bitmap.createBitmap(source, 0, 0, source.width, source.height, transform, true)
-            val output = Bitmap.createBitmap(transformed.width, transformed.height, Bitmap.Config.ARGB_8888)
+            val cropped = if (cropAspect > 0f) {
+                val currentRatio = transformed.width.toFloat() / transformed.height.toFloat()
+                if (currentRatio > cropAspect) {
+                    val cropWidth = (transformed.height * cropAspect).toInt().coerceAtLeast(1)
+                    Bitmap.createBitmap(transformed, (transformed.width - cropWidth) / 2, 0, cropWidth, transformed.height)
+                } else {
+                    val cropHeight = (transformed.width / cropAspect).toInt().coerceAtLeast(1)
+                    Bitmap.createBitmap(transformed, 0, (transformed.height - cropHeight) / 2, transformed.width, cropHeight)
+                }
+            } else transformed
+            val output = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
             val matrix = ColorMatrix().apply { setSaturation(saturation) }
             val c = contrast
             val offset = 128f * (1f - c) + brightness
@@ -338,13 +349,15 @@ internal fun EditingStudioWorkspace(
             val warm = warmth / 100f
             matrix.postConcat(ColorMatrix(floatArrayOf(1f + warm,0f,0f,0f,0f, 0f,1f,0f,0f,0f, 0f,0f,1f - warm,0f,0f, 0f,0f,0f,1f,0f)))
             android.graphics.Canvas(output).drawBitmap(
-                transformed, 0f, 0f,
+                cropped, 0f, 0f,
                 android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                     colorFilter = ColorMatrixColorFilter(matrix)
                 }
             )
+            if (cropped !== transformed) transformed.recycle()
             if (transformed !== source) transformed.recycle()
-            if (source !== transformed) source.recycle()
+            source.recycle()
+            if (cropped !== transformed) cropped.recycle()
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                 output.recycle()
                 throw IllegalStateException("Saving edited copies requires Android 10 or newer.")
@@ -380,7 +393,7 @@ internal fun EditingStudioWorkspace(
                 Text("CREATIVE STUDIO", color = WorkspaceGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
                 Text("Preview first · original stays untouched", color = Color.LightGray, fontSize = 8.sp)
             }
-            Text("RESET", color = Color(0xFFFFA4A4), fontSize = 8.sp, modifier = Modifier.clickable { brightness = 0f; saturation = 1f; rotation = 0f; flipped = false; contrast = 1f; warmth = 0f; zoom = 1f; previewOriginal = false }.padding(6.dp))
+            Text("RESET", color = Color(0xFFFFA4A4), fontSize = 8.sp, modifier = Modifier.clickable { brightness = 0f; saturation = 1f; rotation = 0f; flipped = false; contrast = 1f; warmth = 0f; zoom = 1f; cropAspect = 0f; previewOriginal = false }.padding(6.dp))
         }
         Row(Modifier.fillMaxWidth().weight(1f).padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Column(Modifier.width(48.dp).clip(RoundedCornerShape(11.dp)).background(WorkspacePanel).padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -394,7 +407,7 @@ internal fun EditingStudioWorkspace(
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0A1420)).border(1.dp, Color(0xFFB68AFF).copy(alpha = 0.5f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                     if (selectedMediaUri != null && selectedMediaType.startsWith("image/")) {
-                        AndroidView(factory = { context -> ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, modifier = Modifier.fillMaxSize().padding(5.dp).graphicsLayer(rotationZ = rotation, scaleX = (if (flipped) -1f else 1f) * zoom, scaleY = zoom), update = { image ->
+                        AndroidView(factory = { context -> ImageView(context).apply { scaleType = if (cropAspect > 0f) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER } }, modifier = Modifier.fillMaxSize().padding(5.dp).graphicsLayer(rotationZ = rotation, scaleX = (if (flipped) -1f else 1f) * zoom, scaleY = zoom), update = { image ->
                             if (image.tag != selectedMediaUri.toString()) { image.tag = selectedMediaUri.toString(); image.setImageURI(selectedMediaUri) }
                             if (previewOriginal) {
                                 image.colorFilter = null
@@ -443,10 +456,19 @@ internal fun EditingStudioWorkspace(
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp)) {
                 Text("$selectedTool TOOLS", color = WorkspaceGold, fontSize = 9.sp, fontWeight = FontWeight.Black)
                 when (selectedTool) {
-                    "CROP" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        StudioAction("ROTATE −90", { rotation -= 90f }, Modifier.weight(1f))
-                        StudioAction("ROTATE +90", { rotation += 90f }, Modifier.weight(1f))
-                        StudioAction("FLIP", { flipped = !flipped }, Modifier.weight(1f))
+                    "CROP" -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            StudioAction("ORIGINAL", { cropAspect = 0f }, Modifier.weight(1f))
+                            StudioAction("1:1 SQUARE", { cropAspect = 1f }, Modifier.weight(1f))
+                            StudioAction("4:5 PORTRAIT", { cropAspect = 0.8f }, Modifier.weight(1f))
+                            StudioAction("16:9 WIDE", { cropAspect = 16f / 9f }, Modifier.weight(1f))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StudioAction("ROTATE −90", { rotation -= 90f }, Modifier.weight(1f))
+                            StudioAction("ROTATE +90", { rotation += 90f }, Modifier.weight(1f))
+                            StudioAction("FLIP", { flipped = !flipped }, Modifier.weight(1f))
+                        }
+                        Text("Selected crop: ${if (cropAspect == 0f) "Original" else when (cropAspect) { 1f -> "Square"; 0.8f -> "Portrait 4:5"; else -> "Wide 16:9" }}", color = Color.LightGray, fontSize = 8.sp)
                     }
                     "ADJUST", "FILTER" -> {
                         Text("Brightness", color = Color.White, fontSize = 8.sp)
