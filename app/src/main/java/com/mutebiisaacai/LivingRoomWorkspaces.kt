@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.webkit.WebView
@@ -209,6 +210,13 @@ internal fun ResearchRoomWorkspace(
                     // and perspective rotation provide controllable 2.5D movement on Android.
                     Canvas(
                         Modifier.align(Alignment.CenterEnd).padding(end = 3.dp).size(112.dp, 174.dp)
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    robotSide = (robotSide + dragAmount.x / density).coerceIn(-55f, 55f)
+                                    robotLift = (robotLift - dragAmount.y / density).coerceIn(-25f, 90f)
+                                }
+                            }
                             .graphicsLayer {
                                 val depthScale = 1f - (robotDepth * 0.30f)
                                 translationX = robotSide.dp.toPx()
@@ -254,7 +262,7 @@ internal fun ResearchRoomWorkspace(
             }
         }
 
-        Text("ROBOT POSITION · move the presenter around the glass screen", color = WorkspaceBlue, fontSize = 8.sp,
+        Text("ROBOT POSITION · drag the robot or use the controls to move around the glass screen", color = WorkspaceBlue, fontSize = 8.sp,
             fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Button(onClick = { robotLift = (robotLift + 16f).coerceAtMost(90f) },
@@ -317,6 +325,7 @@ internal fun EditingStudioWorkspace(
     var cropAspect by remember { mutableFloatStateOf(0f) }
     var previewOriginal by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val density = LocalDensity.current.density
     fun saveEditedPhoto() {
         val uri = selectedMediaUri
         if (uri == null || !selectedMediaType.startsWith("image/")) {
