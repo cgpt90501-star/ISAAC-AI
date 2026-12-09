@@ -49,7 +49,10 @@ internal fun ResearchRoomWorkspace(
     isListening: Boolean,
     researchTranscript: String,
     researchQuery: String,
+    researchExplanation: String,
+    isResearchExplaining: Boolean,
     onResearchVoiceInput: () -> Unit,
+    onExplainResearch: () -> Unit,
     onVoiceInput: () -> Unit
 ) {
     var displayExpanded by remember { mutableStateOf(true) }
@@ -86,7 +89,7 @@ internal fun ResearchRoomWorkspace(
                     Text(if (displayExpanded) "− COLLAPSE" else "+ ENLARGE", color = WorkspaceGold, fontSize = 9.sp, modifier = Modifier.clickable { displayExpanded = !displayExpanded }.padding(5.dp))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("WEB", "BOARD", "GRAPH").forEach { tab ->
+                    listOf("WEB", "BOARD", "GRAPH", "LESSON").forEach { tab ->
                         val selected = presentationMode == tab
                         Text(tab, color = if (selected) Color(0xFF101820) else Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(if (selected) WorkspaceGold else WorkspacePanel).clickable { presentationMode = tab }.padding(horizontal = 12.dp, vertical = 7.dp))
@@ -116,6 +119,18 @@ internal fun ResearchRoomWorkspace(
                                     val url = "https://www.google.com/search?q=" + Uri.encode(researchQuery)
                                     if (view.tag != url) { view.tag = url; view.loadUrl(url) }
                                 })
+                            }
+                        }
+                        "LESSON" -> {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                                Text("AI-GUIDED LESSON", color = WorkspaceGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                Spacer(Modifier.height(8.dp))
+                                Text(researchQuery.ifBlank { "Your research topic" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    researchExplanation.ifBlank { if (isResearchExplaining) "Second Self is preparing your lesson…" else "Choose EXPLAIN TOPIC below to prepare a spoken and written lesson. Use WEB to inspect external sources; this AI explanation is not a substitute for source verification." },
+                                    color = Color(0xFFE1EAF2), fontSize = 11.sp, lineHeight = 17.sp
+                                )
                             }
                         }
                         "BOARD" -> {
@@ -156,10 +171,13 @@ internal fun ResearchRoomWorkspace(
         if (researchTranscript.isNotBlank()) Text("LIVE CAPTION · $researchTranscript", color = WorkspaceBlue, fontSize = 9.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
         Row(Modifier.fillMaxWidth().padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Button(onClick = onResearchVoiceInput, modifier = Modifier.weight(1f).height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = WorkspaceGold, contentColor = Color(0xFF101820))) {
-                Text(if (isListening) "LISTENING…" else "🎙 RESEARCH", fontSize = 10.sp, fontWeight = FontWeight.Black)
+                Text(if (isListening) "LISTENING…" else "🎙 RESEARCH", fontSize = 9.sp, fontWeight = FontWeight.Black)
+            }
+            Button(onClick = onExplainResearch, enabled = !isResearchExplaining, modifier = Modifier.weight(1f).height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = WorkspaceBlue, contentColor = Color(0xFF101820))) {
+                Text(if (isResearchExplaining) "PREPARING…" else "EXPLAIN TOPIC", fontSize = 8.sp, fontWeight = FontWeight.Black)
             }
             Button(onClick = onVoiceInput, modifier = Modifier.weight(1f).height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = WorkspacePanel, contentColor = Color.White)) {
-                Text("ASK QUESTION", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("ASK", fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
