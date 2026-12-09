@@ -1047,6 +1047,8 @@ fun IsaacApp() {
     var isListening by remember { mutableStateOf(false) }
     var voiceTranscript by remember { mutableStateOf("") }
     var researchQuery by remember { mutableStateOf("") }
+    var researchExplanation by remember { mutableStateOf("") }
+    var isResearchExplaining by remember { mutableStateOf(false) }
     var lampOn by remember { mutableStateOf(true) }
     var tvOn by remember { mutableStateOf(false) }
     var fanOn by remember { mutableStateOf(false) }
@@ -2013,6 +2015,43 @@ fun IsaacApp() {
                 reply(error)
                 speakIsaac(error)
             } finally {
+                aiRequestCount = (aiRequestCount - 1).coerceAtLeast(0)
+                isThinking = aiRequestCount > 0
+            }
+        }
+    }
+
+    fun explainResearchTopic() {
+        val topic = researchQuery.trim()
+        if (topic.isBlank() || isResearchExplaining) return
+        isResearchExplaining = true
+        aiRequestCount++
+        isThinking = true
+        coroutineScope.launch {
+            try {
+                val lessonMessages = JSONArray()
+                    .put(JSONObject().put("role", "system").put(
+                        "content",
+                        "You are Second Self, a careful teacher. Prepare a clear, structured lesson for a learner. Explain the topic in simple language, define important terms, use numbered stages, give a practical example, and finish with a short recap and questions the learner can ask next. Separate established facts from uncertainty. Do not invent citations, claim you searched the web, or pretend this answer is verified by external sources. The learner can inspect web sources separately."
+                    ))
+                    .put(JSONObject().put("role", "user").put(
+                        "content",
+                        "Prepare a visual-presentation-ready lesson about: " + topic +
+                            ". Use concise headings and clear paragraphs suitable for the Research Living Room presentation screen."
+                    ))
+                val lesson = requestGroqResponse(lessonMessages, 1600)
+                researchExplanation = lesson
+                livingRoomMode = "RESEARCH"
+                workspace = "LIVING_ROOM"
+                reply("I have prepared an AI-guided lesson about $topic. Open the LESSON tab on the presentation display. You can still inspect web sources separately.")
+                speakIsaac("I have prepared your lesson. Open the Lesson tab and I will guide you through it.")
+            } catch (e: Exception) {
+                val message = groqErrorMessage(e)
+                researchExplanation = "I could not prepare the lesson. $message"
+                reply("I could not prepare the research lesson. $message")
+                speakIsaac("I could not prepare the lesson. Please check the connection and try again.")
+            } finally {
+                isResearchExplaining = false
                 aiRequestCount = (aiRequestCount - 1).coerceAtLeast(0)
                 isThinking = aiRequestCount > 0
             }
@@ -3662,6 +3701,7 @@ fun IsaacApp() {
                 lower.contains("research about") -> {
                 livingRoomMode = "RESEARCH"
                 researchQuery = cmd
+                researchExplanation = ""
                 workspace = "LIVING_ROOM"
                 reply("I have opened the Research Living Room and placed your topic on the large display.")
                 speakIsaac("Let's research this together. I have opened the research display.")
@@ -4130,6 +4170,7 @@ fun IsaacApp() {
                     voiceResearchMode = false
                     livingRoomMode = "RESEARCH"
                     researchQuery = spoken
+                    researchExplanation = ""
                     workspace = "LIVING_ROOM"
                     messages.add(Msg(spoken, true))
                     reply("I have opened the research results on the large display. Ask me to explain any part.")
@@ -4442,6 +4483,8 @@ fun IsaacApp() {
             isListening = isListening,
             researchTranscript = voiceTranscript,
             researchQuery = researchQuery,
+            researchExplanation = researchExplanation,
+            isResearchExplaining = isResearchExplaining,
             action = roomAction,
             lampOn = lampOn,
             tvOn = tvOn,
@@ -4452,6 +4495,7 @@ fun IsaacApp() {
             onVoiceToggle = { toggleRoomVoice() },
             onVoiceInput = { requestIsaacVoiceInput(false) },
             onResearchVoiceInput = { requestIsaacVoiceInput(true) },
+            onExplainResearch = { explainResearchTopic() },
             onCamera = { openCamera() },
             onRecordVideo = { recordVideo() },
             onChooseMedia = { filePickerLauncher.launch(arrayOf("*/*")) },
