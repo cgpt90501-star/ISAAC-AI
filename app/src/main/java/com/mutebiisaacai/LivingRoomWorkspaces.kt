@@ -5,6 +5,8 @@ import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
@@ -45,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.geometry.Offset
@@ -60,6 +63,12 @@ import androidx.compose.ui.unit.sp
 private val WorkspaceGold = Color(0xFFFFD36A)
 private val WorkspaceBlue = Color(0xFF63C7FF)
 private val WorkspacePanel = Color(0xFF10243A)
+
+private data class StudioEditSnapshot(
+    val brightness: Float, val saturation: Float, val rotation: Float, val flipped: Boolean,
+    val contrast: Float, val warmth: Float, val zoom: Float, val cropAspect: Float,
+    val overlayText: String, val overlayScale: Float, val tint: Float, val vignette: Float
+)
 
 @Composable
 internal fun ResearchRoomWorkspace(
@@ -328,7 +337,35 @@ internal fun EditingStudioWorkspace(
     var previewOriginal by remember { mutableStateOf(false) }
     var overlayText by remember { mutableStateOf("") }
     var overlayScale by remember { mutableFloatStateOf(0.055f) }
+    var tint by remember { mutableFloatStateOf(0f) }
+    var vignette by remember { mutableFloatStateOf(0f) }
+    var undoStack by remember { mutableStateOf(emptyList<StudioEditSnapshot>()) }
+    var redoStack by remember { mutableStateOf(emptyList<StudioEditSnapshot>()) }
+    var adjustmentGestureActive by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    fun captureEdit() = StudioEditSnapshot(brightness, saturation, rotation, flipped, contrast, warmth,
+        zoom, cropAspect, overlayText, overlayScale, tint, vignette)
+    fun applyEdit(state: StudioEditSnapshot) {
+        brightness = state.brightness; saturation = state.saturation; rotation = state.rotation
+        flipped = state.flipped; contrast = state.contrast; warmth = state.warmth; zoom = state.zoom
+        cropAspect = state.cropAspect; overlayText = state.overlayText; overlayScale = state.overlayScale
+        tint = state.tint; vignette = state.vignette
+    }
+    fun recordEdit() { undoStack = (undoStack + captureEdit()).takeLast(40); redoStack = emptyList() }
+    fun beginAdjustment() { if (!adjustmentGestureActive) { recordEdit(); adjustmentGestureActive = true } }
+    fun finishAdjustment() { adjustmentGestureActive = false }
+    fun undoEdit() {
+        val previous = undoStack.lastOrNull() ?: return
+        redoStack = (redoStack + captureEdit()).takeLast(40)
+        undoStack = undoStack.dropLast(1)
+        applyEdit(previous)
+    }
+    fun redoEdit() {
+        val next = redoStack.lastOrNull() ?: return
+        undoStack = (undoStack + captureEdit()).takeLast(40)
+        redoStack = redoStack.dropLast(1)
+        applyEdit(next)
+    }
     fun saveEditedPhoto() {
         val uri = selectedMediaUri
         if (uri == null || !selectedMediaType.startsWith("image/")) {
@@ -360,6 +397,17 @@ internal fun EditingStudioWorkspace(
             matrix.postConcat(ColorMatrix(floatArrayOf(c,0f,0f,0f,offset, 0f,c,0f,0f,offset, 0f,0f,c,0f,offset, 0f,0f,0f,1f,0f)))
             val warm = warmth / 100f
             matrix.postConcat(ColorMatrix(floatArrayOf(1f + warm,0f,0f,0f,0f, 0f,1f,0f,0f,0f, 0f,0f,1f - warm,0f,0f, 0f,0f,0f,1f,0f)))
+            matrix.postConcat(ColorMatrix(floatArrayOf(1f,0f,0f,0f,tint, 0f,1f,0f,0f,-tint * 0.65f, 0f,0f,1f,0f,tint, 0f,0f,0f,1f,0f)))
+            if (vignette > 0f) {
+                val radius = kotlin.math.hypot(output.width / 2f, output.height / 2f)
+                val edgeShade = (vignette * 220f).toInt().coerceIn(0, 220)
+                val vignettePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = RadialGradient(output.width / 2f, output.height / 2f, radius,
+                        intArrayOf(android.graphics.Color.TRANSPARENT, android.graphics.Color.argb(edgeShade, 0, 0, 0)),
+                        floatArrayOf(0.42f, 1f), Shader.TileMode.CLAMP)
+                }
+                android.graphics.Canvas(output).drawRect(0f, 0f, output.width.toFloat(), output.height.toFloat(), vignettePaint)
+            }
             android.graphics.Canvas(output).drawBitmap(
                 cropped, 0f, 0f,
                 android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -414,7 +462,17 @@ internal fun EditingStudioWorkspace(
                 Text("CREATIVE STUDIO", color = WorkspaceGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
                 Text("Preview first · original stays untouched", color = Color.LightGray, fontSize = 8.sp)
             }
-            Text("RESET", color = Color(0xFFFFA4A4), fontSize = 8.sp, modifier = Modifier.clickable { brightness = 0f; saturation = 1f; rotation = 0f; flipped = false; contrast = 1f; warmth = 0f; zoom = 1f; cropAspect = 0f; previewOriginal = false; overlayText = ""; overlayScale = 0.055f }.padding(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("↶", color = if (undoStack.isEmpty()) Color.Gray else WorkspaceGold, fontSize = 18.sp,
+                    modifier = Modifier.clickable(enabled = undoStack.isNotEmpty()) { undoEdit() }.padding(horizontal = 5.dp))
+                Text("↷", color = if (redoStack.isEmpty()) Color.Gray else WorkspaceGold, fontSize = 18.sp,
+                    modifier = Modifier.clickable(enabled = redoStack.isNotEmpty()) { redoEdit() }.padding(horizontal = 5.dp))
+                Text("RESET", color = Color(0xFFFFA4A4), fontSize = 8.sp, modifier = Modifier.clickable {
+                    recordEdit(); brightness = 0f; saturation = 1f; rotation = 0f; flipped = false
+                    contrast = 1f; warmth = 0f; zoom = 1f; cropAspect = 0f; previewOriginal = false
+                    overlayText = ""; overlayScale = 0.055f; tint = 0f; vignette = 0f
+                }.padding(6.dp))
+            }
         }
         Row(Modifier.fillMaxWidth().weight(1f).padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Column(Modifier.width(48.dp).clip(RoundedCornerShape(11.dp)).background(WorkspacePanel).padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -439,9 +497,16 @@ internal fun EditingStudioWorkspace(
                                 matrix.postConcat(ColorMatrix(floatArrayOf(c,0f,0f,0f,offset, 0f,c,0f,0f,offset, 0f,0f,c,0f,offset, 0f,0f,0f,1f,0f)))
                                 val warm = warmth / 100f
                                 matrix.postConcat(ColorMatrix(floatArrayOf(1f + warm,0f,0f,0f,0f, 0f,1f,0f,0f,0f, 0f,0f,1f - warm,0f,0f, 0f,0f,0f,1f,0f)))
+                                matrix.postConcat(ColorMatrix(floatArrayOf(1f,0f,0f,0f,tint, 0f,1f,0f,0f,-tint * 0.65f, 0f,0f,1f,0f,tint, 0f,0f,0f,1f,0f)))
                                 image.colorFilter = ColorMatrixColorFilter(matrix)
                             }
                         })
+                        if (!previewOriginal && vignette > 0f) {
+                            Box(Modifier.fillMaxSize().background(Brush.radialGradient(
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = vignette.coerceIn(0f, 0.86f))),
+                                radius = 900f
+                            )))
+                        }
                     } else if (selectedMediaUri != null && selectedMediaType.startsWith("video/")) {
                         AndroidView(factory = { context -> VideoView(context).apply { setMediaController(MediaController(context)); setVideoURI(selectedMediaUri) } }, modifier = Modifier.fillMaxSize().graphicsLayer(rotationZ = rotation), update = { view ->
                             if (view.tag != selectedMediaUri.toString()) { view.tag = selectedMediaUri.toString(); view.setVideoURI(selectedMediaUri) }
@@ -485,41 +550,50 @@ internal fun EditingStudioWorkspace(
                 when (selectedTool) {
                     "CROP" -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            StudioAction("ORIGINAL", { cropAspect = 0f }, Modifier.weight(1f))
-                            StudioAction("1:1 SQUARE", { cropAspect = 1f }, Modifier.weight(1f))
-                            StudioAction("4:5 PORTRAIT", { cropAspect = 0.8f }, Modifier.weight(1f))
-                            StudioAction("16:9 WIDE", { cropAspect = 16f / 9f }, Modifier.weight(1f))
+                            StudioAction("ORIGINAL", { recordEdit(); cropAspect = 0f }, Modifier.weight(1f))
+                            StudioAction("1:1 SQUARE", { recordEdit(); cropAspect = 1f }, Modifier.weight(1f))
+                            StudioAction("4:5 PORTRAIT", { recordEdit(); cropAspect = 0.8f }, Modifier.weight(1f))
+                            StudioAction("16:9 WIDE", { recordEdit(); cropAspect = 16f / 9f }, Modifier.weight(1f))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            StudioAction("3:2", { recordEdit(); cropAspect = 3f / 2f }, Modifier.weight(1f))
+                            StudioAction("3:4", { recordEdit(); cropAspect = 3f / 4f }, Modifier.weight(1f))
+                            StudioAction("9:16", { recordEdit(); cropAspect = 9f / 16f }, Modifier.weight(1f))
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            StudioAction("ROTATE −90", { rotation -= 90f }, Modifier.weight(1f))
-                            StudioAction("ROTATE +90", { rotation += 90f }, Modifier.weight(1f))
-                            StudioAction("FLIP", { flipped = !flipped }, Modifier.weight(1f))
+                            StudioAction("ROTATE −90", { recordEdit(); rotation -= 90f }, Modifier.weight(1f))
+                            StudioAction("ROTATE +90", { recordEdit(); rotation += 90f }, Modifier.weight(1f))
+                            StudioAction("FLIP", { recordEdit(); flipped = !flipped }, Modifier.weight(1f))
                         }
                         Text("Selected crop: ${if (cropAspect == 0f) "Original" else when (cropAspect) { 1f -> "Square"; 0.8f -> "Portrait 4:5"; else -> "Wide 16:9" }}", color = Color.LightGray, fontSize = 8.sp)
                     }
                     "ADJUST" -> {
                         Text("Brightness", color = Color.White, fontSize = 8.sp)
-                        Slider(value = brightness, onValueChange = { brightness = it }, valueRange = -80f..80f)
+                        Slider(value = brightness, onValueChange = { beginAdjustment(); brightness = it }, onValueChangeFinished = { finishAdjustment() }, valueRange = -80f..80f)
                         Text("Saturation", color = Color.White, fontSize = 8.sp)
-                        Slider(value = saturation, onValueChange = { saturation = it }, valueRange = 0f..2f)
+                        Slider(value = saturation, onValueChange = { beginAdjustment(); saturation = it }, onValueChangeFinished = { finishAdjustment() }, valueRange = 0f..2f)
                         Text("Contrast", color = Color.White, fontSize = 8.sp)
-                        Slider(value = contrast, onValueChange = { contrast = it }, valueRange = 0.5f..1.8f)
+                        Slider(value = contrast, onValueChange = { beginAdjustment(); contrast = it }, onValueChangeFinished = { finishAdjustment() }, valueRange = 0.5f..1.8f)
                         Text("Warm / cool tone", color = Color.White, fontSize = 8.sp)
-                        Slider(value = warmth, onValueChange = { warmth = it }, valueRange = -35f..35f)
+                        Slider(value = warmth, onValueChange = { beginAdjustment(); warmth = it }, onValueChangeFinished = { finishAdjustment() }, valueRange = -35f..35f)
+                        Text("Tint · green ↔ magenta", color = Color.White, fontSize = 8.sp)
+                        Slider(value = tint, onValueChange = { beginAdjustment(); tint = it }, onValueChangeFinished = { finishAdjustment() }, valueRange = -45f..45f)
+                        Text("Vignette · darken image edges", color = Color.White, fontSize = 8.sp)
+                        Slider(value = vignette, onValueChange = { beginAdjustment(); vignette = it }, onValueChangeFinished = { finishAdjustment() }, valueRange = 0f..0.86f)
                         Text("Preview zoom", color = Color.White, fontSize = 8.sp)
-                        Slider(value = zoom, onValueChange = { zoom = it }, valueRange = 0.65f..2f)
+                        Slider(value = zoom, onValueChange = { beginAdjustment(); zoom = it }, onValueChangeFinished = { finishAdjustment() }, valueRange = 0.65f..2f)
                     }
                     "FILTER" -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text("ONE-TOUCH LOOKS · preview and export use the selected look", color = Color.LightGray, fontSize = 8.sp)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            StudioAction("NATURAL", { brightness = 0f; saturation = 1f; contrast = 1f; warmth = 0f }, Modifier.weight(1f))
-                            StudioAction("VIVID", { brightness = 3f; saturation = 1.35f; contrast = 1.15f; warmth = 2f }, Modifier.weight(1f))
-                            StudioAction("WARM", { brightness = 4f; saturation = 1.12f; contrast = 1.05f; warmth = 24f }, Modifier.weight(1f))
+                            StudioAction("NATURAL", { recordEdit(); brightness = 0f; saturation = 1f; contrast = 1f; warmth = 0f; tint = 0f; vignette = 0f }, Modifier.weight(1f))
+                            StudioAction("VIVID", { recordEdit(); brightness = 3f; saturation = 1.35f; contrast = 1.15f; warmth = 2f; tint = 0f; vignette = 0.12f }, Modifier.weight(1f))
+                            StudioAction("WARM", { recordEdit(); brightness = 4f; saturation = 1.12f; contrast = 1.05f; warmth = 24f; tint = 4f; vignette = 0.08f }, Modifier.weight(1f))
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            StudioAction("COOL", { brightness = 0f; saturation = 1.08f; contrast = 1.08f; warmth = -22f }, Modifier.weight(1f))
-                            StudioAction("MONO", { brightness = 0f; saturation = 0f; contrast = 1.18f; warmth = 0f }, Modifier.weight(1f))
-                            StudioAction("FADE", { brightness = 8f; saturation = 0.78f; contrast = 0.82f; warmth = 4f }, Modifier.weight(1f))
+                            StudioAction("COOL", { recordEdit(); brightness = 0f; saturation = 1.08f; contrast = 1.08f; warmth = -22f; tint = -4f; vignette = 0f }, Modifier.weight(1f))
+                            StudioAction("MONO", { recordEdit(); brightness = 0f; saturation = 0f; contrast = 1.18f; warmth = 0f; tint = 0f; vignette = 0.15f }, Modifier.weight(1f))
+                            StudioAction("FADE", { recordEdit(); brightness = 8f; saturation = 0.78f; contrast = 0.82f; warmth = 4f; tint = 0f; vignette = 0f }, Modifier.weight(1f))
                         }
                     }
                     "MEDIA" -> Text("Choose a photo, record video or open a selected file.", color = Color.LightGray, fontSize = 9.sp)
@@ -532,8 +606,8 @@ internal fun EditingStudioWorkspace(
                         Text("Caption size", color = Color.White, fontSize = 8.sp)
                         Slider(value = overlayScale, onValueChange = { overlayScale = it }, valueRange = 0.025f..0.10f)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            StudioAction("CLEAR TEXT", { overlayText = "" }, Modifier.weight(1f))
-                            StudioAction("RESET SIZE", { overlayScale = 0.055f }, Modifier.weight(1f))
+                            StudioAction("CLEAR TEXT", { recordEdit(); overlayText = "" }, Modifier.weight(1f))
+                            StudioAction("RESET SIZE", { recordEdit(); overlayScale = 0.055f }, Modifier.weight(1f))
                         }
                     }
                     "LAYERS" -> Text("Layer stack for images, text and graphics is planned next.", color = Color.LightGray, fontSize = 9.sp)
