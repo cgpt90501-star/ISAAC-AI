@@ -80,6 +80,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -783,12 +784,13 @@ private fun RowScope.SettingsSmallChoice(
     }
 
     private fun publishNotificationAction(intent: Intent?) {
-        val action = intent?.getStringExtra(IsaacNotificationListenerService.EXTRA_ACTION).orEmpty()
-        val messageId = intent?.getStringExtra(IsaacNotificationListenerService.EXTRA_MESSAGE_ID).orEmpty()
+        val sourceIntent = intent ?: return
+        val action = sourceIntent.getStringExtra(IsaacNotificationListenerService.EXTRA_ACTION).orEmpty()
+        val messageId = sourceIntent.getStringExtra(IsaacNotificationListenerService.EXTRA_MESSAGE_ID).orEmpty()
         if (action.isNotBlank() && messageId.isNotBlank()) {
             IsaacNotificationActionBus.post(IsaacNotificationAction(action, messageId))
-            intent.removeExtra(IsaacNotificationListenerService.EXTRA_ACTION)
-            intent.removeExtra(IsaacNotificationListenerService.EXTRA_MESSAGE_ID)
+            sourceIntent.removeExtra(IsaacNotificationListenerService.EXTRA_ACTION)
+            sourceIntent.removeExtra(IsaacNotificationListenerService.EXTRA_MESSAGE_ID)
         }
     }
 }
