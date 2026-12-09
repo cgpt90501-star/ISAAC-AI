@@ -2607,6 +2607,8 @@ fun IsaacApp() {
         if (!action.startsWith("OPEN_APP:", true)) return null
         val app = action.substringAfter(":").trim().lowercase(Locale.ROOT)
         val packageName = when {
+            app.contains("tiktok lite") -> "com.zhiliaoapp.musically.go"
+            app.contains("tiktok") -> "com.zhiliaoapp.musically"
             app.contains("youtube") -> "com.google.android.youtube"
             app.contains("chrome") || app.contains("browser") -> "com.android.chrome"
             app.contains("whatsapp business") || app.contains("business whatsapp") || app == "business wa" -> "com.whatsapp.w4b"
@@ -2622,6 +2624,7 @@ fun IsaacApp() {
         // with a precise blocker when the app exposes no readable search field.
         val searchLabels = when (packageName) {
             "com.google.android.youtube" -> listOf("Search YouTube", "Search")
+            "com.zhiliaoapp.musically", "com.zhiliaoapp.musically.go" -> listOf("Search")
             "com.android.chrome" -> listOf("Search or type URL", "Search", "Address bar")
             "com.whatsapp", "com.whatsapp.w4b" -> listOf("Search")
             else -> listOf("Search")
