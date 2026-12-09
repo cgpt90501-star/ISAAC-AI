@@ -233,9 +233,9 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
     private fun announceThenListen(text: String) {
         handler.removeCallbacks(restartListening)
         if (!listeningEnabled) return
+        cancelRecognition()
         if (!speechReady || tts == null) {
             pendingSpeech = text
-            scheduleListening(1200L)
             return
         }
         speaking = true
