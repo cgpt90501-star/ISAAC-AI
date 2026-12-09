@@ -31,6 +31,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -325,6 +326,8 @@ internal fun EditingStudioWorkspace(
     var zoom by remember { mutableFloatStateOf(1f) }
     var cropAspect by remember { mutableFloatStateOf(0f) }
     var previewOriginal by remember { mutableStateOf(false) }
+    var overlayText by remember { mutableStateOf("") }
+    var overlayScale by remember { mutableFloatStateOf(0.055f) }
     val context = LocalContext.current
     fun saveEditedPhoto() {
         val uri = selectedMediaUri
@@ -363,6 +366,16 @@ internal fun EditingStudioWorkspace(
                     colorFilter = ColorMatrixColorFilter(matrix)
                 }
             )
+            if (overlayText.isNotBlank()) {
+                val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.WHITE
+                    textSize = (output.width * overlayScale).coerceIn(24f, 180f)
+                    typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+                    textAlign = android.graphics.Paint.Align.CENTER
+                    setShadowLayer(5f, 2f, 2f, android.graphics.Color.BLACK)
+                }
+                android.graphics.Canvas(output).drawText(overlayText.take(80), output.width / 2f, output.height * 0.90f, textPaint)
+            }
             source.recycle()
             if (transformed !== source) transformed.recycle()
             if (cropped !== transformed && cropped !== source) cropped.recycle()
@@ -401,7 +414,7 @@ internal fun EditingStudioWorkspace(
                 Text("CREATIVE STUDIO", color = WorkspaceGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
                 Text("Preview first · original stays untouched", color = Color.LightGray, fontSize = 8.sp)
             }
-            Text("RESET", color = Color(0xFFFFA4A4), fontSize = 8.sp, modifier = Modifier.clickable { brightness = 0f; saturation = 1f; rotation = 0f; flipped = false; contrast = 1f; warmth = 0f; zoom = 1f; cropAspect = 0f; previewOriginal = false }.padding(6.dp))
+            Text("RESET", color = Color(0xFFFFA4A4), fontSize = 8.sp, modifier = Modifier.clickable { brightness = 0f; saturation = 1f; rotation = 0f; flipped = false; contrast = 1f; warmth = 0f; zoom = 1f; cropAspect = 0f; previewOriginal = false; overlayText = ""; overlayScale = 0.055f }.padding(6.dp))
         }
         Row(Modifier.fillMaxWidth().weight(1f).padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Column(Modifier.width(48.dp).clip(RoundedCornerShape(11.dp)).background(WorkspacePanel).padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -439,6 +452,12 @@ internal fun EditingStudioWorkspace(
                             Text(if (selectedMediaName.isBlank()) "Choose a photo or video" else selectedMediaName, color = Color.White, fontSize = 11.sp, textAlign = TextAlign.Center)
                             Text("Your media preview appears here", color = Color.LightGray, fontSize = 8.sp)
                         }
+                    }
+                    if (selectedMediaType.startsWith("image/") && overlayText.isNotBlank() && !previewOriginal) {
+                        Text(overlayText.take(80), color = Color.White, fontSize = (overlayScale * 180f).coerceIn(14f, 34f).sp,
+                            fontWeight = FontWeight.Black, textAlign = TextAlign.Center,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 22.dp)
+                                .graphicsLayer(shadowElevation = 5.dp.toPx()))
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -491,7 +510,19 @@ internal fun EditingStudioWorkspace(
                         Slider(value = zoom, onValueChange = { zoom = it }, valueRange = 0.65f..2f)
                     }
                     "MEDIA" -> Text("Choose a photo, record video or open a selected file.", color = Color.LightGray, fontSize = 9.sp)
-                    "TEXT" -> Text("Text overlays and captions are a next-stage editing engine feature.", color = Color.LightGray, fontSize = 9.sp)
+                    "TEXT" -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Add a caption to the photo. It is burned into the saved JPEG copy.", color = Color.LightGray, fontSize = 8.sp)
+                        BasicTextField(value = overlayText, onValueChange = { overlayText = it.take(80) },
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(Color(0xFF0A1420)).padding(9.dp),
+                            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 11.sp),
+                            decorationBox = { inner -> if (overlayText.isEmpty()) Text("Type a caption…", color = Color.Gray, fontSize = 10.sp); inner() })
+                        Text("Caption size", color = Color.White, fontSize = 8.sp)
+                        Slider(value = overlayScale, onValueChange = { overlayScale = it }, valueRange = 0.025f..0.10f)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StudioAction("CLEAR TEXT", { overlayText = "" }, Modifier.weight(1f))
+                            StudioAction("RESET SIZE", { overlayScale = 0.055f }, Modifier.weight(1f))
+                        }
+                    }
                     "LAYERS" -> Text("Layer stack for images, text and graphics is planned next.", color = Color.LightGray, fontSize = 9.sp)
                     "VIDEO" -> Text("Video trim, split, speed and timeline editing are next-stage features.", color = Color.LightGray, fontSize = 9.sp)
                     "AUDIO" -> Text("Audio tracks, voiceover and music controls are next-stage features.", color = Color.LightGray, fontSize = 9.sp)
