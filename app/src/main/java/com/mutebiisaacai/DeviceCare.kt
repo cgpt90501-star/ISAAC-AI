@@ -166,20 +166,7 @@ fun DeviceCareScreen(onClose: () -> Unit) {
         ) {
             openDeviceCareSettings(context, Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "Settings → Apps → ISAAC", Uri.parse("package:" + context.packageName))
         }
-        DeviceCareAction(
-            "Connectivity Recovery Assistant",
-            "Open Android wireless settings to investigate Wi-Fi and Bluetooth. This does not bypass Samsung firmware or hardware faults.",
-            "OPEN WI-FI SETTINGS"
-        ) {
-            openDeviceCareSettings(context, Settings.ACTION_WIFI_SETTINGS, "Settings → Connections → Wi-Fi")
-        }
-        DeviceCareAction(
-            "Bluetooth Diagnostics",
-            "Open Bluetooth settings to inspect whether Android allows the wireless radio to be enabled.",
-            "OPEN BLUETOOTH SETTINGS"
-        ) {
-            openDeviceCareSettings(context, Settings.ACTION_BLUETOOTH_SETTINGS, "Settings → Connections → Bluetooth")
-        }
+        DeviceCareConnectivitySection()
 
         Button(
             onClick = { refreshKey++; chargingConnected = isDeviceCharging(context) },
