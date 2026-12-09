@@ -121,14 +121,14 @@ fun IsaacThreeRoomExperience(
 
         Box(modifier = Modifier.weight(1f)) {
             when (activeMode) {
-                "RESEARCH" -> ResearchRoom(
+                "RESEARCH" -> ResearchRoomWorkspace(
                     isListening = isListening,
                     researchTranscript = researchTranscript,
                     researchQuery = researchQuery,
                     onResearchVoiceInput = onResearchVoiceInput,
                     onVoiceInput = onVoiceInput
                 )
-                "EDITING" -> EditingRoom(
+                "EDITING" -> EditingStudioWorkspace(
                     selectedMediaName = selectedMediaName,
                     selectedMediaUri = selectedMediaUri,
                     selectedMediaType = selectedMediaType,
