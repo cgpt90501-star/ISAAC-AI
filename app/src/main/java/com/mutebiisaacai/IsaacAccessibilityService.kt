@@ -115,6 +115,29 @@ class IsaacAccessibilityService : AccessibilityService() {
                 if (!description.isNullOrBlank()) {
                     collected.add(description)
                 }
+
+                // Expose useful accessibility metadata for controls whose
+                // visible label is absent (common in browser/search fields).
+                val hint = if (Build.VERSION.SDK_INT >= 26) {
+                    node.hintText?.toString()?.trim()
+                } else null
+                if (!hint.isNullOrBlank()) {
+                    collected.add("FIELD HINT: $hint")
+                }
+
+                val viewId = node.viewIdResourceName?.trim().orEmpty()
+                if (viewId.isNotBlank()) {
+                    collected.add("VIEW ID: $viewId")
+                }
+
+                if (node.isEditable && node.isVisibleToUser) {
+                    val fieldState = buildString {
+                        append("EDITABLE FIELD")
+                        if (node.isFocused) append(" (FOCUSED)")
+                        if (node.isPassword) append(" (PASSWORD - DO NOT READ OR TYPE)")
+                    }
+                    collected.add(fieldState)
+                }
             }
 
             for (index in 0 until node.childCount) {
