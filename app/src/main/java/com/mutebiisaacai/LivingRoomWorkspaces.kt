@@ -354,10 +354,9 @@ internal fun EditingStudioWorkspace(
                     colorFilter = ColorMatrixColorFilter(matrix)
                 }
             )
-            if (cropped !== transformed) transformed.recycle()
-            if (transformed !== source) transformed.recycle()
             source.recycle()
-            if (cropped !== transformed) cropped.recycle()
+            if (transformed !== source) transformed.recycle()
+            if (cropped !== transformed && cropped !== source) cropped.recycle()
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                 output.recycle()
                 throw IllegalStateException("Saving edited copies requires Android 10 or newer.")
