@@ -169,9 +169,19 @@ object IsaacMessageReaderStore {
         }
     }
 
+    private fun shouldAutoAcknowledge(message: IsaacIncomingMessage): Boolean {
+        val body = message.text.trim()
+        if (body.isBlank()) return false
+        return body.contains("?") || Regex(
+            "(?i)\\b(please|can you|could you|would you|are you|were you|will you|have you|did you|do you|let me know|call me|message me|send me|where are you|when can|what time|how soon|need you|urgent|as soon as possible)\\b"
+        ).containsMatchIn(body)
+    }
+
     fun scheduleAutoAcknowledgement(context: Context, id: String) {
         val message = findById(id) ?: return
-        if (!message.canReply || IsaacAccessibilityService.instance == null) return
+        if (!message.canReply || !shouldAutoAcknowledge(message) ||
+            IsaacAccessibilityService.instance == null
+        ) return
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean("message_auto_ack_enabled", false)) return
         if (foregroundPackageName == message.packageName) return
