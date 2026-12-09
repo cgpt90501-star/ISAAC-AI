@@ -192,7 +192,8 @@ object IsaacMessageReaderStore {
             autoReplyCallbacks.remove(id)
             val latest = findById(id) ?: return@Runnable
             val stillEnabled = prefs.getBoolean("message_auto_ack_enabled", false)
-            if (!stillEnabled || latest.isRead || !latest.canReply ||
+            val monitoringStillEnabled = prefs.getBoolean("message_reader_enabled", false)
+            if (!stillEnabled || !monitoringStillEnabled || latest.isRead || !latest.canReply ||
                 foregroundPackageName == latest.packageName ||
                 IsaacAccessibilityService.instance == null
             ) return@Runnable
