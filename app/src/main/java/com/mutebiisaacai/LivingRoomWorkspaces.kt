@@ -292,6 +292,10 @@ internal fun EditingStudioWorkspace(
     var saturation by remember { mutableFloatStateOf(1f) }
     var rotation by remember { mutableFloatStateOf(0f) }
     var flipped by remember { mutableStateOf(false) }
+    var contrast by remember { mutableFloatStateOf(1f) }
+    var warmth by remember { mutableFloatStateOf(0f) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var previewOriginal by remember { mutableStateOf(false) }
     val tools = listOf("MEDIA", "CROP", "ADJUST", "FILTER", "TEXT", "LAYERS", "VIDEO", "AUDIO")
     val symbols = listOf("▣", "⌗", "☼", "✦", "T", "▤", "✂", "♫")
 
@@ -301,7 +305,7 @@ internal fun EditingStudioWorkspace(
                 Text("CREATIVE STUDIO", color = WorkspaceGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
                 Text("Preview first · original stays untouched", color = Color.LightGray, fontSize = 8.sp)
             }
-            Text("RESET", color = Color(0xFFFFA4A4), fontSize = 8.sp, modifier = Modifier.clickable { brightness = 0f; saturation = 1f; rotation = 0f; flipped = false }.padding(6.dp))
+            Text("RESET", color = Color(0xFFFFA4A4), fontSize = 8.sp, modifier = Modifier.clickable { brightness = 0f; saturation = 1f; rotation = 0f; flipped = false; contrast = 1f; warmth = 0f; zoom = 1f; previewOriginal = false }.padding(6.dp))
         }
         Row(Modifier.fillMaxWidth().weight(1f).padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Column(Modifier.width(48.dp).clip(RoundedCornerShape(11.dp)).background(WorkspacePanel).padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -315,12 +319,19 @@ internal fun EditingStudioWorkspace(
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0A1420)).border(1.dp, Color(0xFFB68AFF).copy(alpha = 0.5f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                     if (selectedMediaUri != null && selectedMediaType.startsWith("image/")) {
-                        AndroidView(factory = { context -> ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, modifier = Modifier.fillMaxSize().padding(5.dp).graphicsLayer(rotationZ = rotation, scaleX = if (flipped) -1f else 1f), update = { image ->
+                        AndroidView(factory = { context -> ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, modifier = Modifier.fillMaxSize().padding(5.dp).graphicsLayer(rotationZ = rotation, scaleX = (if (flipped) -1f else 1f) * zoom, scaleY = zoom), update = { image ->
                             if (image.tag != selectedMediaUri.toString()) { image.tag = selectedMediaUri.toString(); image.setImageURI(selectedMediaUri) }
-                            val matrix = ColorMatrix().apply { setSaturation(saturation) }
-                            val lift = brightness
-                            matrix.postConcat(ColorMatrix(floatArrayOf(1f,0f,0f,0f,lift, 0f,1f,0f,0f,lift, 0f,0f,1f,0f,lift, 0f,0f,0f,1f,0f)))
-                            image.colorFilter = ColorMatrixColorFilter(matrix)
+                            if (previewOriginal) {
+                                image.colorFilter = null
+                            } else {
+                                val matrix = ColorMatrix().apply { setSaturation(saturation) }
+                                val c = contrast
+                                val offset = 128f * (1f - c) + brightness
+                                matrix.postConcat(ColorMatrix(floatArrayOf(c,0f,0f,0f,offset, 0f,c,0f,0f,offset, 0f,0f,c,0f,offset, 0f,0f,0f,1f,0f)))
+                                val warm = warmth / 100f
+                                matrix.postConcat(ColorMatrix(floatArrayOf(1f + warm,0f,0f,0f,0f, 0f,1f,0f,0f,0f, 0f,0f,1f - warm,0f,0f, 0f,0f,0f,1f,0f)))
+                                image.colorFilter = ColorMatrixColorFilter(matrix)
+                            }
                         })
                     } else if (selectedMediaUri != null && selectedMediaType.startsWith("video/")) {
                         AndroidView(factory = { context -> VideoView(context).apply { setMediaController(MediaController(context)); setVideoURI(selectedMediaUri) } }, modifier = Modifier.fillMaxSize().graphicsLayer(rotationZ = rotation), update = { view ->
@@ -340,6 +351,10 @@ internal fun EditingStudioWorkspace(
                     }
                 }
             }
+            Button(onClick = { previewOriginal = !previewOriginal }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(30.dp),
+                contentPadding = PaddingValues(2.dp), colors = ButtonDefaults.buttonColors(containerColor = if (previewOriginal) Color(0xFF34566B) else WorkspacePanel, contentColor = Color.White)) {
+                Text(if (previewOriginal) "SHOW EDITED PREVIEW" else "HOLD TO COMPARE · ORIGINAL", fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            }
         }
         Card(Modifier.fillMaxWidth().padding(top = 7.dp), colors = CardDefaults.cardColors(containerColor = WorkspacePanel), shape = RoundedCornerShape(11.dp)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp)) {
@@ -355,6 +370,12 @@ internal fun EditingStudioWorkspace(
                         Slider(value = brightness, onValueChange = { brightness = it }, valueRange = -80f..80f)
                         Text("Saturation", color = Color.White, fontSize = 8.sp)
                         Slider(value = saturation, onValueChange = { saturation = it }, valueRange = 0f..2f)
+                        Text("Contrast", color = Color.White, fontSize = 8.sp)
+                        Slider(value = contrast, onValueChange = { contrast = it }, valueRange = 0.5f..1.8f)
+                        Text("Warm / cool tone", color = Color.White, fontSize = 8.sp)
+                        Slider(value = warmth, onValueChange = { warmth = it }, valueRange = -35f..35f)
+                        Text("Preview zoom", color = Color.White, fontSize = 8.sp)
+                        Slider(value = zoom, onValueChange = { zoom = it }, valueRange = 0.65f..2f)
                     }
                     "MEDIA" -> Text("Choose a photo, record video or open a selected file.", color = Color.LightGray, fontSize = 9.sp)
                     "TEXT" -> Text("Text overlays and captions are a next-stage editing engine feature.", color = Color.LightGray, fontSize = 9.sp)
