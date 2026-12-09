@@ -457,7 +457,7 @@ internal fun EditingStudioWorkspace(
                         Text(overlayText.take(80), color = Color.White, fontSize = (overlayScale * 180f).coerceIn(14f, 34f).sp,
                             fontWeight = FontWeight.Black, textAlign = TextAlign.Center,
                             modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 22.dp)
-                                .graphicsLayer(shadowElevation = 5.dp.toPx()))
+                                )
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
