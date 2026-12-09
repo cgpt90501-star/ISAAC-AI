@@ -451,7 +451,7 @@ class IsaacNotificationListenerService : NotificationListenerService() {
             val notification = builder
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle(title)
-                .setContentText(message.appName + " · Read it or explain it")
+                .setContentText(message.appName + " · Tap here to talk to ISAAC")
                 .setStyle(Notification.BigTextStyle().bigText(body))
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -466,11 +466,6 @@ class IsaacNotificationListenerService : NotificationListenerService() {
                     Icon.createWithResource(this, android.R.drawable.ic_menu_info_details),
                     "EXPLAIN IT",
                     actionIntent(ACTION_EXPLAIN)
-                ).build())
-                .addAction(Notification.Action.Builder(
-                    Icon.createWithResource(this, android.R.drawable.ic_btn_speak_now),
-                    "TALK TO ISAAC",
-                    actionIntent(ACTION_TALK)
                 ).build())
                 .addAction(Notification.Action.Builder(
                     Icon.createWithResource(this, android.R.drawable.ic_menu_send),
