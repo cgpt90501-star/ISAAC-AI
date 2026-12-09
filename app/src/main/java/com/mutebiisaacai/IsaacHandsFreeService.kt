@@ -13,8 +13,17 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
+/**
+ * User-enabled, persistent hands-free listener for the Message Reader.
+ *
+ * Android's SpeechRecognizer is a one-utterance API, so the service safely
+ * starts a fresh recognition session after each result/error. The foreground
+ * service and Android microphone privacy indicator remain active until the
+ * user turns Hands-Free Mode off in Message Reader.
+ */
 class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
     companion object {
         const val ACTION_ENABLE = "com.mutebi.isaacai.handsfree.ENABLE"
@@ -22,64 +31,155 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         const val EXTRA_MESSAGE_ID = "message_id"
         private const val CHANNEL = "isaac_hands_free"
         private const val ID = 74021
+        private const val PREFS = "isaac_message_reader"
+        private const val PREF_ENABLED = "hands_free_enabled"
     }
+
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
-    private var ready = false
-    private var messageId = ""
-    private var deadline = 0L
-    private val timeout = Runnable { finish("I did not hear a command in time, boss.") }
+    private var speechReady = false
+    private var listeningEnabled = false
+    private var recognitionInProgress = false
+    private var speaking = false
+    private var currentMessageId = ""
+    private var pendingSpeech: String? = null
+
+    private val restartListening = Runnable {
+        if (listeningEnabled && !speaking && !recognitionInProgress) listen()
+    }
 
     override fun onCreate() {
         super.onCreate()
-        if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(CHANNEL, "ISAAC Hands-Free Mode", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
+        createNotificationChannel()
         tts = TextToSpeech(this, this)
+
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                 setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: android.os.Bundle?) { speak("Boss, I am listening. Tell me what to do.") }
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
+                    override fun onReadyForSpeech(params: android.os.Bundle?) {
+                        recognitionInProgress = true
+                        updateNotice("Microphone active · waiting for your voice")
+                    }
+
+                    override fun onBeginningOfSpeech() = Unit
+                    override fun onRmsChanged(rmsdB: Float) = Unit
+                    override fun onBufferReceived(buffer: ByteArray?) = Unit
+                    override fun onEndOfSpeech() = Unit
+
                     override fun onError(error: Int) {
-                        if (System.currentTimeMillis() < deadline) handler.postDelayed({ listen() }, 700L)
-                        else finish("I could not hear a clear command.")
+                        recognitionInProgress = false
+                        if (listeningEnabled) scheduleListening(
+                            if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1200L else 700L
+                        )
                     }
+
                     override fun onResults(results: android.os.Bundle?) {
-                        val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                        handleCommand(phrase)
+                        recognitionInProgress = false
+                        val phrase = results
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()
+                            .orEmpty()
+                            .trim()
+                        if (phrase.isBlank()) scheduleListening(500L)
+                        else handleCommand(phrase)
                     }
-                    override fun onPartialResults(partialResults: android.os.Bundle?) {}
-                    override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+
+                    override fun onPartialResults(partialResults: android.os.Bundle?) = Unit
+                    override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
                 })
             }
         }
     }
 
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                NotificationChannel(CHANNEL, "ISAAC Hands-Free Mode", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) { ready = true; tts?.language = Locale.getDefault() }
+        if (status != TextToSpeech.SUCCESS) {
+            speechReady = false
+            scheduleListening(500L)
+            return
+        }
+        speechReady = true
+        tts?.language = Locale.getDefault()
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                handler.post { speaking = true }
+            }
+
+            override fun onDone(utteranceId: String?) {
+                handler.post {
+                    speaking = false
+                    scheduleListening(450L)
+                }
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                handler.post {
+                    speaking = false
+                    scheduleListening(450L)
+                }
+            }
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                handler.post {
+                    speaking = false
+                    scheduleListening(450L)
+                }
+            }
+        })
+        pendingSpeech?.also {
+            pendingSpeech = null
+            announceThenListen(it)
+        } ?: scheduleListening(350L)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_ENABLE) {
-            getSharedPreferences("isaac_message_reader", MODE_PRIVATE).edit().putBoolean("hands_free_enabled", true).apply()
-            startForeground(ID, notice("Ready for your next message"))
-        } else if (intent?.action == ACTION_MESSAGE_ARRIVED) {
-            if (!getSharedPreferences("isaac_message_reader", MODE_PRIVATE).getBoolean("hands_free_enabled", false)) {
-                stopSelf(); return START_NOT_STICKY
+        val preferences = getSharedPreferences(PREFS, MODE_PRIVATE)
+        when (intent?.action) {
+            ACTION_ENABLE -> {
+                preferences.edit().putBoolean(PREF_ENABLED, true).apply()
+                listeningEnabled = true
+                startForeground(ID, notice("Starting hands-free microphone"))
+                announceThenListen("Hands-free mode is on, boss. I will keep listening until you turn it off.")
             }
-            messageId = intent.getStringExtra(EXTRA_MESSAGE_ID).orEmpty()
-            startForeground(ID, notice("New message · voice window active"))
-            deadline = System.currentTimeMillis() + 60_000L
-            handler.removeCallbacks(timeout)
-            handler.postDelayed(timeout, 60_000L)
-            listen()
+
+            ACTION_MESSAGE_ARRIVED -> {
+                if (!preferences.getBoolean(PREF_ENABLED, false)) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                listeningEnabled = true
+                currentMessageId = intent.getStringExtra(EXTRA_MESSAGE_ID).orEmpty()
+                startForeground(ID, notice("New message · listening for your instruction"))
+                cancelRecognition()
+                val message = IsaacMessageReaderStore.findById(currentMessageId)
+                val prompt = if (message != null) {
+                    "Boss, a new message from ${message.sender}. Say read it, explain it, or reply."
+                } else {
+                    "Boss, a new notification arrived. Tell me what you would like me to do."
+                }
+                announceThenListen(prompt)
+            }
+
+            else -> {
+                // START_STICKY can recreate the service with a null intent.
+                if (preferences.getBoolean(PREF_ENABLED, false)) {
+                    listeningEnabled = true
+                    startForeground(ID, notice("Restoring hands-free microphone"))
+                    scheduleListening(700L)
+                } else {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+            }
         }
         return START_STICKY
     }
@@ -88,76 +188,149 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
             else Notification.Builder(this).setPriority(Notification.PRIORITY_LOW)
         return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("ISAAC Hands-Free Mode").setContentText(status)
-            .setOngoing(true).setCategory(Notification.CATEGORY_SERVICE).build()
+            .setContentTitle("ISAAC Hands-Free Mode")
+            .setContentText(status)
+            .setOngoing(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .build()
+    }
+
+    private fun updateNotice(status: String) {
+        if (listeningEnabled) {
+            getSystemService(NotificationManager::class.java)?.notify(ID, notice(status))
+        }
+    }
+
+    private fun scheduleListening(delayMillis: Long) {
+        handler.removeCallbacks(restartListening)
+        if (listeningEnabled) handler.postDelayed(restartListening, delayMillis)
     }
 
     private fun listen() {
-        if (System.currentTimeMillis() >= deadline) { finish("The listening window has ended."); return }
-        val engine = recognizer ?: run { finish("Speech recognition is unavailable on this phone."); return }
+        if (!listeningEnabled || speaking || recognitionInProgress) return
+        val engine = recognizer
+        if (engine == null) {
+            updateNotice("Speech recognition unavailable · check Android voice service")
+            return
+        }
         val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-UG")
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
         }
-        try { engine.startListening(request) } catch (_: Exception) {
-            finish("Android could not start the microphone. Check microphone access.")
+        try {
+            recognitionInProgress = true
+            engine.startListening(request)
+        } catch (_: Exception) {
+            recognitionInProgress = false
+            updateNotice("Could not start microphone · checking again")
+            scheduleListening(1500L)
         }
+    }
+
+    private fun announceThenListen(text: String) {
+        handler.removeCallbacks(restartListening)
+        if (!listeningEnabled) return
+        if (!speechReady || tts == null) {
+            pendingSpeech = text
+            scheduleListening(1200L)
+            return
+        }
+        speaking = true
+        val result = tts?.speak(
+            text,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "ISAAC_HANDSFREE_${System.nanoTime()}"
+        ) ?: TextToSpeech.ERROR
+        if (result == TextToSpeech.ERROR) {
+            speaking = false
+            scheduleListening(500L)
+        }
+    }
+
+    private fun cancelRecognition() {
+        handler.removeCallbacks(restartListening)
+        if (recognitionInProgress) {
+            try { recognizer?.cancel() } catch (_: Exception) { }
+        }
+        recognitionInProgress = false
     }
 
     private fun handleCommand(raw: String) {
         val command = raw.lowercase(Locale.getDefault()).trim()
-        val message = IsaacMessageReaderStore.findById(messageId) ?: IsaacMessageReaderStore.latestUnread()
+        if (command in listOf("stop listening", "turn off hands free", "turn off hands-free", "disable hands free", "disable hands-free")) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, false).apply()
+            listeningEnabled = false
+            cancelRecognition()
+            try { tts?.speak("Okay boss. Hands-free microphone is off.", TextToSpeech.QUEUE_FLUSH, null, "ISAAC_HANDSFREE_OFF") } catch (_: Exception) { }
+            stopSelf()
+            return
+        }
+
+        val message = currentMessageId.takeIf { it.isNotBlank() }
+            ?.let { IsaacMessageReaderStore.findById(it) }
+            ?: IsaacMessageReaderStore.latestUnread()
+
         when {
-            command == "ignore" || command == "ignore it" || command == "cancel" ->
+            command == "ignore" || command == "ignore it" || command == "cancel" -> {
+                currentMessageId = IsaacMessageReaderStore.latestUnread()?.id.orEmpty()
                 finish("Okay boss. I will leave that message alone.")
-            command.contains("read it") || command == "read" -> {
-                if (message == null) finish("I cannot find that message.")
+            }
+
+            command.contains("read it") || command == "read" || command == "read message" -> {
+                if (message == null) finish("I cannot find an unread message, boss.")
                 else {
-                    speak("Message from ${message.sender}. ${message.text}")
                     IsaacMessageReaderStore.markRead(this, message.id)
-                    finish(null)
+                    currentMessageId = IsaacMessageReaderStore.latestUnread()?.id.orEmpty()
+                    finish("Message from ${message.sender}. ${message.text}")
                 }
             }
+
             command.contains("explain it") || command == "explain" -> {
-                if (message == null) finish("I cannot find that message.")
-                else {
-                    speak("Boss, the message says: ${message.text}. I will not guess at information that is not in the preview.")
-                    finish(null)
-                }
+                if (message == null) finish("I cannot find that message, boss.")
+                else finish("Boss, the message says: ${message.text}. I will not guess at information that is not in the preview.")
             }
+
             command.startsWith("reply") || command.startsWith("tell him") || command.startsWith("tell her") -> {
-                val text = raw.substringAfter("tell him", "").ifBlank {
-                    raw.substringAfter("tell her", "").ifBlank { raw.substringAfter("reply", "") }
+                val text = when {
+                    command.startsWith("tell him") -> raw.substringAfter("tell him", "")
+                    command.startsWith("tell her") -> raw.substringAfter("tell her", "")
+                    else -> raw.substringAfter("reply", "").trim().removePrefix("to ").trim()
                 }.trim().removePrefix("that ").trim()
                 if (message == null || !message.canReply || text.isBlank()) {
                     finish("I could not safely prepare that reply. Nothing was sent.")
                 } else if (IsaacMessageReaderStore.sendReply(this, message.id, text)) {
+                    currentMessageId = IsaacMessageReaderStore.latestUnread()?.id.orEmpty()
                     finish("Your exact reply was sent, boss.")
-                } else finish("The app did not accept the reply. Nothing was sent.")
+                } else {
+                    finish("The app did not accept the reply. Nothing was sent.")
+                }
             }
-            else -> finish("I heard ${raw}. Please say read it, explain it, reply and tell them your message, or ignore it.")
+
+            else -> finish("I heard $raw. For a message, say read it, explain it, reply followed by your message, or ignore it. I will keep listening.")
         }
     }
 
     private fun finish(message: String?) {
-        handler.removeCallbacks(timeout)
-        deadline = 0L
-        try { recognizer?.cancel() } catch (_: Exception) {}
-        if (!message.isNullOrBlank()) speak(message)
-        if (getSharedPreferences("isaac_message_reader", MODE_PRIVATE).getBoolean("hands_free_enabled", false)) {
-            getSystemService(NotificationManager::class.java)?.notify(ID, notice("Ready · waiting for the next message"))
-        } else stopSelf()
-    }
-
-    private fun speak(text: String) {
-        if (ready) tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "ISAAC_HANDSFREE")
+        if (!listeningEnabled) return
+        if (!message.isNullOrBlank()) announceThenListen(message)
+        else scheduleListening(400L)
     }
 
     override fun onDestroy() {
+        listeningEnabled = false
         handler.removeCallbacksAndMessages(null)
-        try { recognizer?.cancel(); recognizer?.destroy(); tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
+        try {
+            recognizer?.cancel()
+            recognizer?.destroy()
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) { }
         super.onDestroy()
     }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }
