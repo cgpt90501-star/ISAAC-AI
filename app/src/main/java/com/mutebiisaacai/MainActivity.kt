@@ -1270,7 +1270,10 @@ fun IsaacApp() {
         val payload = JSONObject()
             .put("model", GROQ_MODEL)
             .put("messages", conversation)
-            .put("temperature", 0.7)
+            // This endpoint is used for plain-text/JSON planning, not remote
+            // function execution. Explicitly disable provider tool dispatch.
+            .put("tool_choice", "none")
+            .put("temperature", 0.2)
             .put("max_tokens", maxTokens)
             .toString()
 
@@ -2613,9 +2616,22 @@ fun IsaacApp() {
             else -> null
         } ?: return null
         if (!screen.contains("APP WINDOW: " + packageName, ignoreCase = true)) return null
-        return if (packageName == "com.google.android.youtube" &&
-            screen.contains("Search YouTube", ignoreCase = true)
-        ) "CLICK:Search YouTube" else "READ_SCREEN"
+
+        // Do not convert an already-open browser into endless READ_SCREEN /
+        // OPEN_APP cycles. Advance to a real, visible search control or pause
+        // with a precise blocker when the app exposes no readable search field.
+        val searchLabels = when (packageName) {
+            "com.google.android.youtube" -> listOf("Search YouTube", "Search")
+            "com.android.chrome" -> listOf("Search or type URL", "Search", "Address bar")
+            "com.whatsapp", "com.whatsapp.w4b" -> listOf("Search")
+            else -> listOf("Search")
+        }
+        val visibleSearchLabel = searchLabels.firstOrNull {
+            screen.contains(it, ignoreCase = true)
+        }
+        if (visibleSearchLabel != null) return "CLICK:$visibleSearchLabel"
+
+        return "PAUSE_USER:${app.substringAfterLast(' ').replaceFirstChar { it.uppercase() }} is already open, but Android is not exposing a readable search control. Please tap the app's search field, then say CONTINUE."
     }
 
     suspend fun verifyAdaptiveCompletion(
@@ -2734,6 +2750,8 @@ fun IsaacApp() {
                                     the user's original intent and report in the selected language.
 
                                     IMPORTANT: choose ONLY ONE supported next action per response.
+                                    This is a text-only planner request. Do not call tools, functions, or external actions.
+                                    Do not emit tool_calls or function-call payloads. Put the requested JSON directly in the assistant message content.
                                     Never return GREETING, QUESTION, OPEN_APP by itself, or any other Brain intent as an action. Actions must use the exact supported formats below.
                                     Do not repeat OPEN_APP when the target package is already visible in the CURRENT SCREEN. If the requested app is already open, move to the next task step using its visible controls.
                                     Do not produce a multi-step list. For an in-app search, open the app only if it is not already visible, inspect it, click its visible search field, enter the user's exact search words with TYPE_TEXT, submit using the visible Search control, and inspect the results. If the user asks to play the first result, click the first visible matching result only after the results are displayed, then verify that the player is actually playing before reporting completion. If the user names YouTube or another installed app as the destination, use that app's own search interface instead of replacing it with a Google search. For research requests that explicitly say to use Isaac's Working Space, prefer SEARCH_WEB or OPEN_URL so pages open inside Isaac's embedded browser; do not launch external Chrome for that request. For note-taking tasks, use the requested notes app, create a new note, enter a clear title and the requested researched content, then verify the saved note is visible. For MetaTrader requests, open MetaTrader and navigate using the labels actually visible on its screen. After that action
@@ -2909,6 +2927,8 @@ fun IsaacApp() {
                                     .put("content",
                                         """
                                         You are the one-action recovery planner for MUTEBI ISAAC AI.
+                                        This is a text-only response. Never call tools or functions and never emit tool_calls.
+                                        Put the requested JSON directly in the assistant message content.
                                         Return ONLY JSON: {"action":"SEARCH_WEB:search words","explanation":"short reason"}.
                                         Choose exactly ONE supported safe action: OPEN_APP:name, OPEN_URL:https://...,
                                         SEARCH_WEB:words, CLICK:visible label, READ_SCREEN, SCROLL_DOWN, SCROLL_UP,
