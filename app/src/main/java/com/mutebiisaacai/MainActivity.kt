@@ -3499,7 +3499,10 @@ fun IsaacApp() {
 
         val replyMode = messageReaderPreferences.getBoolean("voice_context_reply_mode", false)
         val replyLead = Regex("(?i)^(?:please\\s+)?(?:tell\\s+(?:him|her|them)|reply(?:\\s+to\\s+[^,]+)?|send\\s+(?:him|her|them)|message)(?:\\s+that)?\\s*[,;:]?\\s*")
-        if (contextualMessage != null && (replyMode || replyLead.containsMatchIn(cmd))) {
+        if (contextualMessage != null &&
+            ((replyMode && lower !in listOf("cancel reply", "discard reply", "never mind")) ||
+                replyLead.containsMatchIn(cmd))
+        ) {
             val intendedReply = if (replyLead.containsMatchIn(cmd)) cmd.replaceFirst(replyLead, "").trim() else cmd
             messages.add(Msg(cmd, true))
             if (intendedReply.isBlank()) {
