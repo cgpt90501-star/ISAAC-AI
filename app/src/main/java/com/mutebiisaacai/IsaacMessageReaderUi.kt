@@ -1,6 +1,10 @@
 package com.mutebi.isaacai
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.background
@@ -22,6 +26,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +66,27 @@ fun IsaacMessageReaderScreen(
     onPlay: (IsaacIncomingMessage) -> Unit,
     onSummarize: () -> Unit
 ) {
+    val context = LocalContext.current
+    var handsFreeEnabled by remember {
+        mutableStateOf(context.getSharedPreferences("isaac_message_reader", Context.MODE_PRIVATE)
+            .getBoolean("hands_free_enabled", false))
+    }
+    val microphonePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            context.getSharedPreferences("isaac_message_reader", Context.MODE_PRIVATE)
+                .edit().putBoolean("hands_free_enabled", true).apply()
+            handsFreeEnabled = true
+            val serviceIntent = Intent(context, IsaacHandsFreeService::class.java).apply {
+                action = IsaacHandsFreeService.ACTION_ENABLE
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
+            else context.startService(serviceIntent)
+        } else {
+            handsFreeEnabled = false
+        }
+    }
     val unreadCount = messages.count { !it.isRead }
     Column(
         Modifier.fillMaxSize().background(MessageBlack).padding(10.dp)
@@ -126,6 +154,32 @@ fun IsaacMessageReaderScreen(
             Switch(
                 checked = autoAcknowledgeEnabled,
                 onCheckedChange = onAutoAcknowledgeChange,
+                enabled = enabled
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Hands-Free Mode", color = Color.White, fontSize = 12.sp)
+                Text(
+                    "Keep ISAAC ready with an Android foreground service. A new notification opens a 60-second listening window. Android shows its microphone privacy indicator while listening.",
+                    color = Color.LightGray, fontSize = 9.sp
+                )
+            }
+            Switch(
+                checked = handsFreeEnabled,
+                onCheckedChange = { enabled ->
+                    if (enabled) {
+                        microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                    } else {
+                        handsFreeEnabled = false
+                        context.getSharedPreferences("isaac_message_reader", Context.MODE_PRIVATE)
+                            .edit().putBoolean("hands_free_enabled", false).apply()
+                        context.stopService(Intent(context, IsaacHandsFreeService::class.java))
+                    }
+                },
                 enabled = enabled
             )
         }
