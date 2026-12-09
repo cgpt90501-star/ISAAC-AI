@@ -58,8 +58,10 @@ internal fun ResearchRoomWorkspace(
     onVoiceInput: () -> Unit
 ) {
     var displayExpanded by remember { mutableStateOf(true) }
-    var avatarExpanded by remember { mutableStateOf(false) }
     var presentationMode by remember { mutableStateOf(if (researchQuery.isBlank()) "BOARD" else "WEB") }
+    var robotLift by remember { mutableFloatStateOf(18f) }
+    var robotDepth by remember { mutableFloatStateOf(0.12f) }
+    var robotSide by remember { mutableFloatStateOf(0f) }
     var currentStroke by remember { mutableStateOf(listOf<Offset>()) }
     val strokes = remember { mutableStateListOf<List<Offset>>() }
 
@@ -67,47 +69,56 @@ internal fun ResearchRoomWorkspace(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("RESEARCH LIVING ROOM", color = WorkspaceGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
-                Text("Research · teach · draw · explore", color = Color.LightGray, fontSize = 9.sp)
+                Text("Transparent stage · spatial presenter · interactive lesson", color = Color.LightGray, fontSize = 8.sp)
             }
-            Button(onClick = { avatarExpanded = !avatarExpanded }, colors = ButtonDefaults.buttonColors(containerColor = WorkspacePanel), contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)) {
-                Text(if (avatarExpanded) "− SMALL AI" else "+ ENLARGE AI", color = Color.White, fontSize = 9.sp)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(if (avatarExpanded) 82.dp else 46.dp).animateContentSize().clip(CircleShape).background(WorkspaceBlue.copy(alpha = 0.16f)).border(1.dp, WorkspaceBlue.copy(alpha = 0.7f), CircleShape), contentAlignment = Alignment.Center) {
-                Text("AI", color = WorkspaceBlue, fontSize = if (avatarExpanded) 25.sp else 15.sp, fontWeight = FontWeight.Black)
-            }
-            Column(Modifier.weight(1f).padding(start = 9.dp)) {
-                Text("SECOND SELF · " + (if (isListening) "LISTENING" else "PRESENTER"), color = if (isListening) Color(0xFFFF8795) else WorkspaceBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                Text(if (avatarExpanded) "Presenter enlarged." else "Presenter compact to leave room for the lesson.", color = Color.LightGray, fontSize = 9.sp)
-            }
-            Text("● LIVE", color = Color(0xFF8BE3BD), fontSize = 8.sp)
+            Text(if (displayExpanded) "− FOCUS" else "+ EXPAND", color = WorkspaceGold, fontSize = 9.sp,
+                modifier = Modifier.clickable { displayExpanded = !displayExpanded }.padding(7.dp))
         }
 
-        Card(Modifier.fillMaxWidth().weight(1f, fill = false).height(if (displayExpanded) 310.dp else 154.dp).animateContentSize(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF081827)), border = androidx.compose.foundation.BorderStroke(1.dp, WorkspaceBlue.copy(alpha = 0.65f))) {
-            Column(Modifier.fillMaxSize().padding(9.dp)) {
+        Card(
+            Modifier.fillMaxWidth().weight(1f, fill = false)
+                .height(if (displayExpanded) 300.dp else 205.dp).animateContentSize(),
+            shape = RoundedCornerShape(17.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0x66102030)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, WorkspaceBlue.copy(alpha = 0.72f))
+        ) {
+            Column(Modifier.fillMaxSize().padding(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("PRESENTATION DISPLAY", color = WorkspaceBlue, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
-                    Text(if (displayExpanded) "− COLLAPSE" else "+ ENLARGE", color = WorkspaceGold, fontSize = 9.sp, modifier = Modifier.clickable { displayExpanded = !displayExpanded }.padding(5.dp))
+                    Text("HOLOGRAPHIC PRESENTATION SPACE", color = WorkspaceBlue, fontSize = 9.sp,
+                        fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
+                    Text("GLASS · DEPTH · MOTION", color = Color(0xFF9FE7D0), fontSize = 7.sp)
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("WEB", "BOARD", "GRAPH", "LESSON").forEach { tab ->
                         val selected = presentationMode == tab
-                        Text(tab, color = if (selected) Color(0xFF101820) else Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(if (selected) WorkspaceGold else WorkspacePanel).clickable { presentationMode = tab }.padding(horizontal = 12.dp, vertical = 7.dp))
+                        Text(tab, color = if (selected) Color(0xFF101820) else Color.White,
+                            fontSize = 8.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(7.dp))
+                                .background(if (selected) WorkspaceGold else WorkspacePanel)
+                                .clickable { presentationMode = tab }
+                                .padding(horizontal = 11.dp, vertical = 7.dp))
                     }
                     Spacer(Modifier.weight(1f))
-                    if (presentationMode == "BOARD") Text("CLEAR", color = Color(0xFFFFA4A4), fontSize = 8.sp, modifier = Modifier.clickable { strokes.clear(); currentStroke = emptyList() }.padding(5.dp))
+                    if (presentationMode == "BOARD") Text("CLEAR", color = Color(0xFFFFA4A4), fontSize = 8.sp,
+                        modifier = Modifier.clickable { strokes.clear(); currentStroke = emptyList() }.padding(5.dp))
                 }
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF0D2032))) {
+
+                Box(
+                    Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(11.dp))
+                        .background(Color(0x333A8BAA)).border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(11.dp))
+                ) {
+                    // The content is intentionally translucent: the presenter occupies the same
+                    // spatial stage and can move in front of or visually behind this glass plane.
                     when (presentationMode) {
                         "WEB" -> {
                             if (researchQuery.isBlank()) {
-                                Text("Your research sources will appear here after you start a topic.", color = Color.LightGray, fontSize = 11.sp, modifier = Modifier.align(Alignment.Center).padding(14.dp), textAlign = TextAlign.Center)
+                                Text("Your research topic and source pages will appear on this glass display.",
+                                    color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center,
+                                    modifier = Modifier.align(Alignment.Center).padding(12.dp))
                             } else {
                                 AndroidView(factory = { context ->
                                     WebView(context).apply {
+                                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
                                         settings.loadWithOverviewMode = true
@@ -123,17 +134,15 @@ internal fun ResearchRoomWorkspace(
                                 })
                             }
                         }
-                        "LESSON" -> {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-                                Text("AI-GUIDED LESSON", color = WorkspaceGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
-                                Spacer(Modifier.height(8.dp))
-                                Text(researchQuery.ifBlank { "Your research topic" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    researchExplanation.ifBlank { if (isResearchExplaining) "Second Self is preparing your lesson…" else "Choose EXPLAIN TOPIC below to prepare a spoken and written lesson. Use WEB to inspect external sources; this AI explanation is not a substitute for source verification." },
-                                    color = Color(0xFFE1EAF2), fontSize = 11.sp, lineHeight = 17.sp
-                                )
-                            }
+                        "LESSON" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp)) {
+                            Text("AI-GUIDED LESSON", color = WorkspaceGold, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                            Text(researchQuery.ifBlank { "Your research topic" }, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 5.dp))
+                            Text(researchExplanation.ifBlank {
+                                if (isResearchExplaining) "Second Self is preparing your lesson…"
+                                else "Choose EXPLAIN TOPIC to prepare a lesson. Open WEB to inspect external sources; this AI explanation is not itself source verification."
+                            }, color = Color(0xFFE1EAF2), fontSize = 10.sp, lineHeight = 15.sp,
+                                modifier = Modifier.padding(top = 6.dp))
                         }
                         "BOARD" -> {
                             Canvas(Modifier.fillMaxSize().pointerInput(Unit) {
@@ -145,41 +154,124 @@ internal fun ResearchRoomWorkspace(
                             }) {
                                 (strokes.toList() + listOf(currentStroke)).forEach { points ->
                                     if (points.size > 1) {
-                                        val path = Path().apply { moveTo(points.first().x, points.first().y); points.drop(1).forEach { lineTo(it.x, it.y) } }
-                                        drawPath(path, WorkspaceGold, style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round))
+                                        val path = Path().apply {
+                                            moveTo(points.first().x, points.first().y)
+                                            points.drop(1).forEach { lineTo(it.x, it.y) }
+                                        }
+                                        drawPath(path, WorkspaceGold, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
                                     }
                                 }
                             }
-                            if (strokes.isEmpty() && currentStroke.isEmpty()) Text("Touch and draw here\nInteractive whiteboard", color = Color.LightGray, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center))
+                            if (strokes.isEmpty() && currentStroke.isEmpty()) Text("Touch to draw directly on the transparent board",
+                                color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center,
+                                modifier = Modifier.align(Alignment.Center))
                         }
                         else -> {
                             Canvas(Modifier.fillMaxSize()) {
                                 val baseY = size.height * 0.82f
-                                drawLine(WorkspaceBlue, Offset(18f, 12f), Offset(18f, baseY), 2.dp.toPx())
-                                drawLine(WorkspaceBlue, Offset(18f, baseY), Offset(size.width - 12f, baseY), 2.dp.toPx())
+                                drawLine(WorkspaceBlue, Offset(12f, 8f), Offset(12f, baseY), 2.dp.toPx())
+                                drawLine(WorkspaceBlue, Offset(12f, baseY), Offset(size.width - 8f, baseY), 2.dp.toPx())
                                 listOf(0.35f, 0.62f, 0.48f, 0.82f, 0.7f).forEachIndexed { index, value ->
                                     val gap = size.width / 8f
                                     val left = gap * (index + 1)
-                                    val top = baseY - (baseY - 18f) * value
-                                    drawRoundRect(WorkspaceGold, Offset(left, top), androidx.compose.ui.geometry.Size(gap * 0.55f, baseY - top), cornerRadius = androidx.compose.ui.geometry.CornerRadius(7f, 7f))
+                                    val top = baseY - (baseY - 12f) * value
+                                    drawRoundRect(WorkspaceGold, Offset(left, top),
+                                        androidx.compose.ui.geometry.Size(gap * 0.52f, baseY - top),
+                                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f))
                                 }
                             }
-                            Text("SAMPLE GRAPH · Awaiting researched data", color = Color.LightGray, fontSize = 8.sp, modifier = Modifier.align(Alignment.BottomCenter).padding(5.dp))
+                            Text("SAMPLE ONLY · replace with researched data", color = Color.White, fontSize = 7.sp,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(4.dp))
                         }
                     }
+
+                    // Stylized spatial robot presenter: screen-space translation, depth scaling
+                    // and perspective rotation provide controllable 2.5D movement on Android.
+                    Canvas(
+                        Modifier.align(Alignment.CenterEnd).padding(end = 3.dp).size(112.dp, 174.dp)
+                            .graphicsLayer {
+                                val depthScale = 1f - (robotDepth * 0.30f)
+                                translationX = robotSide.dp.toPx()
+                                translationY = -robotLift.dp.toPx()
+                                translationZ = -robotDepth * 190f
+                                scaleX = depthScale
+                                scaleY = depthScale
+                                rotationY = robotSide * 0.18f
+                                cameraDistance = 18f * density
+                            }
+                    ) {
+                        val sx = size.width / 112f
+                        val sy = size.height / 174f
+                        fun point(x: Float, y: Float) = Offset(x * sx, y * sy)
+                        val metal = Color(0xFFB9D7E8)
+                        val darkMetal = Color(0xFF36536A)
+                        val glow = Color(0xFF61D9FF)
+                        drawCircle(Color(0x5561D9FF), 37f * sx, point(56f, 37f))
+                        drawRoundRect(darkMetal, point(35f, 16f), androidx.compose.ui.geometry.Size(42f * sx, 43f * sy),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(13f * sx, 13f * sy))
+                        drawRoundRect(metal, point(39f, 20f), androidx.compose.ui.geometry.Size(34f * sx, 35f * sy),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f * sx, 10f * sy))
+                        drawRoundRect(Color(0xFF142B40), point(43f, 31f), androidx.compose.ui.geometry.Size(26f * sx, 12f * sy),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(5f * sx, 5f * sy))
+                        drawCircle(glow, 3.3f * sx, point(50f, 37f))
+                        drawCircle(glow, 3.3f * sx, point(62f, 37f))
+                        drawRoundRect(darkMetal, point(32f, 66f), androidx.compose.ui.geometry.Size(48f * sx, 48f * sy),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(12f * sx, 12f * sy))
+                        drawRoundRect(metal, point(37f, 70f), androidx.compose.ui.geometry.Size(38f * sx, 39f * sy),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(9f * sx, 9f * sy))
+                        drawCircle(glow, 4f * sx, point(56f, 88f))
+                        drawLine(metal, point(34f, 76f), point(17f, 111f), 8f * sx, cap = StrokeCap.Round)
+                        drawLine(metal, point(78f, 76f), point(95f, 111f), 8f * sx, cap = StrokeCap.Round)
+                        drawLine(darkMetal, point(46f, 111f), point(41f, 151f), 10f * sx, cap = StrokeCap.Round)
+                        drawLine(darkMetal, point(66f, 111f), point(72f, 151f), 10f * sx, cap = StrokeCap.Round)
+                        drawRoundRect(glow.copy(alpha = 0.75f), point(31f, 151f), androidx.compose.ui.geometry.Size(22f * sx, 8f * sy),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f * sx, 4f * sy))
+                        drawRoundRect(glow.copy(alpha = 0.75f), point(64f, 151f), androidx.compose.ui.geometry.Size(22f * sx, 8f * sy),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f * sx, 4f * sy))
+                    }
+                    Text("SECOND SELF", color = Color.White.copy(alpha = 0.78f), fontSize = 6.sp,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 3.dp))
                 }
             }
         }
-        if (researchTranscript.isNotBlank()) Text("LIVE CAPTION · $researchTranscript", color = WorkspaceBlue, fontSize = 9.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Button(onClick = onResearchVoiceInput, modifier = Modifier.weight(1f).height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = WorkspaceGold, contentColor = Color(0xFF101820))) {
-                Text(if (isListening) "LISTENING…" else "🎙 RESEARCH", fontSize = 9.sp, fontWeight = FontWeight.Black)
+
+        Text("ROBOT POSITION · move the presenter around the glass screen", color = WorkspaceBlue, fontSize = 8.sp,
+            fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Button(onClick = { robotLift = (robotLift + 16f).coerceAtMost(90f) },
+                modifier = Modifier.weight(1f), contentPadding = PaddingValues(3.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = WorkspacePanel, contentColor = Color.White)) { Text("↑ RISE", fontSize = 8.sp) }
+            Button(onClick = { robotLift = (robotLift - 16f).coerceAtLeast(-25f) },
+                modifier = Modifier.weight(1f), contentPadding = PaddingValues(3.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = WorkspacePanel, contentColor = Color.White)) { Text("↓ LOWER", fontSize = 8.sp) }
+            Button(onClick = { robotDepth = (robotDepth + 0.18f).coerceAtMost(1f) },
+                modifier = Modifier.weight(1f), contentPadding = PaddingValues(3.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = WorkspacePanel, contentColor = Color.White)) { Text("↗ BACK", fontSize = 8.sp) }
+            Button(onClick = { robotDepth = (robotDepth - 0.18f).coerceAtLeast(0f) },
+                modifier = Modifier.weight(1f), contentPadding = PaddingValues(3.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = WorkspacePanel, contentColor = Color.White)) { Text("↙ FRONT", fontSize = 8.sp) }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("DEPTH", color = Color.LightGray, fontSize = 7.sp)
+            Slider(value = robotDepth, onValueChange = { robotDepth = it }, modifier = Modifier.weight(1f))
+            Text("SIDE", color = Color.LightGray, fontSize = 7.sp)
+            Slider(value = robotSide, onValueChange = { robotSide = it }, valueRange = -55f..55f, modifier = Modifier.weight(1f))
+        }
+
+        if (researchTranscript.isNotBlank()) Text("LIVE CAPTION · $researchTranscript", color = WorkspaceBlue, fontSize = 8.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 3.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = onResearchVoiceInput, modifier = Modifier.weight(1f).height(42.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = WorkspaceGold, contentColor = Color(0xFF101820))) {
+                Text(if (isListening) "LISTENING…" else "🎙 RESEARCH", fontSize = 8.sp, fontWeight = FontWeight.Black)
             }
-            Button(onClick = onExplainResearch, enabled = !isResearchExplaining, modifier = Modifier.weight(1f).height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = WorkspaceBlue, contentColor = Color(0xFF101820))) {
+            Button(onClick = onExplainResearch, enabled = !isResearchExplaining, modifier = Modifier.weight(1f).height(42.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = WorkspaceBlue, contentColor = Color(0xFF101820))) {
                 Text(if (isResearchExplaining) "PREPARING…" else "EXPLAIN TOPIC", fontSize = 8.sp, fontWeight = FontWeight.Black)
             }
-            Button(onClick = onVoiceInput, modifier = Modifier.weight(1f).height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = WorkspacePanel, contentColor = Color.White)) {
-                Text("ASK", fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Button(onClick = onVoiceInput, modifier = Modifier.weight(1f).height(42.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = WorkspacePanel, contentColor = Color.White)) {
+                Text("ASK", fontSize = 8.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
