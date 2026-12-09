@@ -58,14 +58,31 @@ class IsaacAccessibilityService : AccessibilityService() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun getApplicationWindowRoots(): List<AccessibilityNodeInfo> {
         val roots = mutableListOf<AccessibilityNodeInfo>()
+        val windowSnapshot = try {
+            windows.toList()
+        } catch (_: Exception) {
+            emptyList()
+        }
         try {
-            windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            windowSnapshot
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                 .forEach { window ->
                     try { window.root?.let { roots.add(it) } } catch (_: Exception) { }
                 }
-        } catch (_: Exception) { }
+        } catch (_: Exception) {
+            // A window may disappear while Android is updating the screen.
+        } finally {
+            // Window objects are snapshots too; release them after obtaining
+            // independent root-node snapshots to avoid retaining stale windows.
+            if (Build.VERSION.SDK_INT < 33) {
+                windowSnapshot.forEach { window ->
+                    try { window.recycle() } catch (_: Exception) { }
+                }
+            }
+        }
         if (roots.isEmpty()) {
             try { rootInActiveWindow?.let { roots.add(it) } } catch (_: Exception) { }
         }
