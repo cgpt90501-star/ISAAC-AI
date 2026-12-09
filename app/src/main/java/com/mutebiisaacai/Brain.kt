@@ -227,6 +227,13 @@ class Brain(
             Regex("\\b(hello|hi|hey)\\b").containsMatchIn(text) ->
                 BrainIntent.GREETING
 
+            text.startsWith("what ") ||
+                text.startsWith("how ") ||
+                text.startsWith("why ") ||
+                text.startsWith("explain ") ||
+                text.startsWith("teach me ") ->
+                BrainIntent.QUESTION
+
             containsAny(text, "open", "launch", "start") ->
                 BrainIntent.OPEN_APP
 
@@ -265,11 +272,6 @@ class Brain(
 
             containsAny(text, "trade", "buy trade", "sell trade") ->
                 BrainIntent.TRADE
-
-            text.startsWith("what ") ||
-            text.startsWith("how ") ||
-            text.startsWith("why ") ->
-                BrainIntent.QUESTION
 
             else -> BrainIntent.UNKNOWN
         }
