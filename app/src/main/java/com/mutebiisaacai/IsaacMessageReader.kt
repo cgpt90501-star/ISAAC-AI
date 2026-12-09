@@ -10,6 +10,8 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -64,6 +66,12 @@ object IsaacMessageReaderStore {
     private val _messages = MutableStateFlow<List<IsaacIncomingMessage>>(emptyList())
     val messages: StateFlow<List<IsaacIncomingMessage>> = _messages.asStateFlow()
     private val replyTargets = ConcurrentHashMap<String, IsaacReplyTarget>()
+    private val autoReplyHandler = Handler(Looper.getMainLooper())
+    private val autoReplyCallbacks = ConcurrentHashMap<String, Runnable>()
+    @Volatile private var foregroundPackageName: String = ""
+
+    private const val AUTO_ACKNOWLEDGEMENT =
+        "Hello, I’m Isaac’s AI assistant on his phone. I’ve received your message, but Isaac is currently busy. I’ll let him know when he checks his phone. Thank you for understanding."
 
     fun initialize(context: Context) {
         synchronized(lock) {
@@ -107,12 +115,12 @@ object IsaacMessageReaderStore {
     ): Boolean {
         initialize(context)
         synchronized(lock) {
-            if (_messages.value.any { it.id == message.id }) return false
             val remoteInputs = replyAction?.remoteInputs
             val pendingIntent = replyAction?.actionIntent
             if (remoteInputs != null && remoteInputs.isNotEmpty() && pendingIntent != null) {
                 replyTargets[message.id] = IsaacReplyTarget(pendingIntent, remoteInputs)
             }
+            if (_messages.value.any { it.id == message.id }) return false
             _messages.value = (listOf(message) + _messages.value).take(60)
             persist(context)
             return true
@@ -121,6 +129,7 @@ object IsaacMessageReaderStore {
 
     fun markRead(context: Context, id: String) {
         initialize(context)
+        cancelAutoAcknowledgement(id)
         synchronized(lock) {
             _messages.value = _messages.value.map {
                 if (it.id == id) it.copy(isRead = true) else it
@@ -151,11 +160,53 @@ object IsaacMessageReaderStore {
             }
             RemoteInput.addResultsToIntent(target.remoteInputs, fillInIntent, results)
             target.pendingIntent.send(context, 0, fillInIntent)
+            cancelAutoAcknowledgement(id)
             markRead(context, id)
             replyTargets.remove(id)
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    fun scheduleAutoAcknowledgement(context: Context, id: String) {
+        val message = findById(id) ?: return
+        if (!message.canReply || IsaacAccessibilityService.instance == null) return
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("message_auto_ack_enabled", false)) return
+        if (foregroundPackageName == message.packageName) return
+
+        cancelAutoAcknowledgement(id)
+        val callback = Runnable {
+            autoReplyCallbacks.remove(id)
+            val latest = findById(id) ?: return@Runnable
+            val stillEnabled = prefs.getBoolean("message_auto_ack_enabled", false)
+            if (!stillEnabled || latest.isRead || !latest.canReply ||
+                foregroundPackageName == latest.packageName ||
+                IsaacAccessibilityService.instance == null
+            ) return@Runnable
+            sendReply(context.applicationContext, id, AUTO_ACKNOWLEDGEMENT)
+        }
+        autoReplyCallbacks[id] = callback
+        autoReplyHandler.postDelayed(callback, 60_000L)
+    }
+
+    fun cancelAutoAcknowledgement(id: String) {
+        autoReplyCallbacks.remove(id)?.let { autoReplyHandler.removeCallbacks(it) }
+    }
+
+    fun noteForegroundPackage(packageName: String) {
+        if (packageName.isBlank()) return
+        foregroundPackageName = packageName
+        _messages.value.filter { it.packageName == packageName }.forEach {
+            cancelAutoAcknowledgement(it.id)
+        }
+    }
+
+    fun cancelAutoAcknowledgementsForNotification(notificationKey: String) {
+        val prefix = notificationKey + "|"
+        autoReplyCallbacks.keys.filter { it.startsWith(prefix) }.forEach {
+            cancelAutoAcknowledgement(it)
         }
     }
 
@@ -190,6 +241,7 @@ class IsaacNotificationListenerService : NotificationListenerService() {
         const val ACTION_READ = "com.mutebi.isaacai.action.READ_NOTIFICATION"
         const val ACTION_EXPLAIN = "com.mutebi.isaacai.action.EXPLAIN_NOTIFICATION"
         const val ACTION_TALK = "com.mutebi.isaacai.action.TALK_NOTIFICATION"
+        const val ACTION_REPLY = "com.mutebi.isaacai.action.REPLY_NOTIFICATION"
         const val EXTRA_ACTION = "isaac_notification_action"
         const val EXTRA_MESSAGE_ID = "isaac_notification_message_id"
         private const val ACTION_PANEL_CHANNEL = "isaac_voice_message_prompts"
@@ -229,6 +281,11 @@ class IsaacNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         captureNotification(sbn, announce = true)
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        IsaacMessageReaderStore.cancelAutoAcknowledgementsForNotification(sbn.key)
+        super.onNotificationRemoved(sbn)
     }
 
     private fun captureNotification(sbn: StatusBarNotification, announce: Boolean) {
@@ -310,6 +367,12 @@ class IsaacNotificationListenerService : NotificationListenerService() {
                     addedAny = true
                     latestAddedMessage = message
                 }
+            }
+
+            if (announce && addedAny && isMessageNotification &&
+                latestAddedMessage?.canReply == true
+            ) {
+                IsaacMessageReaderStore.scheduleAutoAcknowledgement(this, latestAddedMessage!!.id)
             }
 
             if (announce && addedAny &&
@@ -398,6 +461,11 @@ class IsaacNotificationListenerService : NotificationListenerService() {
                     Icon.createWithResource(this, android.R.drawable.ic_btn_speak_now),
                     "TALK TO ISAAC",
                     actionIntent(ACTION_TALK)
+                ).build())
+                .addAction(Notification.Action.Builder(
+                    Icon.createWithResource(this, android.R.drawable.ic_menu_send),
+                    "REPLY",
+                    actionIntent(ACTION_REPLY)
                 ).build())
                 .build()
             manager.notify(message.id.hashCode(), notification)
