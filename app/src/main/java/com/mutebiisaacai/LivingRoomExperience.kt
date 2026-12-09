@@ -56,6 +56,8 @@ fun IsaacThreeRoomExperience(
     isListening: Boolean,
     researchTranscript: String,
     researchQuery: String,
+    researchExplanation: String,
+    isResearchExplaining: Boolean,
     action: String,
     lampOn: Boolean,
     tvOn: Boolean,
@@ -67,6 +69,7 @@ fun IsaacThreeRoomExperience(
     onVoiceToggle: () -> Unit,
     onVoiceInput: () -> Unit,
     onResearchVoiceInput: () -> Unit,
+    onExplainResearch: () -> Unit,
     onCamera: () -> Unit,
     onRecordVideo: () -> Unit,
     onChooseMedia: () -> Unit,
@@ -125,7 +128,10 @@ fun IsaacThreeRoomExperience(
                     isListening = isListening,
                     researchTranscript = researchTranscript,
                     researchQuery = researchQuery,
+                    researchExplanation = researchExplanation,
+                    isResearchExplaining = isResearchExplaining,
                     onResearchVoiceInput = onResearchVoiceInput,
+                    onExplainResearch = onExplainResearch,
                     onVoiceInput = onVoiceInput
                 )
                 "EDITING" -> EditingStudioWorkspace(
