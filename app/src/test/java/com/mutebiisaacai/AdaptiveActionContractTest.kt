@@ -58,6 +58,42 @@ class AdaptiveActionContractTest {
     }
 
     @Test
+    fun focusedYoutubeSearchWithExistingQueryIsSubmittedInsteadOfClickedAgain() {
+        val screen = """
+            APP WINDOW: com.google.android.youtube
+            BMW
+            FIELD HINT: Search YouTube
+            VIEW ID: com.google.android.youtube:id/search_edit_text
+            EDITABLE FIELD (FOCUSED)
+            VIEW ID: com.google.android.youtube:id/results_recycler_view
+            VIEW ID: com.google.android.youtube:id/edit_suggestion
+        """.trimIndent()
+        assertEquals("SUBMIT_SEARCH", AdaptiveActionContract.youtubeNextAction(screen))
+    }
+
+    @Test
+    fun youtubeResultsChooseFirstResultInsteadOfReopeningSearch() {
+        val screen = """
+            APP WINDOW: com.google.android.youtube
+            VIEW ID: com.google.android.youtube:id/search_edit_text
+            VIEW ID: com.google.android.youtube:id/results_recycler_view
+            BMW M4 review
+        """.trimIndent()
+        assertEquals("CLICK_FIRST_YOUTUBE_RESULT", AdaptiveActionContract.youtubeNextAction(screen))
+    }
+
+    @Test
+    fun youtubeFocusedEmptySearchDoesNotTriggerRepeatedClick() {
+        val screen = """
+            APP WINDOW: com.google.android.youtube
+            FIELD HINT: Search YouTube
+            VIEW ID: com.google.android.youtube:id/search_edit_text
+            EDITABLE FIELD (FOCUSED)
+        """.trimIndent()
+        assertEquals(null, AdaptiveActionContract.youtubeNextAction(screen))
+    }
+
+    @Test
     fun quietModeCanRecognizeRoutineProgressMessages() {
         assertEquals(
             true,

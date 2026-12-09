@@ -2148,6 +2148,40 @@ fun IsaacApp() {
             )
         }
 
+        if (upper == "SUBMIT_SEARCH") {
+            val service = accessibilityService()
+            if (service == null) {
+                taskPaused = true
+                reply(accessibilityUnavailableMessage())
+                return false
+            }
+            val submitted = service.submitFocusedSearch()
+            if (submitted) {
+                reply("I submitted the text in the focused search field. I will inspect the results next.")
+                delay(700L)
+                return true
+            }
+            reply("I could not submit the focused search field. I will not pretend the search was submitted.")
+            return false
+        }
+
+        if (upper == "CLICK_FIRST_YOUTUBE_RESULT") {
+            val service = accessibilityService()
+            if (service == null) {
+                taskPaused = true
+                reply(accessibilityUnavailableMessage())
+                return false
+            }
+            val clicked = service.clickFirstYouTubeResult()
+            if (clicked) {
+                reply("I selected the first visible YouTube result. I will verify the player screen next.")
+                delay(1000L)
+                return true
+            }
+            reply("I could not identify a clickable first YouTube result on this screen.")
+            return false
+        }
+
         if (upper.startsWith("TYPE_TEXT:")) {
             val textToEnter = normalized.substringAfter(":", "").trim()
             if (textToEnter.isBlank()) {
@@ -2593,6 +2627,7 @@ fun IsaacApp() {
         val exactActions = setOf(
             "READ_SCREEN", "SCROLL_DOWN", "SCROLL_UP",
             "SWIPE_LEFT", "SWIPE_RIGHT", "BACK", "LONG_PRESS",
+            "SUBMIT_SEARCH", "CLICK_FIRST_YOUTUBE_RESULT",
             "STOP_ALL_ACTIONS", "TASK_COMPLETE"
         )
         if (upper in exactActions) return true
@@ -2618,6 +2653,11 @@ fun IsaacApp() {
             else -> null
         } ?: return null
         if (!screen.contains("APP WINDOW: " + packageName, ignoreCase = true)) return null
+
+        // Prefer the current YouTube state over blindly clicking the search hint.
+        if (packageName == "com.google.android.youtube") {
+            AdaptiveActionContract.youtubeNextAction(screen)?.let { return it }
+        }
 
         // Do not convert an already-open browser into endless READ_SCREEN /
         // OPEN_APP cycles. Advance to a real, visible search control or pause
@@ -2779,6 +2819,8 @@ fun IsaacApp() {
                                     DRAG:x1,y1,x2,y2
                                     WAIT:seconds
                                      TYPE_TEXT:text for the focused non-sensitive search or text field
+                                    SUBMIT_SEARCH
+                                    CLICK_FIRST_YOUTUBE_RESULT
                                     PAUSE_USER:what the user must do
                                     STOP_ALL_ACTIONS
                                     TASK_COMPLETE
@@ -2937,6 +2979,7 @@ fun IsaacApp() {
                                         SEARCH_WEB:words, CLICK:visible label, READ_SCREEN, SCROLL_DOWN, SCROLL_UP,
                                         SWIPE_LEFT, SWIPE_RIGHT, BACK, LONG_PRESS, DRAG:x1,y1,x2,y2, WAIT:seconds
                                      TYPE_TEXT:text for the focused non-sensitive search or text field,
+                                        SUBMIT_SEARCH, CLICK_FIRST_YOUTUBE_RESULT,
                                         PAUSE_USER:reason, STOP_ALL_ACTIONS, TASK_COMPLETE.
                                         Never return a list or tool call. Do not ask for clarification when the
                                         original goal is already clear. Use PAUSE_USER only for required login,
@@ -3329,6 +3372,20 @@ fun IsaacApp() {
     // NATURAL-LANGUAGE GOAL ROUTING
     // -----------------------------------------------------
 
+    fun isTaskFollowUpClarification(command: String): Boolean {
+        if (!adaptiveTaskActive || !taskPaused) return false
+        val value = command.lowercase(Locale.ROOT).trim()
+        if (value in setOf(
+                "yes", "yes please", "go ahead", "do that", "tap it",
+                "play the first video", "play first video",
+                "select the first result", "tap the first result"
+            )
+        ) return true
+        return value.startsWith("yes ") &&
+            listOf("tap", "play", "select", "first video", "first result")
+                .any { value.contains(it) }
+    }
+
     fun isAgentTaskRequest(command: String): Boolean {
         val value = command.lowercase(Locale.getDefault()).trim()
         val directCommands = setOf(
@@ -3670,6 +3727,16 @@ fun IsaacApp() {
                 isAgentTaskRequest(cmd)
 
         when {
+            adaptiveTaskActive && taskPaused && isTaskFollowUpClarification(cmd) -> {
+                taskName = taskName + "\nUSER CLARIFICATION: " + cmd
+                taskOrchestrator.resume()
+                taskPaused = false
+                taskStopRequested = false
+                skipCurrentStepOnContinue = false
+                reply("I understand. I am adding that instruction to your original task and continuing from the current screen.")
+                startAdaptiveTaskExecution()
+            }
+
             isLongTask ->
                 runLongTask(cmd)
 

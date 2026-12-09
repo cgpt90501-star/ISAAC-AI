@@ -231,6 +231,109 @@ class IsaacAccessibilityService : AccessibilityService() {
         return false
     }
 
+    /**
+     * Submit the focused, visible, non-password field using its IME action.
+     */
+    fun submitFocusedSearch(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val roots = getApplicationWindowRoots()
+        if (roots.isEmpty()) return false
+        val externalRoots = roots.filter { it.packageName?.toString() != packageName }
+        try {
+            for (root in externalRoots) {
+                val focused = try {
+                    root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+                try {
+                    if (focused.isVisibleToUser && focused.isEnabled &&
+                        focused.isEditable && !focused.isPassword
+                    ) {
+                        return focused.performAction(
+                            AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+                        )
+                    }
+                } finally {
+                    releaseNode(focused)
+                }
+            }
+        } finally {
+            roots.forEach { releaseNode(it) }
+        }
+        return false
+    }
+
+    /**
+     * Click the first clickable item strictly inside YouTube's results list.
+     */
+    fun clickFirstYouTubeResult(): Boolean {
+        val roots = getApplicationWindowRoots()
+        if (roots.isEmpty()) return false
+        try {
+            for (root in roots) {
+                if (clickFirstResultContainer(root)) return true
+            }
+        } finally {
+            roots.forEach { releaseNode(it) }
+        }
+        return false
+    }
+
+    private fun clickFirstResultContainer(node: AccessibilityNodeInfo?): Boolean {
+        if (node == null) return false
+        try {
+            if (node.isVisibleToUser &&
+                node.viewIdResourceName == "com.google.android.youtube:id/results_recycler_view"
+            ) {
+                for (index in 0 until node.childCount) {
+                    val child = node.getChild(index) ?: continue
+                    val clicked = try {
+                        clickFirstClickableDescendant(child)
+                    } finally {
+                        releaseNode(child)
+                    }
+                    if (clicked) return true
+                }
+                return false
+            }
+            for (index in 0 until node.childCount) {
+                val child = node.getChild(index) ?: continue
+                val clicked = try {
+                    clickFirstResultContainer(child)
+                } finally {
+                    releaseNode(child)
+                }
+                if (clicked) return true
+            }
+        } catch (_: Exception) {
+            return false
+        }
+        return false
+    }
+
+    private fun clickFirstClickableDescendant(node: AccessibilityNodeInfo?): Boolean {
+        if (node == null) return false
+        try {
+            if (node.isVisibleToUser && node.isEnabled && node.isClickable) {
+                if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+                if (tapNodeCenter(node)) return true
+            }
+            for (index in 0 until node.childCount) {
+                val child = node.getChild(index) ?: continue
+                val clicked = try {
+                    clickFirstClickableDescendant(child)
+                } finally {
+                    releaseNode(child)
+                }
+                if (clicked) return true
+            }
+        } catch (_: Exception) {
+            return false
+        }
+        return false
+    }
+
     private fun findFocusedEditable(
         node: AccessibilityNodeInfo?
     ): AccessibilityNodeInfo? {
