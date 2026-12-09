@@ -4763,6 +4763,7 @@ fun IsaacApp() {
                             onAnnouncementsChange = { messageAnnouncementsEnabled = it },
                             onOpenAccessSettings = { openNotificationListenerSettings() },
                             onRead = { readIncomingMessage(it) },
+                            onExplain = { explainIncomingMessage(it) },
                             onReply = {
                                 if (it.canReply) {
                                     pendingMessageReply = it
