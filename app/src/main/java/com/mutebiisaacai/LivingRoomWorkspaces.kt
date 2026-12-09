@@ -101,7 +101,7 @@ internal fun ResearchRoomWorkspace(
                             if (researchQuery.isBlank()) {
                                 Text("Your research sources will appear here after you start a topic.", color = Color.LightGray, fontSize = 11.sp, modifier = Modifier.align(Alignment.Center).padding(14.dp), textAlign = TextAlign.Center)
                             } else {
-                                AndroidView(Modifier.fillMaxSize(), factory = { context ->
+                                AndroidView(factory = { context ->
                                     WebView(context).apply {
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
@@ -112,7 +112,7 @@ internal fun ResearchRoomWorkspace(
                                         tag = url
                                         loadUrl(url)
                                     }
-                                }, update = { view ->
+                                }, modifier = Modifier.fillMaxSize(), update = { view ->
                                     val url = "https://www.google.com/search?q=" + Uri.encode(researchQuery)
                                     if (view.tag != url) { view.tag = url; view.loadUrl(url) }
                                 })
@@ -203,15 +203,15 @@ internal fun EditingStudioWorkspace(
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0A1420)).border(1.dp, Color(0xFFB68AFF).copy(alpha = 0.5f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                     if (selectedMediaUri != null && selectedMediaType.startsWith("image/")) {
-                        AndroidView(Modifier.fillMaxSize().padding(5.dp).graphicsLayer(rotationZ = rotation, scaleX = if (flipped) -1f else 1f), factory = { context -> ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, update = { image ->
+                        AndroidView(factory = { context -> ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, modifier = Modifier.fillMaxSize().padding(5.dp).graphicsLayer(rotationZ = rotation, scaleX = if (flipped) -1f else 1f), update = { image ->
                             if (image.tag != selectedMediaUri.toString()) { image.tag = selectedMediaUri.toString(); image.setImageURI(selectedMediaUri) }
-                            val matrix = ColorMatrix().apply { setToSaturation(saturation) }
+                            val matrix = ColorMatrix().apply { setSaturation(saturation) }
                             val lift = brightness
                             matrix.postConcat(ColorMatrix(floatArrayOf(1f,0f,0f,0f,lift, 0f,1f,0f,0f,lift, 0f,0f,1f,0f,lift, 0f,0f,0f,1f,0f)))
                             image.colorFilter = ColorMatrixColorFilter(matrix)
                         })
                     } else if (selectedMediaUri != null && selectedMediaType.startsWith("video/")) {
-                        AndroidView(Modifier.fillMaxSize().graphicsLayer(rotationZ = rotation), factory = { context -> VideoView(context).apply { setMediaController(MediaController(context)); setVideoURI(selectedMediaUri) } }, update = { view ->
+                        AndroidView(factory = { context -> VideoView(context).apply { setMediaController(MediaController(context)); setVideoURI(selectedMediaUri) } }, modifier = Modifier.fillMaxSize().graphicsLayer(rotationZ = rotation), update = { view ->
                             if (view.tag != selectedMediaUri.toString()) { view.tag = selectedMediaUri.toString(); view.setVideoURI(selectedMediaUri) }
                         })
                     } else {
