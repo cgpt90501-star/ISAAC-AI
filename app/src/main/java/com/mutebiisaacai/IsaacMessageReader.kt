@@ -381,6 +381,19 @@ class IsaacNotificationListenerService : NotificationListenerService() {
                 }
             }
 
+            if (announce && addedAny && prefs.getBoolean("hands_free_enabled", false)) {
+                val handsFreeIntent = Intent(this, IsaacHandsFreeService::class.java).apply {
+                    action = IsaacHandsFreeService.ACTION_MESSAGE_ARRIVED
+                    putExtra(IsaacHandsFreeService.EXTRA_MESSAGE_ID, latestAddedMessage?.id.orEmpty())
+                }
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(handsFreeIntent)
+                    else startService(handsFreeIntent)
+                } catch (_: Exception) {
+                    // Android may block microphone access if the foreground service was stopped.
+                }
+            }
+
             if (announce && addedAny && isMessageNotification &&
                 latestAddedMessage?.canReply == true
             ) {
