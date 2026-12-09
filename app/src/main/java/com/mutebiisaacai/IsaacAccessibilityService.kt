@@ -265,9 +265,10 @@ class IsaacAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Click the first clickable item strictly inside YouTube's results list.
+     * Click the first visible clickable item inside a search-results container.
+     * The container is identified by accessibility resource ID, not app name.
      */
-    fun clickFirstYouTubeResult(): Boolean {
+    fun clickFirstSearchResult(): Boolean {
         val roots = getApplicationWindowRoots()
         if (roots.isEmpty()) return false
         try {
@@ -280,30 +281,29 @@ class IsaacAccessibilityService : AccessibilityService() {
         return false
     }
 
+    private fun isSearchResultsContainer(node: AccessibilityNodeInfo): Boolean {
+        val id = node.viewIdResourceName?.lowercase().orEmpty()
+        val listLike = id.contains("list") || id.contains("recycler") || id.contains("results")
+        val resultLike = id.contains("result") || id.contains("search")
+        return node.isVisibleToUser && listLike && resultLike
+    }
+
     private fun clickFirstResultContainer(node: AccessibilityNodeInfo?): Boolean {
         if (node == null) return false
         try {
-            if (node.isVisibleToUser &&
-                node.viewIdResourceName == "com.google.android.youtube:id/results_recycler_view"
-            ) {
+            if (isSearchResultsContainer(node)) {
                 for (index in 0 until node.childCount) {
                     val child = node.getChild(index) ?: continue
-                    val clicked = try {
-                        clickFirstClickableDescendant(child)
-                    } finally {
-                        releaseNode(child)
-                    }
+                    val clicked = try { clickFirstClickableDescendant(child) }
+                    finally { releaseNode(child) }
                     if (clicked) return true
                 }
                 return false
             }
             for (index in 0 until node.childCount) {
                 val child = node.getChild(index) ?: continue
-                val clicked = try {
-                    clickFirstResultContainer(child)
-                } finally {
-                    releaseNode(child)
-                }
+                val clicked = try { clickFirstResultContainer(child) }
+                finally { releaseNode(child) }
                 if (clicked) return true
             }
         } catch (_: Exception) {

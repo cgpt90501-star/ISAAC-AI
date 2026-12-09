@@ -9,38 +9,32 @@ import java.util.Locale
 internal object AdaptiveActionContract {
 
     /**
-     * Select the next YouTube action from accessibility evidence, avoiding
-     * repeated clicks on a focused search field and distinguishing suggestions
-     * from submitted results.
+     * Select a safe next search action from accessibility evidence.
+     * Package-agnostic for installed apps exposing search/results semantics.
      */
-    fun youtubeNextAction(screenText: String): String? {
-        if (!screenText.contains("APP WINDOW: com.google.android.youtube", ignoreCase = true)) {
-            return null
-        }
+    fun searchNextAction(screenText: String): String? {
         val lines = screenText.lines()
-        val hasResultsList = screenText.contains(
-            "VIEW ID: com.google.android.youtube:id/results_recycler_view",
-            ignoreCase = true
-        )
-        val hasSuggestions = screenText.contains(
-            "VIEW ID: com.google.android.youtube:id/edit_suggestion",
-            ignoreCase = true
-        )
-        val searchFieldVisible = screenText.contains(
-            "VIEW ID: com.google.android.youtube:id/search_edit_text",
-            ignoreCase = true
-        )
-        val searchFieldFocused = screenText.contains(
-            "EDITABLE FIELD (FOCUSED)",
-            ignoreCase = true
-        )
-        if (hasResultsList && !hasSuggestions && !searchFieldFocused) {
-            return "CLICK_FIRST_YOUTUBE_RESULT"
+        val appWindows = lines.filter { it.startsWith("APP WINDOW:", ignoreCase = true) }
+        if (appWindows.none { !it.contains("com.mutebi.isaacai", ignoreCase = true) }) return null
+        val hasResultsList = lines.any { line ->
+            if (!line.startsWith("VIEW ID:", ignoreCase = true)) return@any false
+            val id = line.substringAfter(":").lowercase(Locale.ROOT)
+            val listLike = id.contains("list") || id.contains("recycler") || id.contains("results")
+            val resultLike = id.contains("result") || id.contains("search")
+            listLike && resultLike
         }
-        if (searchFieldVisible && searchFieldFocused) {
-            val hintIndex = lines.indexOfFirst {
-                it.trim().equals("FIELD HINT: Search YouTube", ignoreCase = true)
-            }
+        val hasSuggestions = lines.any {
+            it.startsWith("VIEW ID:", ignoreCase = true) && it.contains("suggestion", ignoreCase = true)
+        }
+        if (hasResultsList && !hasSuggestions) return "CLICK_FIRST_RESULT"
+        val focusedIndex = lines.indexOfFirst {
+            it.contains("EDITABLE FIELD (FOCUSED)", ignoreCase = true)
+        }
+        if (focusedIndex >= 0) {
+            val hintIndex = (focusedIndex - 1 downTo 0).firstOrNull { index ->
+                lines[index].startsWith("FIELD HINT:", ignoreCase = true) &&
+                    Regex("search|find|address|url", RegexOption.IGNORE_CASE).containsMatchIn(lines[index])
+            } ?: return null
             val previous = if (hintIndex > 0) lines[hintIndex - 1].trim() else ""
             val queryPresent = previous.isNotBlank() &&
                 !previous.startsWith("VIEW ID:", ignoreCase = true) &&
@@ -48,10 +42,8 @@ internal object AdaptiveActionContract {
                 !previous.startsWith("APP WINDOW:", ignoreCase = true) &&
                 !previous.startsWith("EDITABLE FIELD", ignoreCase = true) &&
                 !previous.equals("Clear", ignoreCase = true)
-            if (queryPresent) return "SUBMIT_SEARCH"
-            return null
+            return if (queryPresent) "SUBMIT_SEARCH" else null
         }
-        if (searchFieldVisible && !hasResultsList) return "CLICK:Search YouTube"
         return null
     }
 

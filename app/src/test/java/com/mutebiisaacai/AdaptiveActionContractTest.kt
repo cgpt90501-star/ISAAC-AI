@@ -58,7 +58,29 @@ class AdaptiveActionContractTest {
     }
 
     @Test
-    fun focusedYoutubeSearchWithExistingQueryIsSubmittedInsteadOfClickedAgain() {
+    fun focusedSearchFieldInAnyInstalledAppSubmitsExistingQuery() {
+        val screen = """
+            APP WINDOW: com.android.chrome
+            BMW
+            FIELD HINT: Search or type URL
+            VIEW ID: com.android.chrome:id/url_bar
+            EDITABLE FIELD (FOCUSED)
+        """.trimIndent()
+        assertEquals("SUBMIT_SEARCH", AdaptiveActionContract.searchNextAction(screen))
+    }
+
+    @Test
+    fun searchResultsListInAnyInstalledAppSelectsFirstResult() {
+        val screen = """
+            APP WINDOW: com.instagram.android
+            VIEW ID: com.instagram.android:id/search_results_recycler_view
+            BMW M4 review
+        """.trimIndent()
+        assertEquals("CLICK_FIRST_RESULT", AdaptiveActionContract.searchNextAction(screen))
+    }
+
+    @Test
+    fun searchResultsTakePriorityEvenWhenSearchFieldRemainsFocused() {
         val screen = """
             APP WINDOW: com.google.android.youtube
             BMW
@@ -66,31 +88,20 @@ class AdaptiveActionContractTest {
             VIEW ID: com.google.android.youtube:id/search_edit_text
             EDITABLE FIELD (FOCUSED)
             VIEW ID: com.google.android.youtube:id/results_recycler_view
-            VIEW ID: com.google.android.youtube:id/edit_suggestion
-        """.trimIndent()
-        assertEquals("SUBMIT_SEARCH", AdaptiveActionContract.youtubeNextAction(screen))
-    }
-
-    @Test
-    fun youtubeResultsChooseFirstResultInsteadOfReopeningSearch() {
-        val screen = """
-            APP WINDOW: com.google.android.youtube
-            VIEW ID: com.google.android.youtube:id/search_edit_text
-            VIEW ID: com.google.android.youtube:id/results_recycler_view
             BMW M4 review
         """.trimIndent()
-        assertEquals("CLICK_FIRST_YOUTUBE_RESULT", AdaptiveActionContract.youtubeNextAction(screen))
+        assertEquals("CLICK_FIRST_RESULT", AdaptiveActionContract.searchNextAction(screen))
     }
 
     @Test
-    fun youtubeFocusedEmptySearchDoesNotTriggerRepeatedClick() {
+    fun focusedEmptySearchDoesNotTriggerRepeatedClick() {
         val screen = """
-            APP WINDOW: com.google.android.youtube
-            FIELD HINT: Search YouTube
-            VIEW ID: com.google.android.youtube:id/search_edit_text
+            APP WINDOW: com.whatsapp
+            FIELD HINT: Search
+            VIEW ID: com.whatsapp:id/search_src_text
             EDITABLE FIELD (FOCUSED)
         """.trimIndent()
-        assertEquals(null, AdaptiveActionContract.youtubeNextAction(screen))
+        assertNull(AdaptiveActionContract.searchNextAction(screen))
     }
 
     @Test

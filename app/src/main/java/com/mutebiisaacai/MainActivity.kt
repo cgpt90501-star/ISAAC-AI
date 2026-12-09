@@ -1158,6 +1158,7 @@ fun IsaacApp() {
     var currentDate by remember { mutableStateOf("") }
 
     var installedAppOpener: ((String) -> Boolean)? = null
+    var installedAppPackageResolver: ((String) -> String?)? = null
 
     var accessibilityEnabled by remember {
         mutableStateOf(isIsaacAccessibilityEnabled(context))
@@ -2165,20 +2166,20 @@ fun IsaacApp() {
             return false
         }
 
-        if (upper == "CLICK_FIRST_YOUTUBE_RESULT") {
+        if (upper == "CLICK_FIRST_RESULT") {
             val service = accessibilityService()
             if (service == null) {
                 taskPaused = true
                 reply(accessibilityUnavailableMessage())
                 return false
             }
-            val clicked = service.clickFirstYouTubeResult()
+            val clicked = service.clickFirstSearchResult()
             if (clicked) {
-                reply("I selected the first visible YouTube result. I will verify the player screen next.")
+                reply("I selected the first visible search result. I will inspect the resulting screen next.")
                 delay(1000L)
                 return true
             }
-            reply("I could not identify a clickable first YouTube result on this screen.")
+            reply("I could not identify a clickable first search result on this screen.")
             return false
         }
 
@@ -2627,7 +2628,7 @@ fun IsaacApp() {
         val exactActions = setOf(
             "READ_SCREEN", "SCROLL_DOWN", "SCROLL_UP",
             "SWIPE_LEFT", "SWIPE_RIGHT", "BACK", "LONG_PRESS",
-            "SUBMIT_SEARCH", "CLICK_FIRST_YOUTUBE_RESULT",
+            "SUBMIT_SEARCH", "CLICK_FIRST_RESULT",
             "STOP_ALL_ACTIONS", "TASK_COMPLETE"
         )
         if (upper in exactActions) return true
@@ -2640,41 +2641,33 @@ fun IsaacApp() {
 
     fun alreadyOpenAppFollowUp(action: String, screen: String): String? {
         if (!action.startsWith("OPEN_APP:", true)) return null
-        val app = action.substringAfter(":").trim().lowercase(Locale.ROOT)
-        val packageName = when {
-            app.contains("tiktok lite") -> "com.zhiliaoapp.musically.go"
-            app.contains("tiktok") -> "com.zhiliaoapp.musically"
-            app.contains("youtube") -> "com.google.android.youtube"
-            app.contains("chrome") || app.contains("browser") -> "com.android.chrome"
-            app.contains("whatsapp business") || app.contains("business whatsapp") || app == "business wa" -> "com.whatsapp.w4b"
-            app.contains("whatsapp") -> "com.whatsapp"
-            app.contains("google keep") || app.contains("google notes") || app == "keep" -> "com.google.android.keep"
-            app.contains("metatrader") || app.contains("meta trader") || app == "mt5" -> "net.metaquotes.metatrader5"
+        val app = action.substringAfter(":").trim()
+        val lowerApp = app.lowercase(Locale.ROOT)
+        val knownPackageName = when {
+            lowerApp.contains("tiktok lite") -> "com.zhiliaoapp.musically.go"
+            lowerApp.contains("tiktok") -> "com.zhiliaoapp.musically"
+            lowerApp.contains("youtube") -> "com.google.android.youtube"
+            lowerApp.contains("chrome") || lowerApp.contains("browser") -> "com.android.chrome"
+            lowerApp.contains("whatsapp business") || lowerApp.contains("business whatsapp") || lowerApp == "business wa" -> "com.whatsapp.w4b"
+            lowerApp.contains("whatsapp") -> "com.whatsapp"
+            lowerApp.contains("google keep") || lowerApp.contains("google notes") || lowerApp == "keep" -> "com.google.android.keep"
+            lowerApp.contains("metatrader") || lowerApp.contains("meta trader") || lowerApp == "mt5" -> "net.metaquotes.metatrader5"
             else -> null
-        } ?: return null
-        if (!screen.contains("APP WINDOW: " + packageName, ignoreCase = true)) return null
-
-        // Prefer the current YouTube state over blindly clicking the search hint.
-        if (packageName == "com.google.android.youtube") {
-            AdaptiveActionContract.youtubeNextAction(screen)?.let { return it }
         }
-
-        // Do not convert an already-open browser into endless READ_SCREEN /
-        // OPEN_APP cycles. Advance to a real, visible search control or pause
-        // with a precise blocker when the app exposes no readable search field.
+        // Resolve all other installed apps from their actual launcher label/package.
+        val packageName = installedAppPackageResolver?.invoke(app) ?: knownPackageName ?: return null
+        if (!screen.contains("APP WINDOW: " + packageName, ignoreCase = true)) return null
+        AdaptiveActionContract.searchNextAction(screen)?.let { return it }
         val searchLabels = when (packageName) {
             "com.google.android.youtube" -> listOf("Search YouTube", "Search")
             "com.zhiliaoapp.musically", "com.zhiliaoapp.musically.go" -> listOf("Search")
             "com.android.chrome" -> listOf("Search or type URL", "Search", "Address bar")
             "com.whatsapp", "com.whatsapp.w4b" -> listOf("Search")
-            else -> listOf("Search")
+            else -> listOf("Search", "Find", "Search messages", "Search chats", "Search apps", "Search or type URL", "Address bar")
         }
-        val visibleSearchLabel = searchLabels.firstOrNull {
-            screen.contains(it, ignoreCase = true)
-        }
+        val visibleSearchLabel = searchLabels.firstOrNull { screen.contains(it, ignoreCase = true) }
         if (visibleSearchLabel != null) return "CLICK:$visibleSearchLabel"
-
-        return "PAUSE_USER:${app.substringAfterLast(' ').replaceFirstChar { it.uppercase() }} is already open, but Android is not exposing a readable search control. Please tap the app's search field, then say CONTINUE."
+        return "PAUSE_USER:${app.substringAfterLast(' ').replaceFirstChar { it.uppercase() }} is already open, but Android is not exposing a readable control for the next step. Please show the relevant control, then say CONTINUE."
     }
 
     suspend fun verifyAdaptiveCompletion(
@@ -2820,7 +2813,7 @@ fun IsaacApp() {
                                     WAIT:seconds
                                      TYPE_TEXT:text for the focused non-sensitive search or text field
                                     SUBMIT_SEARCH
-                                    CLICK_FIRST_YOUTUBE_RESULT
+                                    CLICK_FIRST_RESULT
                                     PAUSE_USER:what the user must do
                                     STOP_ALL_ACTIONS
                                     TASK_COMPLETE
@@ -2979,7 +2972,7 @@ fun IsaacApp() {
                                         SEARCH_WEB:words, CLICK:visible label, READ_SCREEN, SCROLL_DOWN, SCROLL_UP,
                                         SWIPE_LEFT, SWIPE_RIGHT, BACK, LONG_PRESS, DRAG:x1,y1,x2,y2, WAIT:seconds
                                      TYPE_TEXT:text for the focused non-sensitive search or text field,
-                                        SUBMIT_SEARCH, CLICK_FIRST_YOUTUBE_RESULT,
+                                        SUBMIT_SEARCH, CLICK_FIRST_RESULT,
                                         PAUSE_USER:reason, STOP_ALL_ACTIONS, TASK_COMPLETE.
                                         Never return a list or tool call. Do not ask for clarification when the
                                         original goal is already clear. Use PAUSE_USER only for required login,
@@ -4220,6 +4213,14 @@ fun IsaacApp() {
                     app.label.equals("Camera", ignoreCase = true)
             }
             .sortedBy { it.label.lowercase(Locale.getDefault()) }
+    }
+
+    installedAppPackageResolver = { requestedName ->
+        val resolvedLabel = AdaptiveActionContract.resolveInstalledAppLabel(
+            requestedName = requestedName,
+            availableLabels = installedApps.map { it.label }
+        )
+        installedApps.firstOrNull { it.label.equals(resolvedLabel, ignoreCase = true) }?.packageName
     }
 
     installedAppOpener = { appName ->
