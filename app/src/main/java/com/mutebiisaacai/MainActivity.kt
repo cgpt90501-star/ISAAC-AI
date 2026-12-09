@@ -3542,6 +3542,10 @@ fun IsaacApp() {
         if (lower in listOf("cancel reply", "discard reply", "never mind")) {
             pendingMessageReply = null
             pendingMessageReplyText = ""
+            messageReaderPreferences.edit()
+                .remove("voice_context_reply_mode")
+                .remove("voice_context_message_id")
+                .apply()
             messages.add(Msg(cmd, true))
             reply("Okay boss, I discarded that reply. Nothing was sent.")
             input = ""
@@ -3560,6 +3564,10 @@ fun IsaacApp() {
                 speakIsaac(sent)
                 pendingMessageReply = null
                 pendingMessageReplyText = ""
+                messageReaderPreferences.edit()
+                    .remove("voice_context_reply_mode")
+                    .remove("voice_context_message_id")
+                    .apply()
             } else {
                 reply("Boss, the quick-reply action is no longer available or this app does not support sending from its notification. Nothing was sent.")
             }
@@ -4215,7 +4223,7 @@ fun IsaacApp() {
                             reply(prompt)
                             speakIsaac(prompt)
                             coroutineScope.launch {
-                                delay(450L)
+                                delay(1500L)
                                 requestIsaacVoiceInput()
                             }
                         } else {
