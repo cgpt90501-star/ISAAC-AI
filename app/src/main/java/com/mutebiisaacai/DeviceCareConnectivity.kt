@@ -1,6 +1,7 @@
 package com.mutebi.isaacai
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
@@ -43,6 +44,7 @@ import androidx.core.content.ContextCompat
 private val isaacGold = Color(0xFFFFD700)
 private val isaacPanel = Color(0xFF171717)
 
+@SuppressLint("MissingPermission")
 @Composable
 fun DeviceCareConnectivitySection() {
     val context = LocalContext.current
@@ -106,6 +108,12 @@ fun DeviceCareConnectivitySection() {
         val wifiReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 if (intent?.action != WifiManager.SCAN_RESULTS_AVAILABLE_ACTION) return
+                if (!hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                    !hasPermission(Manifest.permission.ACCESS_WIFI_STATE)
+                ) {
+                    wifiScanStatus = "Wi-Fi scan permission is no longer available. Grant it again before scanning."
+                    return
+                }
                 val successful = intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false)
                 try {
                     val results = wifiManager?.scanResults.orEmpty()
