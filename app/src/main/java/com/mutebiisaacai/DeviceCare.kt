@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -224,16 +225,20 @@ private fun PermissionNavigatorSection(
     onRefresh: () -> Unit,
     onRequestPermission: (String) -> Unit
 ) {
-    val normalPermissions = listOf(
-        Triple("Microphone", Manifest.permission.RECORD_AUDIO, "Voice commands and hands-free listening"),
-        Triple("Camera", Manifest.permission.CAMERA, "Camera-based assistant features")
-    )
+    val normalPermissions = buildList {
+        add(Triple("Microphone", Manifest.permission.RECORD_AUDIO, "Voice commands and hands-free listening"))
+        add(Triple("Camera", Manifest.permission.CAMERA, "Camera-based assistant features"))
+        if (Build.VERSION.SDK_INT >= 33) {
+            add(Triple("Notifications", Manifest.permission.POST_NOTIFICATIONS, "Show charging and assistant notifications"))
+        }
+    }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF171717))) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("PERMISSION NAVIGATOR", color = Color(0xFFFFD700), fontWeight = FontWeight.Bold)
             Text("Normal permissions can be requested here. Special Android access opens its own system settings page.", color = Color.LightGray, fontSize = 10.sp)
             normalPermissions.forEach { item ->
-                val granted = ContextCompat.checkSelfPermission(context, item.second) == PackageManager.PERMISSION_GRANTED
+                val granted = item.first == "Notifications" && Build.VERSION.SDK_INT < 33 ||
+                    ContextCompat.checkSelfPermission(context, item.second) == PackageManager.PERMISSION_GRANTED
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(item.first + if (granted) " · Granted" else " · Not granted", color = if (granted) Color(0xFF70D890) else Color.White, fontSize = 12.sp)
@@ -259,7 +264,8 @@ private fun PermissionNavigatorSection(
             specialAccess.forEach { item ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(item.first, color = Color.White, fontSize = 12.sp)
+                        val status = specialAccessStatus(context, item.first)
+                        Text(item.first + " · " + status, color = if (status == "Granted" || status == "Available") Color(0xFF70D890) else Color.White, fontSize = 12.sp)
                         Text(item.second, color = Color.LightGray, fontSize = 10.sp)
                     }
                     Button(
@@ -274,6 +280,51 @@ private fun PermissionNavigatorSection(
                 Text("RECHECK PERMISSIONS")
             }
         }
+    }
+}
+
+private fun specialAccessStatus(context: Context, label: String): String {
+    return try {
+        when (label) {
+            "Notification access" -> {
+                val component = ComponentName(context, IsaacNotificationListenerService::class.java)
+                val enabled = if (Build.VERSION.SDK_INT >= 27) {
+                    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    manager.isNotificationListenerAccessGranted(component)
+                } else {
+                    val raw = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
+                    raw.split(":").any { ComponentName.unflattenFromString(it) == component }
+                }
+                if (enabled) "Granted" else "Not granted"
+            }
+            "Accessibility service" -> {
+                val raw = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+                val component = ComponentName(context, IsaacAccessibilityService::class.java)
+                if (raw.split(":").any { ComponentName.unflattenFromString(it) == component }) "Granted" else "Not granted"
+            }
+            "Usage access" -> {
+                val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+                val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName)
+                if (mode == AppOpsManager.MODE_ALLOWED) "Granted" else "Not granted"
+            }
+            "Display over other apps" -> {
+                if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context)) "Granted" else "Not granted"
+            }
+            "Battery optimization" -> {
+                val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                if (Build.VERSION.SDK_INT < 23 || power.isIgnoringBatteryOptimizations(context.packageName)) "Granted" else "Restricted"
+            }
+            "Default assistant" -> {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val roles = context.getSystemService(Context.ROLE_SERVICE) as RoleManager
+                    if (!roles.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) "Unavailable on this Android version"
+                    else if (roles.isRoleHeld(RoleManager.ROLE_ASSISTANT)) "Granted" else "Not selected"
+                } else "Check Android support"
+            }
+            else -> "Check in Android"
+        }
+    } catch (_: Exception) {
+        "Could not verify"
     }
 }
 
