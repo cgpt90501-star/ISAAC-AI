@@ -468,11 +468,15 @@ class IsaacNotificationListenerService : NotificationListenerService() {
                     "EXPLAIN IT",
                     actionIntent(ACTION_EXPLAIN)
                 ).build())
-                .addAction(Notification.Action.Builder(
-                    Icon.createWithResource(this, android.R.drawable.ic_menu_send),
-                    "REPLY",
-                    actionIntent(ACTION_REPLY)
-                ).build())
+                .apply {
+                    if (message.canReply) {
+                        addAction(Notification.Action.Builder(
+                            Icon.createWithResource(this@IsaacNotificationListenerService, android.R.drawable.ic_menu_send),
+                            "REPLY",
+                            actionIntent(ACTION_REPLY)
+                        ).build())
+                    }
+                }
                 .build()
             manager.notify(message.id.hashCode(), notification)
         } catch (_: Exception) {
