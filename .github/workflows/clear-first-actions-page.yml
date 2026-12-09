@@ -1,0 +1,131 @@
+name: Safely clear first Actions page
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "First run preview only. Choose delete only after reviewing a preview."
+        required: true
+        type: choice
+        options:
+          - preview
+          - delete
+        default: preview
+      confirmation:
+        description: 'For deletion only, type exactly: DELETE FIRST PAGE'
+        required: false
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  manage-first-page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Preview or delete the newest 25 workflow runs
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const mode = core.getInput('mode');
+            const confirmation = core.getInput('confirmation');
+            if (mode === 'delete' && confirmation !== 'DELETE FIRST PAGE') {
+              core.setFailed('Safety stop: type exactly DELETE FIRST PAGE in the confirmation field.');
+              return;
+            }
+
+            const protectedIds = new Set([
+              48153199745, // successful Living Room foundation APK build
+              48153181698  // successful matching emulator validation
+            ]);
+
+            const response = await github.rest.actions.listWorkflowRunsForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 26,
+              page: 1
+            });
+
+            // Exclude this safety workflow's own run, then freeze the first 25 IDs
+            // from the current newest-first list. Never follow shifting page numbers.
+            const targets = response.data.workflow_runs
+              .filter(run => run.id !== context.runId)
+              .slice(0, 25);
+
+            if (targets.length === 0) {
+              core.setFailed('No workflow runs were found to review.');
+              return;
+            }
+
+            const protectedRuns = targets.filter(run =>
+              protectedIds.has(run.id) ||
+              (run.head_branch || '').startsWith('living-room-three-spaces-2026-12-08')
+            );
+            const deletable = targets.filter(run =>
+              !protectedIds.has(run.id) &&
+              !(run.head_branch || '').startsWith('living-room-three-spaces-2026-12-08') &&
+              run.status === 'completed'
+            );
+            const skipped = targets.filter(run =>
+              !protectedIds.has(run.id) &&
+              !(run.head_branch || '').startsWith('living-room-three-spaces-2026-12-08') &&
+              run.status !== 'completed'
+            );
+
+            core.summary.addHeading('First-page snapshot (newest 25 runs before this safety run)');
+            core.summary.addRaw('Snapshot contains ' + targets.length + ' workflow runs. No source files or workflow definitions are deleted.\n\n');
+            for (const run of targets) {
+              const tag = protectedIds.has(run.id) ||
+                (run.head_branch || '').startsWith('living-room-three-spaces-2026-12-08')
+                ? 'PROTECTED'
+                : run.status === 'completed' ? 'DELETE CANDIDATE' : 'SKIP (not completed)';
+              core.summary.addRaw(
+                '- ' + tag + ' — ID ' + run.id +
+                ' — ' + run.name +
+                ' — ' + run.display_title +
+                ' — ' + run.head_branch +
+                ' — ' + run.status + '/' + (run.conclusion || 'n/a') +
+                ' — ' + run.created_at + '\n'
+              );
+            }
+
+            core.info('Snapshot count: ' + targets.length);
+            core.info('Protected: ' + protectedRuns.length);
+            core.info('Completed deletion candidates: ' + deletable.length);
+            core.info('Skipped because not completed: ' + skipped.length);
+
+            if (mode === 'preview') {
+              core.notice('PREVIEW ONLY: nothing was deleted. Review the workflow run summary.');
+              return;
+            }
+
+            if (deletable.length === 0) {
+              core.notice('No eligible completed runs to delete. Nothing changed.');
+              return;
+            }
+
+            // Final guard: ensure every candidate is one of the frozen snapshot IDs
+            // and never a protected Living Room run.
+            for (const run of deletable) {
+              if (run.id === context.runId || protectedIds.has(run.id) ||
+                  (run.head_branch || '').startsWith('living-room-three-spaces-2026-12-08')) {
+                core.setFailed('Safety guard stopped deletion for run ' + run.id);
+                return;
+              }
+            }
+
+            let deleted = 0;
+            for (const run of deletable) {
+              await github.rest.actions.deleteWorkflowRun({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id
+              });
+              deleted++;
+              core.info('Deleted workflow run ' + run.id);
+            }
+            core.notice('Deletion finished. Deleted ' + deleted + ' completed runs from the first-page snapshot; protected Living Room runs were excluded.');
+            core.summary.addHeading('Deletion result');
+            core.summary.addRaw('Deleted ' + deleted + ' completed runs. Protected Living Room runs and runs that were not completed were skipped.\n');
