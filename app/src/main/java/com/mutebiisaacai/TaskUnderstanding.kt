@@ -25,10 +25,10 @@ object TaskUnderstandingEngine {
         val image = listOf("image", "picture", "photo").any { text.contains(it) }
         val media = video || image
         val phoneAction = Regex(
-            """^(?:(?:please|kindly|can you|could you|would you|i want you to|i need you to)\\s+)*(?:open|launch|start|tap|click|press|select|send|play|search|scroll|swipe|type|write|save|create|read|check|find|navigate|go to|take me to)\\b"""
+            """^(?:(?:please|kindly|can you|could you|would you|i want you to|i need you to)\s+)*(?:open|launch|start|tap|click|press|select|send|play|search|scroll|swipe|type|write|save|create|read|check|find|navigate|go to|take me to)\b"""
         ).containsMatchIn(text)
         val actionVerbCount = Regex(
-            """\\b(open|launch|start|tap|click|press|select|send|play|search|scroll|swipe|type|write|save|create|read|check|find|navigate)\\b"""
+            """\b(open|launch|start|tap|click|press|select|send|play|search|scroll|swipe|type|write|save|create|read|check|find|navigate)\b"""
         ).findAll(text).count()
         val question = text.startsWith("what ") || text.startsWith("how ") ||
             text.startsWith("why ") || text.startsWith("explain ") ||
