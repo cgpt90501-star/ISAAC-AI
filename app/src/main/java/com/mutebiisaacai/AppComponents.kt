@@ -203,7 +203,7 @@ fun UpdatesNewsPage(dataSaver: Boolean, refreshInterval: String, keepOpen: Boole
 // ---------------------------------------------------------
 
 @Composable
-fun InstalledAppButton(
+internal fun InstalledAppButton(
     app: InstalledApp,
     onClick: () -> Unit
 ) {

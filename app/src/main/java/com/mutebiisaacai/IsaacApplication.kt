@@ -116,7 +116,6 @@ fun IsaacApp() {
     val communicationBrain = remember { Brain() }
     var messageReaderEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_reader_enabled", false)) }
     var messageAnnouncementsEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_reader_announcements", true)) }
-    var messageAutoAcknowledgeEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_auto_ack_enabled", false)) }
     var notificationAccessGranted by remember { mutableStateOf(false) }
     var pendingMessageReply by remember { mutableStateOf<IsaacIncomingMessage?>(null) }
     var pendingMessageReplyText by remember { mutableStateOf("") }
@@ -134,11 +133,12 @@ fun IsaacApp() {
             delay(1200L)
         }
     }
-    LaunchedEffect(messageReaderEnabled, messageAnnouncementsEnabled, messageAutoAcknowledgeEnabled) {
+    LaunchedEffect(messageReaderEnabled, messageAnnouncementsEnabled) {
         messageReaderPreferences.edit()
             .putBoolean("message_reader_enabled", messageReaderEnabled)
             .putBoolean("message_reader_announcements", messageAnnouncementsEnabled)
-            .putBoolean("message_auto_ack_enabled", messageAutoAcknowledgeEnabled)
+            // Automatic replies are disabled: ISAAC waits for the user's spoken instruction.
+            .putBoolean("message_auto_ack_enabled", false)
             .apply()
     }
     LaunchedEffect(Unit) {
@@ -4197,21 +4197,9 @@ fun IsaacApp() {
                             hasNotificationAccess = notificationAccessGranted,
                             enabled = messageReaderEnabled,
                             announcementsEnabled = messageAnnouncementsEnabled,
-                            autoAcknowledgeEnabled = messageAutoAcknowledgeEnabled,
                             onEnabledChange = { messageReaderEnabled = it },
                             onAnnouncementsChange = { messageAnnouncementsEnabled = it },
-                            onAutoAcknowledgeChange = { messageAutoAcknowledgeEnabled = it },
                             onOpenAccessSettings = { openNotificationListenerSettings() },
-                            onRead = { readIncomingMessage(it) },
-                            onExplain = { explainIncomingMessage(it) },
-                            onReply = {
-                                if (it.canReply) {
-                                    IsaacMessageReaderStore.cancelAutoAcknowledgement(it.id)
-                                    pendingMessageReply = it
-                                    pendingMessageReplyText = ""
-                                    reply("Boss, what would you like me to tell " + it.sender + "?")
-                                }
-                            },
                             onPlay = {
                                 if (it.mediaUri.isNotBlank()) {
                                     selectedMessageMediaUri = it.mediaUri

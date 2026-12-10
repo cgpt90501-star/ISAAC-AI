@@ -55,14 +55,9 @@ fun IsaacMessageReaderScreen(
     hasNotificationAccess: Boolean,
     enabled: Boolean,
     announcementsEnabled: Boolean,
-    autoAcknowledgeEnabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     onAnnouncementsChange: (Boolean) -> Unit,
-    onAutoAcknowledgeChange: (Boolean) -> Unit,
     onOpenAccessSettings: () -> Unit,
-    onRead: (IsaacIncomingMessage) -> Unit,
-    onExplain: (IsaacIncomingMessage) -> Unit,
-    onReply: (IsaacIncomingMessage) -> Unit,
     onPlay: (IsaacIncomingMessage) -> Unit,
     onSummarize: () -> Unit
 ) {
@@ -144,27 +139,9 @@ fun IsaacMessageReaderScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(Modifier.weight(1f)) {
-                Text("One-minute polite auto-acknowledgement", color = Color.White, fontSize = 12.sp)
-                Text(
-                    "Optional. After one minute, sends only ISAAC’s fixed busy notice when a message appears to need a response and offers quick reply. Opening that app or reading/replying through ISAAC cancels it. Requires ISAAC accessibility and notification access.",
-                    color = Color.LightGray,
-                    fontSize = 9.sp
-                )
-            }
-            Switch(
-                checked = autoAcknowledgeEnabled,
-                onCheckedChange = onAutoAcknowledgeChange,
-                enabled = enabled
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 5.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(Modifier.weight(1f)) {
                 Text("Hands-Free Mode", color = Color.White, fontSize = 12.sp)
                 Text(
-                    "Keep ISAAC's Android foreground hands-free service active. Android speech recognition listens in short sessions and automatically restarts after each result, including after reading or replying, until you switch Hands-Free Mode off. The microphone privacy indicator appears while a session is active; continued use can consume battery and data.",
+                    "Keep ISAAC's Android foreground hands-free service active. ISAAC keeps the microphone service active while this mode is on. Each voice session can wait up to one minute for you to speak, then it processes your command and listens again. It can continue while the screen is locked if Android keeps the foreground service running. Battery use may increase. The microphone privacy indicator appears while a session is active; continued use can consume battery and data.",
                     color = Color.LightGray, fontSize = 9.sp
                 )
             }
@@ -215,13 +192,14 @@ fun IsaacMessageReaderScreen(
                             }
                             Text(message.appName + " · " + SimpleDateFormat("dd MMM, h:mm a", Locale.getDefault()).format(Date(message.timestamp)), color = Color.LightGray, fontSize = 9.sp)
                             Text(message.text.ifBlank { "This notification does not include a readable text preview." }, color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Button(onClick = { onRead(message) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF332A13), contentColor = MessageGold)) { Text("READ", fontSize = 9.sp) }
-                                Button(onClick = { onExplain(message) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF202B3C), contentColor = Color(0xFFB7C7DC))) { Text("EXPLAIN", fontSize = 9.sp) }
-                                Button(onClick = { onReply(message) }, enabled = message.canReply, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF24352B), contentColor = Color(0xFF8BE0AE))) { Text("REPLY", fontSize = 9.sp) }
-                                if (message.mediaUri.isNotBlank() && message.mediaMimeType.startsWith("video/", true)) {
-                                    Button(onClick = { onPlay(message) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF202B3C), contentColor = Color(0xFFB7C7DC))) { Text("PLAY VIDEO", fontSize = 9.sp) }
-                                }
+                            Text(
+                                "VOICE CONTROL · Say “read it”, “explain it”, or “tell him I’m busy”.",
+                                color = Color.LightGray,
+                                fontSize = 9.sp,
+                                modifier = Modifier.padding(top = 7.dp)
+                            )
+                            if (message.mediaUri.isNotBlank() && message.mediaMimeType.startsWith("video/", true)) {
+                                Button(onClick = { onPlay(message) }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF202B3C), contentColor = Color(0xFFB7C7DC))) { Text("PLAY VIDEO", fontSize = 9.sp) }
                             }
                         }
                     }

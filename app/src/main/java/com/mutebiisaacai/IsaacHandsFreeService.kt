@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -44,6 +45,30 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
     private var speaking = false
     private var currentMessageId = ""
     private var pendingSpeech: String? = null
+    private var cpuWakeLock: PowerManager.WakeLock? = null
+
+    private fun keepCpuAwake() {
+        try {
+            val held = cpuWakeLock
+            if (held?.isHeld == true) return
+            val power = getSystemService(POWER_SERVICE) as PowerManager
+            cpuWakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ISAAC:HandsFree").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) {
+            updateNotice("Hands-free is active · Android may suspend background listening")
+        }
+    }
+
+    private fun releaseCpuWakeLock() {
+        try {
+            cpuWakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {
+        } finally {
+            cpuWakeLock = null
+        }
+    }
 
     private val restartListening = Runnable {
         if (listeningEnabled && !speaking && !recognitionInProgress) listen()
@@ -148,6 +173,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                 preferences.edit().putBoolean(PREF_ENABLED, true).apply()
                 listeningEnabled = true
                 startForeground(ID, notice("Starting hands-free microphone"))
+                keepCpuAwake()
                 announceThenListen("Hands-free mode is on, boss. I will keep listening until you turn it off.")
             }
 
@@ -159,6 +185,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                 listeningEnabled = true
                 currentMessageId = intent.getStringExtra(EXTRA_MESSAGE_ID).orEmpty()
                 startForeground(ID, notice("New message · listening for your instruction"))
+                keepCpuAwake()
                 cancelRecognition()
                 val message = IsaacMessageReaderStore.findById(currentMessageId)
                 val prompt = if (message != null) {
@@ -174,6 +201,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                 if (preferences.getBoolean(PREF_ENABLED, false)) {
                     listeningEnabled = true
                     startForeground(ID, notice("Restoring hands-free microphone"))
+                    keepCpuAwake()
                     scheduleListening(700L)
                 } else {
                     stopSelf()
@@ -218,7 +246,10 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-UG")
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
+            // Keep the mic session open for up to one minute while waiting for a command.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 60_000L)
+            // After a spoken command, finish promptly once the user pauses.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1_400L)
         }
         try {
             recognitionInProgress = true
@@ -265,6 +296,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, false).apply()
             listeningEnabled = false
             cancelRecognition()
+            releaseCpuWakeLock()
             try { tts?.speak("Okay boss. Hands-free microphone is off.", TextToSpeech.QUEUE_FLUSH, null, "ISAAC_HANDSFREE_OFF") } catch (_: Exception) { }
             stopSelf()
             return
@@ -294,19 +326,33 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                 else finish("Boss, the message says: ${message.text}. I will not guess at information that is not in the preview.")
             }
 
-            command.startsWith("reply") || command.startsWith("tell him") || command.startsWith("tell her") -> {
-                val text = when {
-                    command.startsWith("tell him") -> raw.substringAfter("tell him", "")
-                    command.startsWith("tell her") -> raw.substringAfter("tell her", "")
-                    else -> raw.substringAfter("reply", "").trim().removePrefix("to ").trim()
-                }.trim().removePrefix("that ").trim()
-                if (message == null || !message.canReply || text.isBlank()) {
-                    finish("I could not safely prepare that reply. Nothing was sent.")
-                } else if (IsaacMessageReaderStore.sendReply(this, message.id, text)) {
+            command.startsWith("tell him") || command.startsWith("tell her") ||
+                command.startsWith("tell them") || command.startsWith("send a reply") ||
+                command.startsWith("reply") -> {
+                val prefixLength = when {
+                    command.startsWith("tell him") -> "tell him".length
+                    command.startsWith("tell her") -> "tell her".length
+                    command.startsWith("tell them") -> "tell them".length
+                    command.startsWith("send a reply") -> "send a reply".length
+                    else -> "reply".length
+                }
+                val text = raw.drop(prefixLength)
+                    .trim()
+                    .replaceFirst(Regex("(?i)^(that|saying|with)\\s+"), "")
+                    .replaceFirst(Regex("(?i)^to\\s+"), "")
+                    .trim()
+                val sent = if (message == null || !message.canReply || text.isBlank()) {
+                    false
+                } else {
+                    IsaacMessageReaderStore.sendReply(this, message.id, text) ||
+                        IsaacNotificationListenerService.instance
+                            ?.sendReplyFromActiveNotification(message.id, text) == true
+                }
+                if (sent) {
                     currentMessageId = IsaacMessageReaderStore.latestUnread()?.id.orEmpty()
                     finish("Your exact reply was sent, boss.")
                 } else {
-                    finish("The app did not accept the reply. Nothing was sent.")
+                    finish("I could not send that reply. This notification may not offer a working quick-reply action. Nothing else was sent.")
                 }
             }
 
@@ -322,6 +368,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         listeningEnabled = false
+        releaseCpuWakeLock()
         handler.removeCallbacksAndMessages(null)
         try {
             recognizer?.cancel()

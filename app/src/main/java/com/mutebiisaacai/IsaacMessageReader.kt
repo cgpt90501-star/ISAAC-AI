@@ -2,12 +2,10 @@ package com.mutebi.isaacai
 
 import android.app.Notification
 import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
-import android.graphics.drawable.Icon
 import android.os.Build
 import android.net.Uri
 import android.os.Handler
@@ -250,13 +248,16 @@ object IsaacMessageReaderStore {
 
 class IsaacNotificationListenerService : NotificationListenerService() {
     companion object {
+        @Volatile
+        var instance: IsaacNotificationListenerService? = null
+            private set
+
         const val ACTION_READ = "com.mutebi.isaacai.action.READ_NOTIFICATION"
         const val ACTION_EXPLAIN = "com.mutebi.isaacai.action.EXPLAIN_NOTIFICATION"
         const val ACTION_TALK = "com.mutebi.isaacai.action.TALK_NOTIFICATION"
         const val ACTION_REPLY = "com.mutebi.isaacai.action.REPLY_NOTIFICATION"
         const val EXTRA_ACTION = "isaac_notification_action"
         const val EXTRA_MESSAGE_ID = "isaac_notification_message_id"
-        private const val ACTION_PANEL_CHANNEL = "isaac_voice_message_prompts"
     }
 
     private var speech: TextToSpeech? = null
@@ -266,7 +267,6 @@ class IsaacNotificationListenerService : NotificationListenerService() {
     override fun onCreate() {
         super.onCreate()
         IsaacMessageReaderStore.initialize(this)
-        createActionPanelChannel()
         speech = TextToSpeech(applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 speechReady = true
@@ -281,6 +281,7 @@ class IsaacNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        instance = this
         // Rebuild the local list without announcing old notifications again.
         try {
             activeNotifications?.forEach { sbn ->
@@ -298,6 +299,28 @@ class IsaacNotificationListenerService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         IsaacMessageReaderStore.cancelAutoAcknowledgementsForNotification(sbn.key)
         super.onNotificationRemoved(sbn)
+    }
+
+    fun sendReplyFromActiveNotification(messageId: String, replyText: String): Boolean {
+        if (replyText.isBlank()) return false
+        return try {
+            val message = IsaacMessageReaderStore.findById(messageId) ?: return false
+            val active = activeNotifications?.firstOrNull { messageId.startsWith(it.key + "|") }
+                ?: return false
+            val replyAction = active.notification.actions?.firstOrNull {
+                !it.remoteInputs.isNullOrEmpty() && it.actionIntent != null
+            } ?: return false
+            // Rebuild the in-memory RemoteInput target after Android recreates the listener.
+            IsaacMessageReaderStore.add(this, message, replyAction)
+            IsaacMessageReaderStore.sendReply(this, messageId, replyText)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        if (instance === this) instance = null
+        super.onListenerDisconnected()
     }
 
     private fun captureNotification(sbn: StatusBarNotification, announce: Boolean) {
@@ -394,108 +417,20 @@ class IsaacNotificationListenerService : NotificationListenerService() {
                 }
             }
 
-            if (announce && addedAny && isMessageNotification &&
-                latestAddedMessage?.canReply == true
-            ) {
-                IsaacMessageReaderStore.scheduleAutoAcknowledgement(this, latestAddedMessage!!.id)
-            }
-
             if (announce && addedAny &&
                 prefs.getBoolean("message_reader_announcements", true) &&
                 !prefs.getBoolean("hands_free_enabled", false)
             ) {
-                val target = latestAddedMessage
-                if (target != null) showActionPanel(target, isMessageNotification)
                 val announcement = if (isMessageNotification) {
-                    "Boss, you have a new message from " + appLabel + ". I have displayed options to read it, explain it, or talk to me."
+                    "Boss, a new message has arrived from " + appLabel + ". Turn on Hands-Free Mode and tell me what you want me to do."
                 } else {
-                    "Boss, you have a new notification from " + appLabel + ". I have displayed options to read it, explain it, or talk to me."
+                    "Boss, a new notification has arrived from " + appLabel + ". Turn on Hands-Free Mode to give me a voice instruction."
                 }
                 if (speechReady) speakAnnouncement(announcement)
                 else if (queuedAnnouncements.size < 5) queuedAnnouncements.addLast(announcement)
             }
         } catch (_: Exception) {
             // One malformed notification must not stop the listener.
-        }
-    }
-
-    private fun createActionPanelChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(NotificationManager::class.java) ?: return
-            val channel = NotificationChannel(
-                ACTION_PANEL_CHANNEL,
-                "ISAAC voice message prompts",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Compact prompts with Read it, Explain it, and Talk to ISAAC actions."
-                setShowBadge(false)
-                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-            }
-            manager.createNotificationChannel(channel)
-        }
-    }
-
-    private fun showActionPanel(message: IsaacIncomingMessage, isMessage: Boolean) {
-        try {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val title = if (isMessage) "ISAAC has a new message" else "ISAAC found new information"
-            val body = buildString {
-                append(message.appName)
-                if (message.sender.isNotBlank() && message.sender != message.appName) append(" · ").append(message.sender)
-                append("\nChoose what you want ISAAC to do.")
-                if (message.text.isNotBlank()) append("\n").append(message.text.take(180))
-            }
-            fun actionIntent(action: String): PendingIntent {
-                val intent = Intent(this, MainActivity::class.java).apply {
-                    putExtra(EXTRA_ACTION, action)
-                    putExtra(EXTRA_MESSAGE_ID, message.id)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                }
-                val requestCode = (message.id + action).hashCode()
-                return PendingIntent.getActivity(
-                    this,
-                    requestCode,
-                    intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            }
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(this, ACTION_PANEL_CHANNEL)
-            } else {
-                Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH)
-            }
-            val notification = builder
-                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle(title)
-                .setContentText(message.appName + " · Tap here to talk to ISAAC")
-                .setStyle(Notification.BigTextStyle().bigText(body))
-                .setCategory(Notification.CATEGORY_MESSAGE)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setAutoCancel(true)
-                .setContentIntent(actionIntent(ACTION_TALK))
-                .addAction(Notification.Action.Builder(
-                    Icon.createWithResource(this, android.R.drawable.ic_media_play),
-                    "READ IT",
-                    actionIntent(ACTION_READ)
-                ).build())
-                .addAction(Notification.Action.Builder(
-                    Icon.createWithResource(this, android.R.drawable.ic_menu_info_details),
-                    "EXPLAIN IT",
-                    actionIntent(ACTION_EXPLAIN)
-                ).build())
-                .apply {
-                    if (message.canReply) {
-                        addAction(Notification.Action.Builder(
-                            Icon.createWithResource(this@IsaacNotificationListenerService, android.R.drawable.ic_menu_send),
-                            "REPLY",
-                            actionIntent(ACTION_REPLY)
-                        ).build())
-                    }
-                }
-                .build()
-            manager.notify(message.id.hashCode(), notification)
-        } catch (_: Exception) {
-            // Notification access may be granted while posting notifications is restricted.
         }
     }
 
@@ -513,6 +448,7 @@ class IsaacNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         speech?.stop()
         speech?.shutdown()
         speech = null

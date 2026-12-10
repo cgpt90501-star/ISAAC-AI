@@ -37,6 +37,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <queries>
         <package android:name="com.android.chrome" />
@@ -89,7 +90,11 @@
 
         <service android:name=".IsaacTradingMonitorService" android:exported="false" android:foregroundServiceType="dataSync" />
 
-        <service android:name=".IsaacHandsFreeService" android:exported="false" android:foregroundServiceType="microphone" />
+        <service
+            android:name=".IsaacHandsFreeService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="microphone" />
         <receiver
             android:name=".IsaacChargingReceiver"
             android:enabled="true"
