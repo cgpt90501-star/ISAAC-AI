@@ -1,6 +1,8 @@
 package com.mutebi.isaacai
 
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
@@ -200,12 +202,23 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                 Button(
                     onClick = {
                         if (monitoring) {
+                            context.startService(Intent(context, IsaacTradingMonitorService::class.java).setAction(IsaacTradingMonitorService.ACTION_STOP))
                             monitoring = false
                             feedState = if (bridgeUrl.isBlank()) TradingFeedState.NotConfigured else TradingFeedState.Error("Monitoring stopped by user.")
-                            addActivity("Observer stopped by user.")
+                            addActivity("Observer stopped by user. Background monitor stopped.")
+                        } else if (bridgeUrl.isBlank() || bridgeToken.isBlank()) {
+                            addActivity("Configure the secure HTTPS MT5 bridge and read-only token before monitoring.")
+                            showSettings = true
                         } else {
+                            val serviceIntent = Intent(context, IsaacTradingMonitorService::class.java).apply {
+                                action = IsaacTradingMonitorService.ACTION_START
+                                putExtra(IsaacTradingMonitorService.EXTRA_URL, bridgeUrl)
+                                putExtra(IsaacTradingMonitorService.EXTRA_TOKEN, bridgeToken)
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
+                            else context.startService(serviceIntent)
                             monitoring = true
-                            addActivity("Start requested. Checking demo feed and data freshness.")
+                            addActivity("Background Eyes started. Monitoring fresh EURUSD DEMO data with a persistent notification.")
                         }
                     },
                     modifier = Modifier.weight(1f).height(43.dp),
