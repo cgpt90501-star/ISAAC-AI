@@ -43,8 +43,8 @@ class IsaacTradingMonitorService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             monitorJob?.cancel()
-            getSharedPreferences("isaac_trading_monitor_state", MODE_PRIVATE).edit()
-                .putBoolean("active", false).putString("status", "STOPPED").apply()
+            getSharedPreferences("isaac_trading_display", MODE_PRIVATE).edit()
+                .putBoolean("monitoring_active", false).putString("status", "STOPPED").apply()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -60,8 +60,8 @@ class IsaacTradingMonitorService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification("Connecting to EURUSD DEMO bridge"))
         monitorJob?.cancel()
         monitorJob = scope.launch {
-            val prefs = getSharedPreferences("isaac_trading_monitor_state", MODE_PRIVATE)
-            prefs.edit().putBoolean("active", true).putString("status", "CONNECTING").apply()
+            val prefs = getSharedPreferences("isaac_trading_display", MODE_PRIVATE)
+            prefs.edit().putBoolean("monitoring_active", true).putString("status", "CONNECTING").putLong("monitor_heartbeat_ms", System.currentTimeMillis()).apply()
             while (isActive) {
                 try {
                     val request = Request.Builder()
@@ -82,12 +82,12 @@ class IsaacTradingMonitorService : Service() {
                         timestamp > 0L && kotlin.math.abs(System.currentTimeMillis() - timestamp) <= 10_000L
                     if (!valid) throw IllegalStateException("Invalid or stale EURUSD DEMO snapshot")
                     prefs.edit().putString("snapshot_json", payload)
-                        .putLong("last_update_ms", timestamp).putString("status", "LIVE_DEMO").apply()
+                        .putLong("last_update_ms", timestamp).putLong("monitor_heartbeat_ms", System.currentTimeMillis()).putBoolean("monitoring_active", true).putString("status", "LIVE_DEMO").apply()
                     val manager = getSystemService(NotificationManager::class.java)
                     manager.notify(NOTIFICATION_ID, buildNotification("EURUSD DEMO feed is fresh · read-only"))
                 } catch (error: Exception) {
                     prefs.edit().putString("status", "FEED_ERROR")
-                        .putString("last_error", error.message ?: "Feed unavailable").apply()
+                        .putString("last_error", error.message ?: "Feed unavailable").putLong("monitor_heartbeat_ms", System.currentTimeMillis()).putBoolean("monitoring_active", true).apply()
                     val manager = getSystemService(NotificationManager::class.java)
                     manager.notify(NOTIFICATION_ID, buildNotification("Feed unavailable · no verified signal"))
                 }
@@ -121,8 +121,8 @@ class IsaacTradingMonitorService : Service() {
 
     override fun onDestroy() {
         monitorJob?.cancel()
-        getSharedPreferences("isaac_trading_monitor_state", MODE_PRIVATE).edit()
-            .putBoolean("active", false).apply()
+        getSharedPreferences("isaac_trading_display", MODE_PRIVATE).edit()
+            .putBoolean("monitoring_active", false).apply()
         scope.cancel()
         super.onDestroy()
     }
