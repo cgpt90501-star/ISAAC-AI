@@ -105,6 +105,7 @@ private fun configureExnessWebView(view: WebView) {
         userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         useWideViewPort = true
         loadWithOverviewMode = true
+        setInitialScale(0)
 
         // Pinch zoom remains available; no intrusive +/- controls are displayed.
         setSupportZoom(true)
@@ -189,12 +190,12 @@ private fun ExnessWebTerminalSurface(
                 val snapshot = buildString {
                     append("MT5 ACCESSIBILITY OBSERVATION · ELEMENTS: " + elements.size)
                     if (textLines.isNotEmpty()) {
-                        append("\\nVISIBLE TEXT")
+                        append("\nVISIBLE TEXT")
                         textLines.take(28).forEach { append("\\n").append(it.take(180)) }
                     }
                     if (elementLines.isNotEmpty()) {
-                        append("\\nCONTROL POSITIONS")
-                        elementLines.forEach { append("\\n").append(it) }
+                        append("\nCONTROL POSITIONS")
+                        elementLines.forEach { append("\n").append(it) }
                     }
                     if (elements.isEmpty()) append("\\nNo readable terminal elements were exposed by Android Accessibility.")
                 }.take(3500)
