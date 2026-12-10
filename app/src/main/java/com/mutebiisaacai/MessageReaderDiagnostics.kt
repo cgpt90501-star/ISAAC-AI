@@ -95,7 +95,7 @@ object IsaacMessageReaderDiagnostics {
         items += Triple(
             "Launcher voice controls",
             "INFO",
-            "Voice commands: " + (if (launcherVoice) "on" else "off") +
+            "Voice commands: " + (if (launcherVoice) "on" else "off") + "; voice app opening: " + (if (launcherAppOpening) "on" else "off") + "."
         )
 
         val savedTask = TaskCheckpointStore(app).load()
