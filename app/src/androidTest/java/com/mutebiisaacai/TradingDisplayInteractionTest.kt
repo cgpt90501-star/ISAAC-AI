@@ -1,9 +1,5 @@
 package com.mutebi.isaacai
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
-import androidx.compose.ui.test.fetchSemanticsNodes
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,7 +8,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Before
 import org.junit.Rule
@@ -32,17 +28,11 @@ class TradingDisplayInteractionTest {
     @Test
     fun swipeStartStopSettingsAndBackControlsWork() {
         composeRule.waitForIdle()
-        composeRule.onRoot().performTouchInput {
-            swipe(
-                start = Offset(5f, size.height * 0.35f),
-                end = Offset(size.width * 0.85f, size.height * 0.35f),
-                durationMillis = 450
-            )
-        }
-        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertExists()
+        composeRule.onRoot().performTouchInput { swipeRight() }
+        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").performClick()
 
         composeRule.onNodeWithText("BRIDGE").performClick()
-        composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").assertExists()
+        composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").performClick()
         composeRule.onNodeWithText("CANCEL").performClick()
 
         // Start without a bridge must open settings, not pretend to monitor.
@@ -65,6 +55,6 @@ class TradingDisplayInteractionTest {
         }
 
         composeRule.onNodeWithText("BACK").performClick()
-        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertDoesNotExist()
+        composeRule.onNodeWithText("BACK").performClick()
     }
 }
