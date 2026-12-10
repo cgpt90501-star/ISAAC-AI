@@ -95,7 +95,7 @@ object IsaacMessageReaderDiagnostics {
         items += Triple(
             "Launcher voice controls",
             "INFO",
-            "Voice commands: \${if (launcherVoice) "on" else "off"}; voice app opening: \${if (launcherAppOpening) "on" else "off"}."
+            "Voice commands: " + (if (launcherVoice) "on" else "off") +
         )
 
         val savedTask = TaskCheckpointStore(app).load()
@@ -108,8 +108,8 @@ object IsaacMessageReaderDiagnostics {
                 GoalTaskStatus.CANCELLED, null -> "IDLE"
             },
             when (savedTask?.status) {
-                GoalTaskStatus.ACTIVE -> "A saved task is active: \${safeText(savedTask.goal, 120)}"
-                GoalTaskStatus.PAUSED -> "A saved task is paused and can be resumed: \${safeText(savedTask.goal, 120)}"
+                GoalTaskStatus.ACTIVE -> "A saved task is active: " + safeText(savedTask.goal, 120)
+                GoalTaskStatus.PAUSED -> "A saved task is paused and can be resumed: " + safeText(savedTask.goal, 120)
                 GoalTaskStatus.COMPLETED -> "The last saved task is complete."
                 GoalTaskStatus.CANCELLED, null -> "No unfinished task checkpoint is saved."
             }
@@ -124,14 +124,14 @@ object IsaacMessageReaderDiagnostics {
         items += Triple(
             "Installed launchable apps",
             "INFO",
-            if (launchableApps >= 0) "\${launchableApps} launchable app entries are visible to Android. This does not prove each app works internally."
+            if (launchableApps >= 0) "$launchableApps launchable app entries are visible to Android. This does not prove each app works internally."
             else "Android did not provide the installed-app count."
         )
 
         val version = try {
             app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "unknown"
         } catch (_: Exception) { "unknown" }
-        val device = "\${Build.MANUFACTURER} \${Build.MODEL}, Android \${Build.VERSION.RELEASE}"
+        val device = Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
         val attention = items.count { it.second == "NEEDS ATTENTION" || it.second == "WAITING" || it.second == "REVIEW" }
         val report = buildString {
             appendLine("ISAAC-AI QUICK CHECKUP")
