@@ -245,6 +245,10 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
     var terminalWorkspaceMode by remember { mutableStateOf(false) }
     var terminalObservationActive by remember { mutableStateOf(false) }
     var terminalScreenText by remember { mutableStateOf("MT5 terminal is not open.") }
+    val deskScrollState = rememberScrollState()
+    LaunchedEffect(terminalOpened, terminalWorkspaceMode) {
+        if (terminalOpened || terminalWorkspaceMode) deskScrollState.animateScrollTo(0)
+    }
     var monitoring by remember { mutableStateOf(prefs.getBoolean("monitoring_active", false) && System.currentTimeMillis() - prefs.getLong("monitor_heartbeat_ms", 0L) <= 10_000L) }
     var feedState by remember { mutableStateOf<TradingFeedState>(TradingFeedState.NotConfigured) }
     var lastUpdate by remember { mutableStateOf("No broker data received") }
@@ -326,7 +330,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(TradingBg)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(deskScrollState)
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
