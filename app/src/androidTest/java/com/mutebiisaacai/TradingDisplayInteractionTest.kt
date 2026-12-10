@@ -1,5 +1,6 @@
 package com.mutebi.isaacai
 
+import android.content.Intent
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -22,7 +23,14 @@ class TradingDisplayInteractionTest {
 
     @Before
     fun clearTradingDisplaySettings() {
-        composeRule.activity.getSharedPreferences("isaac_trading_display", 0).edit().clear().commit()
+        // The Compose rule launches MainActivity before @Before. Reset its
+        // persisted trading state, then recreate the Activity so remember{}
+        // reads the clean values rather than stale values from the previous test.
+        val activity = composeRule.activity
+        activity.stopService(Intent(activity, IsaacTradingMonitorService::class.java))
+        activity.getSharedPreferences("isaac_trading_display", 0).edit().clear().commit()
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitForIdle()
     }
 
     @Test
