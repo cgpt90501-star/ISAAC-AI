@@ -32,15 +32,22 @@ object IsaacMessageReaderDiagnostics {
         val workspace = app.getSharedPreferences("isaac_workspace_preferences", Context.MODE_PRIVATE)
         val items = mutableListOf<Triple<String, String, String>>()
 
+        val readerEnabled = reader.getBoolean("message_reader_enabled", false)
         val notificationAccess = hasNotificationAccess(app)
         items += Triple(
             "Notification access",
-            if (notificationAccess) "READY" else "NEEDS ATTENTION",
-            if (notificationAccess) "Android allows Message Reader to receive notification events."
-            else "Grant notification access if you want Message Reader to read notification previews."
+            when {
+                notificationAccess -> "READY"
+                readerEnabled -> "NEEDS ATTENTION"
+                else -> "OFF"
+            },
+            when {
+                notificationAccess -> "Android allows Message Reader to receive notification events."
+                readerEnabled -> "Grant notification access if you want Message Reader to read notification previews."
+                else -> "Message Reader monitoring is off, so notification access is not currently required."
+            }
         )
 
-        val readerEnabled = reader.getBoolean("message_reader_enabled", false)
         items += Triple(
             "Message Reader",
             if (readerEnabled) "ON" else "OFF",
@@ -148,7 +155,10 @@ object IsaacMessageReaderDiagnostics {
             app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "unknown"
         } catch (_: Exception) { "unknown" }
         val device = Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
-        val attention = items.count { it.second == "NEEDS ATTENTION" || it.second == "WAITING" || it.second == "REVIEW" }
+        val attention = items.count {
+            it.second == "NEEDS ATTENTION" || it.second == "WAITING" ||
+                it.second == "REVIEW" || it.second == "PAUSED"
+        }
         val report = buildString {
             appendLine("ISAAC-AI QUICK CHECKUP")
             appendLine("Device: $device")
