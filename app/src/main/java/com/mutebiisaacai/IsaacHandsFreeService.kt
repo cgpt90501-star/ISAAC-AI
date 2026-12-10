@@ -12,6 +12,7 @@ import android.view.KeyEvent
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.BroadcastReceiver
+import androidx.core.content.ContextCompat
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -103,12 +104,12 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         super.onCreate()
         createNotificationChannel()
         val taskStatusFilter = IntentFilter(IsaacMessageReaderTaskBridge.ACTION_STATUS)
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(taskStatusReceiver, taskStatusFilter, android.content.Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(taskStatusReceiver, taskStatusFilter)
-        }
+        ContextCompat.registerReceiver(
+            this,
+            taskStatusReceiver,
+            taskStatusFilter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         tts = TextToSpeech(this, this)
 
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
