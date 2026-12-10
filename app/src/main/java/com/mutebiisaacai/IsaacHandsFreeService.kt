@@ -692,6 +692,10 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         val action = when {
             command in listOf("continue", "continue task", "continue the task", "go on", "next step") -> "CONTINUE"
             command in listOf("stop task", "cancel task", "stop the task", "cancel the task") -> "STOP"
+            command.contains("not what i wanted") || command.contains("not what i asked") ||
+                command.contains("wrong result") || command.contains("you misunderstood") ||
+                command.contains("that is wrong") || command.contains("that's wrong") ||
+                command.contains("not correct") -> "FEEDBACK"
             command in listOf(
                 "check my apps", "check my app", "check app settings",
                 "check my app settings", "quick app checkup", "run app checkup",
