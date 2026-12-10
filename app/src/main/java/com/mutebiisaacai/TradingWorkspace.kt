@@ -85,7 +85,7 @@ private val tradingHttpClient = OkHttpClient.Builder()
     .writeTimeout(3, TimeUnit.SECONDS)
     .build()
 
-private const val EXNESS_MT5_WEBTERMINAL_URL = "https://www.exness.com/webterminal/"
+private const val EXNESS_MT5_WEBTERMINAL_URL = "https://www.exness.com/metatrader-webterminal/"
 
 private fun configureExnessWebView(view: WebView) {
     view.settings.apply {
