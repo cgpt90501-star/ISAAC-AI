@@ -84,7 +84,6 @@ private val tradingHttpClient = OkHttpClient.Builder()
     .build()
 
 private const val EXNESS_MT5_WEBTERMINAL_URL = "https://www.exness.com/metatrader-webterminal/"
-private const val IsaacTerminalTextPlaceholder = "Terminal reader is starting…"
 
 @Composable
 private fun ExnessWebTerminalView(
@@ -92,6 +91,7 @@ private fun ExnessWebTerminalView(
     onReadUpdate: (String) -> Unit
 ) {
     val context = LocalContext.current
+    var currentTerminalText by remember { mutableStateOf("Waiting for terminal text…") }
     val webView = remember {
         WebView(context).apply {
             settings.javaScriptEnabled = true
@@ -120,7 +120,7 @@ private fun ExnessWebTerminalView(
         // Password/editable fields are excluded by the accessibility reader.
         while (isActive) {
             val visibleText = IsaacAccessibilityService.instance?.getTradingScreenText()
-            if (!visibleText.isNullOrBlank()) onReadUpdate(visibleText)
+            if (!visibleText.isNullOrBlank()) {\n                currentTerminalText = visibleText\n                onReadUpdate(visibleText)\n            }
             delay(1200L)
         }
     }
