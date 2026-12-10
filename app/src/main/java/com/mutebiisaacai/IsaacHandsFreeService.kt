@@ -4,6 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.provider.MediaStore
+import android.view.KeyEvent
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
@@ -411,6 +415,92 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         catch (_: Exception) { finish("I could not open " + label + ".") }
     }
 
+    /**
+     * Launch an installed application by its visible launcher label.
+     * Android may block a background activity launch while the phone is locked;
+     * in that case we explain the restriction instead of claiming success.
+     */
+    private fun openInstalledAppByVoice(requestedName: String): Boolean {
+        val wanted = requestedName.lowercase(Locale.getDefault())
+            .replace(Regex("[^a-z0-9 ]"), " ").trim()
+        if (wanted.isBlank()) return false
+        return try {
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val matches = packageManager.queryIntentActivities(launcherIntent, 0)
+            val selected = matches.firstOrNull { info ->
+                val label = info.loadLabel(packageManager).toString()
+                    .lowercase(Locale.getDefault())
+                    .replace(Regex("[^a-z0-9 ]"), " ").trim()
+                label == wanted || label.contains(wanted) || wanted.contains(label)
+            } ?: return false
+            val launch = packageManager.getLaunchIntentForPackage(selected.activityInfo.packageName)
+                ?: return false
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(launch)
+            finish("Opening " + selected.loadLabel(packageManager) + ", boss.")
+            true
+        } catch (_: SecurityException) {
+            finish("Android is blocking app opening while the phone is locked. Unlock your phone and ask me again.")
+            true
+        } catch (_: Exception) {
+            finish("I could not open that app. Please unlock the phone and try again.")
+            true
+        }
+    }
+
+    private fun sendMediaKey(keyCode: Int, confirmation: String) {
+        try {
+            val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+            val up = KeyEvent(KeyEvent.ACTION_UP, keyCode)
+            audio.dispatchMediaKeyEvent(down)
+            audio.dispatchMediaKeyEvent(up)
+            finish(confirmation)
+        } catch (_: Exception) {
+            finish("I could not control the current music session. Open your music app and try again.")
+        }
+    }
+
+    private fun playMusicSearch(spokenRequest: String) {
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        if (audio.isMusicActive) {
+            sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY, "Resuming your music, boss.")
+            return
+        }
+        val query = spokenRequest
+            .replace(Regex("(?i)^(?:i want to |please )?(?:listen to |play )"), "")
+            .replace(Regex("(?i)\\b(from|using) (?:my )?(?:play store|google play store)\\b"), "")
+            .replace(Regex("(?i)\\b(music|songs|song)\\b"), "")
+            .trim()
+        val search = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+            putExtra(android.app.SearchManager.QUERY, query.ifBlank { "music" })
+            putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/audio")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            if (packageManager.resolveActivity(search, PackageManager.MATCH_DEFAULT_ONLY) == null) {
+                finish("Boss, I could not find a music app that accepts voice music searches. Install or open a music player first.")
+                return
+            }
+            startActivity(search)
+            finish("I sent your music request to the available music app. If Android asks, unlock the phone and choose the player.")
+        } catch (_: SecurityException) {
+            finish("Android will not start a new music search while the phone is locked. Unlock once, start the music, and it can continue playing with the screen off.")
+        } catch (_: Exception) {
+            finish("I could not start a music search. Please open your music app once and try again.")
+        }
+    }
+
+    private fun adjustMusicVolume(direction: Int) {
+        try {
+            val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+            finish(if (direction == AudioManager.ADJUST_RAISE) "Music volume increased, boss." else "Music volume reduced, boss.")
+        } catch (_: Exception) {
+            finish("I could not change the music volume.")
+        }
+    }
+
     private fun readTodayMessages() {
         val start = java.util.Calendar.getInstance().apply {
             set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
@@ -552,6 +642,26 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             ?: IsaacMessageReaderStore.latestUnread()
 
         when {
+            command.contains("play") && (command.contains("music") || command.contains("song") || command.contains("songs") || command.contains("listen")) ->
+                playMusicSearch(spoken)
+            command in listOf("pause music", "pause the music", "stop music", "stop the music") ->
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE, "Music paused, boss.")
+            command in listOf("resume music", "continue music", "continue playing", "play music", "resume the song") ->
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY, "Resuming music, boss.")
+            command in listOf("next song", "next track", "skip song", "skip this song") ->
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Skipping to the next song, boss.")
+            command in listOf("previous song", "previous track", "go back a song") ->
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Going back to the previous song, boss.")
+            command in listOf("increase volume", "turn up volume", "volume up", "make it louder") ->
+                adjustMusicVolume(AudioManager.ADJUST_RAISE)
+            command in listOf("decrease volume", "turn down volume", "volume down", "make it quieter") ->
+                adjustMusicVolume(AudioManager.ADJUST_LOWER)
+            command.startsWith("open ") || command.startsWith("launch ") || command.startsWith("go to ") -> {
+                val appName = command.removePrefix("open ").removePrefix("launch ").removePrefix("go to ").trim()
+                if (!openInstalledAppByVoice(appName)) {
+                    finish("Boss, I could not find an installed app named " + appName + ". Check its name or open it from the launcher.")
+                }
+            }
             command in listOf("open whatsapp", "launch whatsapp", "go to whatsapp") -> openMessagingApp("com.whatsapp", "WhatsApp")
             command in listOf("open whatsapp business", "launch whatsapp business") -> openMessagingApp("com.whatsapp.w4b", "WhatsApp Business")
             command in listOf("open messages", "open sms", "launch messages", "go to messages") -> {
