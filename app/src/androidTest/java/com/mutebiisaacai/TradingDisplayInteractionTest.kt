@@ -33,8 +33,8 @@ class TradingDisplayInteractionTest {
 
         // The phone-only WebTerminal route must be available without a VPS bridge.
         composeRule.onNodeWithText("OPEN MT5 WEBTERMINAL IN THIS WORKSPACE").fetchSemanticsNode()
-        composeRule.onNodeWithText("METATRADER 5 · WEBTERMINAL").fetchSemanticsNode()
         composeRule.onNodeWithText("OPEN MT5 WEBTERMINAL IN THIS WORKSPACE").performClick()
+        composeRule.onNodeWithText("METATRADER 5 · WEBTERMINAL").fetchSemanticsNode()
         composeRule.onNodeWithText("ISAAC EYES · AUTOMATIC SCREEN READING").fetchSemanticsNode()
         composeRule.onNodeWithText("BACK TO DESK").performClick()
         composeRule.onNodeWithText("OPEN MT5 WEBTERMINAL IN THIS WORKSPACE").fetchSemanticsNode()
