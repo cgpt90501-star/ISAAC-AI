@@ -115,44 +115,30 @@ private fun configureExnessWebView(view: WebView) {
 }
 
 @Composable
-private fun ExnessWebTerminalView(
-    onClose: () -> Unit,
+private fun ExnessWebTerminalSurface(
+    opened: Boolean,
+    workspaceMode: Boolean,
+    observing: Boolean,
     onReadUpdate: (String) -> Unit
 ) {
     val context = LocalContext.current
-    var currentTerminalText by remember { mutableStateOf("Waiting for terminal text…") }
-    var workspaceMode by remember { mutableStateOf(false) }
     var webViewHost by remember { mutableStateOf<FrameLayout?>(null) }
     val popupViews = remember { mutableStateListOf<WebView>() }
-
     fun createChromeClient(): WebChromeClient = object : WebChromeClient() {
-        override fun onCreateWindow(
-            view: WebView?,
-            isDialog: Boolean,
-            isUserGesture: Boolean,
-            resultMsg: android.os.Message
-        ): Boolean {
-            // Only accept windows opened by a direct user action on the official page.
+        override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
             if (!isUserGesture) return false
             val host = webViewHost ?: return false
             val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
             val child = WebView(context)
             configureExnessWebView(child)
             child.webChromeClient = createChromeClient()
-            host.addView(
-                child,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-            )
+            host.addView(child, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             child.bringToFront()
             popupViews.add(child)
             transport.webView = child
             resultMsg.sendToTarget()
             return true
         }
-
         override fun onCloseWindow(window: WebView?) {
             if (window != null && popupViews.contains(window)) {
                 webViewHost?.removeView(window)
@@ -162,138 +148,76 @@ private fun ExnessWebTerminalView(
             }
         }
     }
-
+    // One persistent WebView stays in the upper chart workspace. Load changes
+    // only its presentation and never recreates the login page or session.
     val webView = remember {
         WebView(context).apply {
             configureExnessWebView(this)
             webChromeClient = createChromeClient()
-            loadUrl(EXNESS_MT5_WEBTERMINAL_URL)
         }
     }
-
-    BackHandler(enabled = workspaceMode) {
-        // Return to setup controls without reloading or destroying the live terminal.
-        workspaceMode = false
+    LaunchedEffect(opened) {
+        if (opened && webView.url.isNullOrBlank()) webView.loadUrl(EXNESS_MT5_WEBTERMINAL_URL)
     }
-
+    BackHandler(enabled = workspaceMode) {
+        onReadUpdate("MT5 remains open in the upper working space.")
+    }
     DisposableEffect(webView) {
         onDispose {
             webView.stopLoading()
-            popupViews.toList().forEach { popup ->
-                popup.stopLoading()
-                popup.destroy()
-            }
+            popupViews.toList().forEach { it.stopLoading(); it.destroy() }
             popupViews.clear()
             webView.destroy()
         }
     }
-
-    LaunchedEffect(webView) {
-        // Continue observing while the terminal is in either setup or clean workspace mode.
+    LaunchedEffect(webView, observing, opened) {
+        if (!opened || !observing) {
+            onReadUpdate(if (!opened) "MT5 terminal is not open." else "Terminal observation is stopped.")
+            return@LaunchedEffect
+        }
         while (isActive) {
             val accessibility = IsaacAccessibilityService.instance
             if (accessibility != null) {
                 val elements = accessibility.getTradingScreenElements()
-                val textLines = elements.mapNotNull { it.text ?: it.description }
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .distinct()
+                val textLines = elements.mapNotNull { it.text ?: it.description }.map { it.trim() }.filter { it.isNotBlank() }.distinct()
                 val elementLines = elements.take(14).map { element ->
                     val kind = if (element.clickable && element.enabled) "ACTION" else "INFO"
-                    "$kind · ${element.label} · [${element.left},${element.top}–${element.right},${element.bottom}]"
+                    "$kind · \u0024{element.label} · [\u0024{element.left},\u0024{element.top}–\u0024{element.right},\u0024{element.bottom}]"
                 }
                 val snapshot = buildString {
-                    append("ACCESSIBILITY ELEMENTS: ${elements.size}")
+                    append("MT5 ACCESSIBILITY OBSERVATION · ELEMENTS: \u0024{elements.size}")
                     if (textLines.isNotEmpty()) {
-                        append("\nVISIBLE TEXT")
-                        textLines.take(28).forEach { append("\n").append(it.take(180)) }
+                        append("\\nVISIBLE TEXT")
+                        textLines.take(28).forEach { append("\\n").append(it.take(180)) }
                     }
                     if (elementLines.isNotEmpty()) {
-                        append("\nELEMENT POSITIONS")
-                        elementLines.forEach { append("\n").append(it) }
+                        append("\\nCONTROL POSITIONS")
+                        elementLines.forEach { append("\\n").append(it) }
                     }
-                    if (elements.isEmpty()) {
-                        append("\nNo readable elements in ISAAC's trading workspace yet.")
-                    }
+                    if (elements.isEmpty()) append("\\nNo readable terminal elements were exposed by Android Accessibility.")
                 }.take(3500)
-                currentTerminalText = snapshot
                 onReadUpdate(snapshot)
             } else {
-                currentTerminalText = "Accessibility service is not connected. Enable ISAAC Accessibility in Android Settings."
+                onReadUpdate("Accessibility service is not connected. Enable ISAAC Accessibility in Android Settings.")
             }
             delay(1500L)
         }
     }
-
-    Column(
-        Modifier.fillMaxSize().background(TradingBg),
-        verticalArrangement = Arrangement.spacedBy(if (workspaceMode) 0.dp else 5.dp)
-    ) {
-        if (!workspaceMode) {
-            Column(
-                Modifier.fillMaxWidth().background(TradingPanel).padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text("METATRADER 5 · OFFICIAL WEBTERMINAL", color = TradingGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                Text(
-                    "Choose MT5, continue, complete the official login, then load the visible chart below.",
-                    color = TradingMuted, fontSize = 9.sp
-                )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Button(
-                        onClick = { workspaceMode = true },
-                        modifier = Modifier.weight(1f).height(40.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = TradingGreen,
-                            contentColor = Color(0xFF06111D)
-                        )
-                    ) {
-                        Text("LOAD TERMINAL TO WORKING SPACE", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                    TextButton(onClick = { webView.reload() }) {
-                        Text("RELOAD", color = TradingMuted, fontSize = 9.sp)
-                    }
-                    TextButton(onClick = onClose) {
-                        Text("BACK", color = TradingBlue, fontSize = 10.sp)
-                    }
-                }
-            }
-        }
-
+    if (opened) {
         AndroidView(
             factory = {
                 FrameLayout(context).apply {
                     webViewHost = this
-                    addView(
-                        webView,
-                        FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.MATCH_PARENT
-                        )
-                    )
+                    addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 }
             },
-            modifier = Modifier.fillMaxWidth().weight(1f)
+            modifier = Modifier.fillMaxWidth().height(if (workspaceMode) 440.dp else 370.dp)
         )
-
-        if (!workspaceMode) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(min = 70.dp, max = 110.dp)
-                    .background(TradingPanel).padding(horizontal = 9.dp, vertical = 6.dp)
-            ) {
-                Text("ISAAC EYES · AUTOMATIC SCREEN READING", color = TradingGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "The terminal stays live when you load it. Accessibility text and control bounds are observed; screenshot/chart vision is not implemented yet.",
-                    color = TradingMuted, fontSize = 8.sp, lineHeight = 11.sp
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    currentTerminalText.take(700),
-                    color = Color(0xFFDCE8F5), fontSize = 8.sp, maxLines = 3
-                )
+    } else {
+        Box(Modifier.fillMaxWidth().height(235.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF07111D)), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("MT5 WORKING SPACE READY", color = TradingGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Open the official MT5 setup below to sign in.", color = TradingMuted, fontSize = 9.sp)
             }
         }
     }
@@ -314,8 +238,10 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
     var bridgeUrl by remember { mutableStateOf(prefs.getString("bridge_url", "") ?: "") }
     var bridgeToken by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
-    var showWebTerminal by remember { mutableStateOf(false) }
-    var terminalScreenText by remember { mutableStateOf("No terminal text captured yet.") }
+    var terminalOpened by remember { mutableStateOf(false) }
+    var terminalWorkspaceMode by remember { mutableStateOf(false) }
+    var terminalObservationActive by remember { mutableStateOf(false) }
+    var terminalScreenText by remember { mutableStateOf("MT5 terminal is not open.") }
     var monitoring by remember { mutableStateOf(prefs.getBoolean("monitoring_active", false) && System.currentTimeMillis() - prefs.getLong("monitor_heartbeat_ms", 0L) <= 10_000L) }
     var feedState by remember { mutableStateOf<TradingFeedState>(TradingFeedState.NotConfigured) }
     var lastUpdate by remember { mutableStateOf("No broker data received") }
@@ -390,12 +316,6 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         else -> TradingGold
     }
 
-    if (showWebTerminal) {
-        ExnessWebTerminalView(
-            onClose = { showWebTerminal = false },
-            onReadUpdate = { latest -> terminalScreenText = latest }
-        )
-    } else {
     Column(
         Modifier
             .fillMaxSize()
@@ -417,28 +337,53 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             TextButton(onClick = onBack) { Text("BACK", color = TradingGold, fontSize = 10.sp) }
         }
 
-        // BOX 1 — render closed M15 candles received from the MT5 DEMO bridge.
-        TradingPanelCard(title = "01  ·  MT5 EURUSD CHART", subtitle = "Verified broker candles · M15 · DEMO ONLY") {
-            Mt5CandleChart(snapshot?.candles.orEmpty())
-            Text(if (snapshot == null) "Waiting for verified MT5 candles. No simulated prices are shown." else "MT5 bridge · EURUSD · ${snapshot.candles.size} closed candles · DEMO", color = TradingMuted, fontSize = 9.sp)
+        // BOX 1 — the live terminal occupies the upper chart workspace.
+        TradingPanelCard(
+            title = if (terminalOpened) "01  ·  MT5 EURUSD WORKING SPACE" else "01  ·  MT5 EURUSD CHART",
+            subtitle = if (terminalOpened) "Live embedded terminal · responsive workspace · demo first" else "Verified broker candles · M15 · DEMO ONLY"
+        ) {
+            if (terminalOpened) {
+                ExnessWebTerminalSurface(
+                    opened = true,
+                    workspaceMode = terminalWorkspaceMode,
+                    observing = terminalObservationActive,
+                    onReadUpdate = { latest -> terminalScreenText = latest }
+                )
+                Text(
+                    if (terminalWorkspaceMode) "Terminal loaded in the upper workspace. Scroll down for ISAAC Eyes and the remaining desk panels."
+                    else "Sign in to the official MT5 terminal here. After the live chart appears, use Load Terminal to Working Space below.",
+                    color = TradingMuted, fontSize = 9.sp, lineHeight = 13.sp
+                )
+            } else {
+                Mt5CandleChart(snapshot?.candles.orEmpty())
+                Text(if (snapshot == null) "Waiting for verified MT5 candles. No simulated prices are shown." else "MT5 bridge · EURUSD · ${snapshot.candles.size} closed candles · DEMO", color = TradingMuted, fontSize = 9.sp)
+            }
         }
 
 
-        // Open the terminal as the full working surface, not as a small card or external browser.
+        // BOX 01B — controls operate on the same WebView displayed above.
         TradingPanelCard(
             title = "01B  ·  EXNESS MT5 WEBTERMINAL",
-            subtitle = "Embedded full-workspace terminal · demo account first"
+            subtitle = "One live terminal · same login session · demo account first"
         ) {
             Text(
-                "Open the official MetaTrader WebTerminal setup page inside this workspace. Choose MT5, complete the broker login yourself, and when the live chart is visible press “Load Terminal to Working Space”. ISAAC-AI never asks for or stores your password.",
+                "Open the official MetaTrader WebTerminal in the upper chart workspace. Choose MT5 and complete the broker login yourself. When the live market chart is visible, tap Load Terminal to Working Space. This keeps that same terminal open above; it does not open another login page. ISAAC-AI never asks for or stores your password.",
                 color = TradingMuted, fontSize = 10.sp, lineHeight = 14.sp
             )
-            Button(
-                onClick = { showWebTerminal = true },
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = TradingBlue, contentColor = Color(0xFF06111D))
-            ) {
-                Text("OPEN MT5 SETUP IN THIS WORKSPACE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            if (!terminalOpened) {
+                Button(onClick = { terminalOpened = true }, modifier = Modifier.fillMaxWidth().height(44.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = TradingBlue, contentColor = Color(0xFF06111D))) {
+                    Text("OPEN MT5 LOGIN IN THE WORKING SPACE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Button(onClick = { terminalWorkspaceMode = true }, enabled = !terminalWorkspaceMode,
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = TradingBlue, contentColor = Color(0xFF06111D))) {
+                    Text(if (terminalWorkspaceMode) "MT5 IS IN THE WORKING SPACE" else "LOAD TERMINAL TO WORKING SPACE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                if (terminalWorkspaceMode) TextButton(onClick = { terminalWorkspaceMode = false }) {
+                    Text("RETURN TO SETUP CONTROLS", color = TradingMuted, fontSize = 9.sp)
+                }
             }
         }
 
@@ -450,6 +395,10 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                 Text(feedLabel, color = feedColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Text(lastUpdate, color = TradingMuted, fontSize = 9.sp)
+            }
+            if (terminalOpened) {
+                Text("MT5 TERMINAL · ACCESSIBILITY READOUT", color = TradingBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text(terminalScreenText.take(900), color = Color(0xFFDCE8F5), fontSize = 8.sp, lineHeight = 11.sp, maxLines = 6)
             }
             Spacer(Modifier.height(7.dp))
             Column(
@@ -463,34 +412,43 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
-                        if (monitoring) {
-                            context.startService(Intent(context, IsaacTradingMonitorService::class.java).setAction(IsaacTradingMonitorService.ACTION_STOP))
-                            monitoring = false
-                            feedState = if (bridgeUrl.isBlank()) TradingFeedState.NotConfigured else TradingFeedState.Error("Monitoring stopped by user.")
-                            addActivity("Observer stopped by user. Background monitor stopped.")
-                        } else if (bridgeUrl.isBlank() || bridgeToken.isBlank()) {
-                            addActivity("Configure the secure HTTPS MT5 bridge and read-only token before monitoring.")
-                            showSettings = true
-                        } else {
-                            val serviceIntent = Intent(context, IsaacTradingMonitorService::class.java).apply {
-                                action = IsaacTradingMonitorService.ACTION_START
-                                putExtra(IsaacTradingMonitorService.EXTRA_URL, bridgeUrl)
-                                putExtra(IsaacTradingMonitorService.EXTRA_TOKEN, bridgeToken)
+                        if (monitoring || terminalObservationActive) {
+                            if (monitoring) {
+                                context.startService(Intent(context, IsaacTradingMonitorService::class.java).setAction(IsaacTradingMonitorService.ACTION_STOP))
+                                monitoring = false
+                                feedState = if (bridgeUrl.isBlank()) TradingFeedState.NotConfigured else TradingFeedState.Error("Monitoring stopped by user.")
                             }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
-                            else context.startService(serviceIntent)
-                            monitoring = true
-                            addActivity("Background Eyes started. Monitoring fresh EURUSD DEMO data with a persistent notification.")
+                            terminalObservationActive = false
+                            addActivity("ISAAC Eyes observation stopped.")
+                        } else {
+                            if (terminalOpened) {
+                                terminalObservationActive = true
+                                addActivity("ISAAC Eyes started read-only observation of the open MT5 terminal through Android Accessibility.")
+                            }
+                            if (bridgeUrl.isNotBlank() && bridgeToken.isNotBlank()) {
+                                val serviceIntent = Intent(context, IsaacTradingMonitorService::class.java).apply {
+                                    action = IsaacTradingMonitorService.ACTION_START
+                                    putExtra(IsaacTradingMonitorService.EXTRA_URL, bridgeUrl)
+                                    putExtra(IsaacTradingMonitorService.EXTRA_TOKEN, bridgeToken)
+                                }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
+                                else context.startService(serviceIntent)
+                                monitoring = true
+                                addActivity("Background Eyes started. Monitoring fresh EURUSD DEMO bridge data.")
+                            } else if (!terminalOpened) {
+                                addActivity("Open the MT5 terminal or configure the secure HTTPS MT5 bridge before monitoring.")
+                                showSettings = true
+                            }
                         }
                     },
                     modifier = Modifier.weight(1f).height(43.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (monitoring) TradingRed else TradingGreen,
+                        containerColor = if (monitoring || terminalObservationActive) TradingRed else TradingGreen,
                         contentColor = Color(0xFF06111D)
                     ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(if (monitoring) "■  STOP OBSERVING" else "▶  START OBSERVING", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (monitoring || terminalObservationActive) "■  STOP OBSERVING" else "▶  START OBSERVING", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                 }
                 OutlinedButton(onClick = { showSettings = true }, modifier = Modifier.height(43.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = TradingBlue)) {
                     Text("BRIDGE", fontSize = 10.sp)
@@ -536,7 +494,6 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             Text("No orders can be placed from this screen. Strategy and risk gates must be validated before execution is enabled.", color = TradingGold, fontSize = 9.sp)
         }
         Spacer(Modifier.height(4.dp))
-    }
     }
 
     if (showSettings) {
