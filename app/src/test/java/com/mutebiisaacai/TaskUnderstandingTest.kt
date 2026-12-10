@@ -34,4 +34,19 @@ class TaskUnderstandingTest {
         assertEquals(TaskRoute.KNOWLEDGE, result.route)
         assertFalse(result.requiredCapabilities.contains(TaskCapability.PHONE_CONTROL))
     }
+    @Test fun helpMePlayChessUsesDeepPhoneControlAndVisibleEvidence() {
+        val result = TaskUnderstandingEngine.analyze("Can you help me play chess?")
+        assertEquals(TaskRoute.PHONE_CONTROL, result.route)
+        assertEquals(TaskComplexity.DEEP, result.complexity)
+        assertTrue(result.requiresEvidenceInspection)
+        assertTrue(result.requiredCapabilities.contains(TaskCapability.PHONE_CONTROL))
+    }
+
+    @Test fun helpMeEditVideoUsesMultimodalAndPhoneControlCapabilities() {
+        val result = TaskUnderstandingEngine.analyze("Help me edit this video in CapCut")
+        assertEquals(TaskRoute.MULTIMODAL, result.route)
+        assertTrue(result.requiredCapabilities.contains(TaskCapability.PHONE_CONTROL))
+        assertTrue(result.requiredCapabilities.contains(TaskCapability.VIDEO_UNDERSTANDING))
+    }
+
 }
