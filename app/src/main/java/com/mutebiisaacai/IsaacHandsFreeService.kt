@@ -53,6 +53,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
     private var speaking = false
     private var currentMessageId = ""
     private var pendingSpeech: String? = null
+    private var lastSpokenResponse: String = ""
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private val networkExecutor = Executors.newSingleThreadExecutor()
     private val groqClient = OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build()
@@ -402,6 +403,26 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         recognitionInProgress = false
     }
 
+    private fun openMessagingApp(packageName: String, label: String) {
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        if (launch == null) { finish("Boss, " + label + " is not installed."); return }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { startActivity(launch); finish("Opening " + label + ", boss.") }
+        catch (_: Exception) { finish("I could not open " + label + ".") }
+    }
+
+    private fun readTodayMessages() {
+        val start = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val today = IsaacMessageReaderStore.messages.value.filter { it.timestamp >= start }.sortedBy { it.timestamp }
+        if (today.isEmpty()) { finish("Boss, I have no saved notification messages from today. I can only read content Android exposed in notifications."); return }
+        val summary = today.takeLast(12).joinToString(". ") { item ->
+            (item.sender.ifBlank { item.appName }) + " from " + item.appName + ": " + item.text.ifBlank { "No readable preview." }
+        }
+        finish("Boss, here are up to twelve notification messages saved today. " + summary)
+    }
     private fun handleCommand(raw: String) {
         val command = raw.lowercase(Locale.getDefault()).trim()
         if (command in listOf("stop listening", "turn off hands free", "turn off hands-free", "disable hands free", "disable hands-free")) {
@@ -419,8 +440,31 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             ?: IsaacMessageReaderStore.latestUnread()
 
         when {
-            command == "ignore" || command == "ignore it" || command == "cancel" -> {
-                currentMessageId = IsaacMessageReaderStore.latestUnread()?.id.orEmpty()
+            command in listOf("open whatsapp", "launch whatsapp", "go to whatsapp") -> openMessagingApp("com.whatsapp", "WhatsApp")
+            command in listOf("open whatsapp business", "launch whatsapp business") -> openMessagingApp("com.whatsapp.w4b", "WhatsApp Business")
+            command in listOf("open messages", "open sms", "launch messages", "go to messages") -> {
+                try {
+                    val smsIntent = Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_MESSAGING").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(smsIntent); finish("Opening your Messages app, boss.")
+                } catch (_: Exception) { finish("I could not find a default Messages app on this phone.") }
+            }
+            command.contains("today") && (command.contains("messages") || command.contains("whatsapp")) -> readTodayMessages()
+            command in listOf("repeat", "repeat that", "say that again") -> finish(lastSpokenResponse.ifBlank { "There is no previous answer to repeat, boss." })
+            command in listOf("keep quiet", "be quiet", "quiet mode") -> {
+                cancelRecognition(); speaking = false; tts?.stop()
+                updateNotice("Quiet mode · microphone remains enabled"); scheduleListening(350L)
+            }
+            command in listOf("what is happening on my phone", "phone status") -> {
+                val battery = try {
+                    val info = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    val level = info?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                    val scale = info?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
+                    if (level >= 0 && scale > 0) "Battery is " + ((level * 100) / scale) + " percent." else "Battery level unavailable."
+                } catch (_: Exception) { "Battery level unavailable." }
+                val unread = IsaacMessageReaderStore.messages.value.count { !it.isRead }
+                finish("Boss, " + battery + " I have " + unread + " unread notification previews saved. I cannot inspect fresh screen pixels while your display is off.")
+            }
+            command == "ignore" || command == "ignore it" || command == "cancel" -> {                currentMessageId = IsaacMessageReaderStore.latestUnread()?.id.orEmpty()
                 finish("Okay boss. I will leave that message alone.")
             }
 
@@ -467,7 +511,10 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
 
     private fun finish(message: String?) {
         if (!listeningEnabled) return
-        if (!message.isNullOrBlank()) announceThenListen(message)
+        if (!message.isNullOrBlank()) {
+            lastSpokenResponse = message
+            announceThenListen(message)
+        }
         else scheduleListening(400L)
     }
 
