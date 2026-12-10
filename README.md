@@ -20,7 +20,7 @@ This is a cleaned native Android/Kotlin + Jetpack Compose starter based on the c
 - No accessibility UI automation service.
 - No screen capture / screen reading.
 - No WhatsApp message sending.
-- No MT5 market-data or order connection. No demo or live trading.
+- Trading Display, secure read-only MT5 bridge client, DEMO-only MQL5 publisher and bridge server code are now included; VPS deployment and end-to-end connection are still pending. No order execution is enabled.
 - No autonomous background task engine.
 
 Do not treat this starter as a completed autonomous assistant or a trading system. It cannot place trades.
