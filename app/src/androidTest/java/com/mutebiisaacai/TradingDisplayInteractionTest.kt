@@ -1,0 +1,66 @@
+package com.mutebi.isaacai
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.fetchSemanticsNodes
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class TradingDisplayInteractionTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun clearTradingDisplaySettings() {
+        composeRule.activity.getSharedPreferences("isaac_trading_display", 0).edit().clear().commit()
+    }
+
+    @Test
+    fun swipeStartStopSettingsAndBackControlsWork() {
+        composeRule.waitForIdle()
+        composeRule.onRoot().performTouchInput {
+            swipe(
+                start = Offset(5f, size.height * 0.35f),
+                end = Offset(size.width * 0.85f, size.height * 0.35f),
+                durationMillis = 450
+            )
+        }
+        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertExists()
+
+        // Start without a bridge must open settings, not pretend to monitor.
+        composeRule.onNodeWithText("START OBSERVING").performClick()
+        composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").assertExists()
+        composeRule.onNodeWithText("CANCEL").performClick()
+
+        // Configure a test endpoint and token, then verify Start and Stop.
+        composeRule.onNodeWithText("SETTINGS").performClick()
+        composeRule.onNodeWithTag("trading-bridge-url").performTextInput("https://127.0.0.1:8765")
+        composeRule.onNodeWithTag("trading-bridge-token").performTextInput("12345678901234567890123456789012")
+        composeRule.onNodeWithText("SAVE").performClick()
+        composeRule.onNodeWithText("START OBSERVING").performClick()
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("STOP OBSERVING").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("STOP OBSERVING").performClick()
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("START OBSERVING").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithText("BACK").performClick()
+        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertDoesNotExist()
+    }
+}
