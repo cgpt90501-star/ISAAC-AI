@@ -3,6 +3,7 @@ package com.mutebi.isaacai
 import android.content.Context
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -14,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -48,9 +51,13 @@ private data class TradingSnapshot(
     val signalLabel: String,
     val signalReason: String,
     val observations: List<String>
+    val candles: List<TradingCandle>
 ) {
     val spreadPips: Double get() = ((ask - bid) * 10000.0).coerceAtLeast(0.0)
 }
+
+private data class TradingCandle(val open: Double, val high: Double, val low: Double, val close: Double)
+
 
 private sealed class TradingFeedState {
     data object NotConfigured : TradingFeedState()
@@ -165,20 +172,12 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             TextButton(onClick = onBack) { Text("BACK", color = TradingGold, fontSize = 10.sp) }
         }
 
-        // BOX 1 — reserve the exact chart area for broker candles.
-        TradingPanelCard(title = "01  ·  MT5 EURUSD CHART", subtitle = "Dedicated broker-chart area · EURUSD · DEMO ONLY") {
-            Box(
-                Modifier.fillMaxWidth().height(255.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF07111D)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("MT5 BRIDGE NOT CONNECTED", color = TradingGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("The live MT5 chart will appear here after the VPS bridge is installed.", color = TradingMuted, fontSize = 9.sp)
-                    Text("No substitute prices or simulated candles are displayed.", color = TradingMuted, fontSize = 9.sp)
-                }
-            }
-            Text("This panel is reserved for verified MT5 DEMO candles. TradingView or another external chart is not presented as MT5 data.", color = TradingMuted, fontSize = 9.sp)
+        // BOX 1 — render closed M15 candles received from the MT5 DEMO bridge.
+        TradingPanelCard(title = "01  ·  MT5 EURUSD CHART", subtitle = "Verified broker candles · M15 · DEMO ONLY") {
+            Mt5CandleChart(snapshot?.candles.orEmpty())
+            Text(if (snapshot == null) "Waiting for verified MT5 candles. No simulated prices are shown." else "MT5 bridge · EURUSD · ${snapshot.candles.size} closed candles · DEMO", color = TradingMuted, fontSize = 9.sp)
         }
+
         // BOX 2 — live observation and reasoning stream.
         TradingPanelCard(title = "02  ·  ISAAC EYES — LIVE OBSERVATION", subtitle = "Market reading and safety events · newest first") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -277,6 +276,39 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
 }
 
 @Composable
+@Composable
+private fun Mt5CandleChart(candles: List<TradingCandle>) {
+    Box(Modifier.fillMaxWidth().height(235.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF07111D)), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().padding(8.dp)) {
+            val grid = Color(0xFF1C3044)
+            for (row in 1..4) {
+                val y = size.height * row / 5f
+                drawLine(grid, Offset(0f, y), Offset(size.width, y), 1f)
+            }
+            if (candles.isNotEmpty()) {
+                val minPrice = candles.minOf { it.low }
+                val maxPrice = candles.maxOf { it.high }
+                val range = (maxPrice - minPrice).coerceAtLeast(0.00001)
+                val slot = size.width / candles.size
+                val bodyWidth = (slot * 0.58f).coerceAtLeast(1.5f)
+                candles.forEachIndexed { index, candle ->
+                    val x = slot * index + slot / 2f
+                    fun priceY(price: Double): Float = size.height - (((price - minPrice) / range).toFloat() * size.height)
+                    val color = if (candle.close >= candle.open) TradingGreen else TradingRed
+                    drawLine(color, Offset(x, priceY(candle.high)), Offset(x, priceY(candle.low)), 1.2f)
+                    val top = minOf(priceY(candle.open), priceY(candle.close))
+                    val bottom = maxOf(priceY(candle.open), priceY(candle.close))
+                    drawRect(color, Offset(x - bodyWidth / 2f, top), Size(bodyWidth, (bottom - top).coerceAtLeast(1.5f)))
+                }
+            }
+        }
+        if (candles.isEmpty()) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("MT5 BRIDGE NOT CONNECTED", color = TradingGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Verified M15 candles will appear here", color = TradingMuted, fontSize = 9.sp)
+        }
+    }
+}
+
 private fun TradingPanelCard(
     title: String,
     subtitle: String,
@@ -378,6 +410,7 @@ private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): Tradin
         }
         val signal = json.optJSONObject("signal")
         val observationsJson = json.optJSONArray("observations")
+        val candlesJson = json.optJSONArray("candles")
         val observations = buildList {
             if (observationsJson != null) {
                 for (i in 0 until minOf(observationsJson.length(), 12)) {
@@ -386,6 +419,20 @@ private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): Tradin
                 }
             }
         }
+        val candles = buildList {
+            if (candlesJson != null) {
+                val first = (candlesJson.length() - 60).coerceAtLeast(0)
+                for (index in first until candlesJson.length()) {
+                    val candle = candlesJson.optJSONObject(index) ?: continue
+                    val open = candle.optDouble("open", Double.NaN)
+                    val high = candle.optDouble("high", Double.NaN)
+                    val low = candle.optDouble("low", Double.NaN)
+                    val close = candle.optDouble("close", Double.NaN)
+                    if (listOf(open, high, low, close).all { it.isFinite() } && high >= low && high >= maxOf(open, close) && low <= minOf(open, close)) add(TradingCandle(open, high, low, close))
+                }
+            }
+        }
+
         TradingFeedState.Connected(
             TradingSnapshot(
                 symbol = symbol,
@@ -397,6 +444,7 @@ private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): Tradin
                 signalLabel = signal?.optString("label", "NO TRADE") ?: "NO TRADE",
                 signalReason = signal?.optString("reason", "No complete setup") ?: "No complete setup",
                 observations = observations
+                candles = candles
             )
         )
     } catch (e: Exception) {
