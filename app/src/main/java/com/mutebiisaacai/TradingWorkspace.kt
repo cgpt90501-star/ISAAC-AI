@@ -131,12 +131,37 @@ private fun ExnessWebTerminalView(
         // Keep the visible terminal text panel refreshed after the user signs in.
         // Password/editable fields are excluded by the accessibility reader.
         while (isActive) {
-            val visibleText = IsaacAccessibilityService.instance?.getTradingScreenText()
-            if (!visibleText.isNullOrBlank()) {
-                currentTerminalText = visibleText
-                onReadUpdate(visibleText)
+            val accessibility = IsaacAccessibilityService.instance
+            if (accessibility != null) {
+                val elements = accessibility.getTradingScreenElements()
+                val textLines = elements.mapNotNull { it.text ?: it.description }
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                val elementLines = elements.take(14).map { element ->
+                    val kind = if (element.clickable && element.enabled) "ACTION" else "INFO"
+                    "$kind · ${element.label} · [${element.left},${element.top}–${element.right},${element.bottom}]"
+                }
+                val snapshot = buildString {
+                    append("ACCESSIBILITY ELEMENTS: ${elements.size}")
+                    if (textLines.isNotEmpty()) {
+                        append("\nVISIBLE TEXT")
+                        textLines.take(28).forEach { append("\n").append(it.take(180)) }
+                    }
+                    if (elementLines.isNotEmpty()) {
+                        append("\nELEMENT POSITIONS")
+                        elementLines.forEach { append("\n").append(it) }
+                    }
+                    if (elements.isEmpty()) {
+                        append("\nNo readable elements in ISAAC's trading workspace yet.")
+                    }
+                }.take(3500)
+                currentTerminalText = snapshot
+                onReadUpdate(snapshot)
+            } else {
+                currentTerminalText = "Accessibility service is not connected. Enable ISAAC Accessibility in Android Settings."
             }
-            delay(1200L)
+            delay(1500L)
         }
     }
     Column(
@@ -177,7 +202,7 @@ private fun ExnessWebTerminalView(
         ) {
             Text("ISAAC EYES · AUTOMATIC SCREEN READING", color = TradingGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Refreshing accessible terminal text automatically. Password and editable fields are excluded. Chart graphics may not expose candle values.",
+                "Continuously reading this workspace's accessible text, control types and screen bounds. Password/editable fields and other apps are excluded. This is not screenshot/chart vision yet.",
                 color = TradingMuted, fontSize = 8.sp, lineHeight = 11.sp
             )
             Spacer(Modifier.height(3.dp))
