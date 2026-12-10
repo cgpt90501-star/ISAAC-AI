@@ -56,3 +56,15 @@ Headers: `Accept: application/json`, `Authorization: Bearer <read-only-token>`.
 5. Test the display over a sustained session and verify battery/network behaviour on the Galaxy A10s.
 
 Until these steps pass, the chart panel must say MT5 BRIDGE NOT CONNECTED and the signal panel must show no verified data.
+## Persistent Android monitoring
+- Press START OBSERVING only after the HTTPS endpoint and read-only token are configured.
+- The app starts a foreground `dataSync` service with an ongoing notification; STOP OBSERVING stops that service.
+- The service is read-only and does not place, modify or close orders.
+- Android battery optimization, manufacturer task management, loss of connectivity and OS foreground-service limits can still interrupt monitoring. Continuous 24/7 operation is a target to validate on the actual phone, not a guarantee.
+- On Android 15 and newer, `dataSync` foreground services have platform time limits. The user's Galaxy A10s runs Android 11, but battery management still needs device testing.
+
+## Current implementation boundary
+- The Android display renders actual M15 OHLC candles from the bridge, live bid/ask and a factual Eyes observation stream.
+- The current publisher reports market facts and always publishes `NO TRADE`; the full strategy decision engine and broker order execution are not implemented by this bridge.
+- BUY/SELL setup scores remain blank until a validated signal engine supplies them. They are confluence scores, not probabilities of profit.
+- The MQL5 publisher has not yet been compiled in MetaEditor or connected to a running VPS bridge. Do not describe the feed as live until end-to-end tests pass.
