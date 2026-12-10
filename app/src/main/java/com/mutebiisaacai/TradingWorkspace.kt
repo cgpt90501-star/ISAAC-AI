@@ -165,43 +165,20 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             TextButton(onClick = onBack) { Text("BACK", color = TradingGold, fontSize = 10.sp) }
         }
 
-        // BOX 1 — chart display. This is an embedded chart view, not a claim
-        // that the external MT5 Android app itself has been embedded.
-        TradingPanelCard(title = "01  ·  EURUSD MARKET CHART", subtitle = "TradingView chart view · broker execution remains on MT5") {
-            AndroidView(
-                modifier = Modifier.fillMaxWidth().height(255.dp).clip(RoundedCornerShape(10.dp)),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.loadsImagesAutomatically = true
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
-                        webViewClient = WebViewClient()
-                        val html = """
-                            <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-                            <style>html,body,#tv{margin:0;width:100%;height:100%;background:#081321;overflow:hidden}</style>
-                            </head><body><div id="tv"></div>
-                            <script src="https://s3.tradingview.com/tv.js"></script>
-                            <script>
-                            new TradingView.widget({
-                              "autosize":true,"symbol":"FX:EURUSD","interval":"15",
-                              "timezone":"Africa/Kampala","theme":"dark","style":"1",
-                              "locale":"en","enable_publishing":false,
-                              "hide_top_toolbar":false,"hide_legend":false,
-                              "save_image":false,"container_id":"tv",
-                              "allow_symbol_change":false,"details":false,
-                              "calendar":false,"hotlist":false,"studies":[]
-                            });
-                            </script></body></html>
-                        """.trimIndent()
-                        loadDataWithBaseURL("https://www.tradingview.com", html, "text/html", "UTF-8", null)
-                    }
+        // BOX 1 — reserve the exact chart area for broker candles.
+        TradingPanelCard(title = "01  ·  MT5 EURUSD CHART", subtitle = "Dedicated broker-chart area · EURUSD · DEMO ONLY") {
+            Box(
+                Modifier.fillMaxWidth().height(255.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF07111D)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("MT5 BRIDGE NOT CONNECTED", color = TradingGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("The live MT5 chart will appear here after the VPS bridge is installed.", color = TradingMuted, fontSize = 9.sp)
+                    Text("No substitute prices or simulated candles are displayed.", color = TradingMuted, fontSize = 9.sp)
                 }
-            )
-            Text("Chart is for visual reference. ISAAC signals require a fresh, verified MT5 demo feed.", color = TradingMuted, fontSize = 9.sp)
+            }
+            Text("This panel is reserved for verified MT5 DEMO candles. TradingView or another external chart is not presented as MT5 data.", color = TradingMuted, fontSize = 9.sp)
         }
-
         // BOX 2 — live observation and reasoning stream.
         TradingPanelCard(title = "02  ·  ISAAC EYES — LIVE OBSERVATION", subtitle = "Market reading and safety events · newest first") {
             Row(verticalAlignment = Alignment.CenterVertically) {
