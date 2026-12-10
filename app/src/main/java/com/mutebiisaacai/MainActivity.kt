@@ -33,6 +33,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -259,16 +260,15 @@ internal fun IsaacAccessibilityService.dragIsaacScreen(
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Android's branded launch screen remains visible until the first app
+        // frame is ready. It uses the same ISAAC-AI emblem and dark palette.
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         publishNotificationAction(intent)
 
         setContent {
             MaterialTheme {
                 var showWelcome by remember { mutableStateOf(true) }
-                LaunchedEffect(Unit) {
-                    delay(15_000L)
-                    showWelcome = false
-                }
                 Box(Modifier.fillMaxSize()) {
                     IsaacApp()
                     if (showWelcome) {
