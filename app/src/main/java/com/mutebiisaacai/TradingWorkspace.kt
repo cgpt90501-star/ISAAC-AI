@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -396,7 +397,7 @@ private fun TradingSettingsDialog(
                 )
             )
             Text("READ-ONLY BRIDGE TOKEN", color = TradingBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            OutlinedTextField(value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Enter bridge token") }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = TradingBlue, unfocusedBorderColor = TradingMuted))
+            OutlinedTextField(value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Enter bridge token") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = TradingBlue, unfocusedBorderColor = TradingMuted))
             Text("Use HTTPS only. The token stays in screen memory and must be entered again after restarting the app. Never enter your MT5 password.", color = TradingMuted, fontSize = 10.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("CANCEL", color = TradingMuted) }
