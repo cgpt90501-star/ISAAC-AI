@@ -154,7 +154,7 @@ private fun ExnessWebTerminalView(
         }
 
         override fun onCloseWindow(window: WebView?) {
-            if (window != null && window !== webViewHost) {
+            if (window != null && popupViews.contains(window)) {
                 webViewHost?.removeView(window)
                 popupViews.remove(window)
                 window.stopLoading()
