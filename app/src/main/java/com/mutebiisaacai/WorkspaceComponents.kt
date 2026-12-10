@@ -602,9 +602,3 @@ fun RowScope.SettingsSmallChoice(
     }
 
 }
-
-// ---------------------------------------------------------
-// MAIN ISAAC APPLICATION
-// ---------------------------------------------------------
-
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
