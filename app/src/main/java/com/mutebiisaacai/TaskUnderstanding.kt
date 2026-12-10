@@ -18,7 +18,7 @@ data class TaskUnderstanding(
  */
 object TaskUnderstandingEngine {
     fun analyze(request: String): TaskUnderstanding {
-        val text = request.lowercase().trim()
+        val text = SpokenLanguageDictionary.normalize(request)
         val research = listOf("research", "compare sources", "latest", "current information", "find evidence")
             .any { text.contains(it) }
         val video = listOf("video", "watch", "make me laugh").any { text.contains(it) }
