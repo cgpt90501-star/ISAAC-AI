@@ -46,7 +46,7 @@ class TradingDisplayInteractionTest {
         composeRule.onRoot().performTouchInput { swipeRight(startX = 5f, endX = 400f, durationMillis = 450) }
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
 
-        composeRule.onNodeWithText("BRIDGE").performClick()
+        composeRule.onNodeWithText("SETTINGS").performClick()
         composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").fetchSemanticsNode()
         composeRule.onNodeWithText("CANCEL").performClick()
 
