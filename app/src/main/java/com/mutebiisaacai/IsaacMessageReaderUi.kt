@@ -160,7 +160,26 @@ fun IsaacMessageReaderScreen(
                 enabled = enabled
             )
         }
-        Divider(color = Color(0xFF49412A), modifier = Modifier.padding(vertical = 6.dp))
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF101C2B)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("MESSAGE READER · HOT VOICE COMMANDS", color = MessageGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Say these while Hands-Free Mode is enabled:", color = Color.LightGray, fontSize = 9.sp)
+                Text("• Open WhatsApp  • Open Messages  • Read today’s messages", color = Color.White, fontSize = 10.sp)
+                Text("• Read it  • Explain it  • Reply saying …  • Ignore it", color = Color.White, fontSize = 10.sp)
+                Text("• Repeat that  • Keep quiet  • What is happening on my phone?", color = Color.White, fontSize = 10.sp)
+                Divider(color = Color(0xFF39485A))
+                Text("EMERGENCY VOICE ACTIONS · SETUP REQUIRED", color = Color(0xFFFFB56B), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("• Prepare emergency call  • Call trusted contact  • Prepare SOS location", color = Color.White, fontSize = 9.sp)
+                Text("• Turn flashlight on/off  • Sound/stop emergency alarm  • Read emergency information", color = Color.White, fontSize = 9.sp)
+                Text("SAFETY: calls, replies and location sharing require confirmation. Emergency contacts and personal emergency details must be configured first.", color = Color.LightGray, fontSize = 9.sp)
+                Text("MORE COMMANDS: battery and data status · find my phone · private mode · English/Luganda voice where supported.", color = Color.LightGray, fontSize = 9.sp)
+            }
+        }
+                Divider(color = Color(0xFF49412A), modifier = Modifier.padding(vertical = 6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("UNREAD: $unreadCount", color = MessageGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             Button(
