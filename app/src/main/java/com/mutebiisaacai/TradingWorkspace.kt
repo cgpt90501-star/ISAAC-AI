@@ -191,7 +191,7 @@ private fun ExnessWebTerminalSurface(
                     append("MT5 ACCESSIBILITY OBSERVATION · ELEMENTS: " + elements.size)
                     if (textLines.isNotEmpty()) {
                         append("\nVISIBLE TEXT")
-                        textLines.take(28).forEach { append("\\n").append(it.take(180)) }
+                        textLines.take(28).forEach { append("\n").append(it.take(180)) }
                     }
                     if (elementLines.isNotEmpty()) {
                         append("\nCONTROL POSITIONS")
