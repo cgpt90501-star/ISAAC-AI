@@ -477,7 +477,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             append(if (heartbeatFresh) "recent and monitor marked active" else "not confirmed fresh or monitor stopped")
             append(". Stored monitor status: ").append(monitorStatus).append(". ")
             append(if (tradingLinkEnabled) "Trading voice link is enabled. " else "Trading voice link is disabled. ")
-            append(snapshotContext)
+            append(if (tradingLinkEnabled) snapshotContext else "Trading status sharing is disabled in Message Reader settings.")
             append(" The current mobile trading workspace is read-only. It does not send, modify, or close orders. The available snapshot schema does not contain an open-positions list, so open broker trades cannot be verified from this app. The embedded Exness WebTerminal is not an automated-trading engine. Never claim that an order was placed or that a broker position is absent.")
         }
         updateNotice("Preparing an answer about ISAAC-AI")

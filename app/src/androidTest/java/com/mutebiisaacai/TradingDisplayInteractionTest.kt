@@ -61,7 +61,8 @@ class TradingDisplayInteractionTest {
         composeRule.onRoot().performTouchInput { swipeRight(startX = 5f, endX = 400f, durationMillis = 450) }
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
 
-        composeRule.onNodeWithText("SETTINGS").performClick()
+        composeRule.onNodeWithText("⋮").performClick()
+        composeRule.onNodeWithText("Trading bridge settings").performClick()
         composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").fetchSemanticsNode()
         composeRule.onNodeWithText("CANCEL").performClick()
 
@@ -70,7 +71,8 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("CANCEL").performClick()
 
         // Configure a test endpoint and token, then verify Start and Stop.
-        composeRule.onNodeWithText("SETTINGS").performClick()
+        composeRule.onNodeWithText("⋮").performClick()
+        composeRule.onNodeWithText("Trading bridge settings").performClick()
         composeRule.onNodeWithTag("trading-bridge-url").performTextInput("https://127.0.0.1:8765")
         composeRule.onNodeWithTag("trading-bridge-token").performTextInput("12345678901234567890123456789012")
         composeRule.onNodeWithText("SAVE").performClick()
