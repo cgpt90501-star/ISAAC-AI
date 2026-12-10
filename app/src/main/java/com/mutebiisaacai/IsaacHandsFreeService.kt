@@ -776,9 +776,13 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                 val type = parsed.optString("type", "UNCLEAR").uppercase(Locale.ROOT)
                 val confidence = parsed.optDouble("confidence", 0.0)
                 val command = SpokenLanguageDictionary.normalize(parsed.optString("command", ""))
+                val containsSensitiveAction = Regex(
+                    "\\b(delete|erase|remove|clear|overwrite|replace original|publish|share|send|reply|pay|purchase|buy|sell|trade|order|transfer|change settings|change permissions)\\b"
+                ).containsMatchIn(command)
+                val safeTaskCommand = command.startsWith("do this task") && !containsSensitiveAction
                 val allowed = command.startsWith("open ") ||
                     command in setOf("read message", "explain message", "check isaac app", "continue task", "stop task") ||
-                    command.startsWith("do this task")
+                    safeTaskCommand
                 when {
                     type == "COMMAND" && confidence >= 0.82 && allowed -> handleCommand(command, allowAiInterpretation = false)
                     type == "QUESTION" -> answerIsaacQuestion(spoken)
