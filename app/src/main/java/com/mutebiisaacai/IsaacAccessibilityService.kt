@@ -305,7 +305,13 @@ class IsaacAccessibilityService : AccessibilityService() {
                     val fieldState = buildString {
                         append("EDITABLE FIELD")
                         if (node.isFocused) append(" (FOCUSED)")
-                        if (node.isPassword) append(" (PASSWORD - DO NOT READ OR TYPE)")
+                        if (node.isPassword) {
+                            append(" (PASSWORD - DO NOT READ OR TYPE)")
+                        } else if (!node.text.isNullOrBlank()) {
+                            // Reveal only whether a safe field contains text,
+                            // never the typed value itself.
+                            append(" (HAS TEXT)")
+                        }
                     }
                     collected.add(fieldState)
                 }
