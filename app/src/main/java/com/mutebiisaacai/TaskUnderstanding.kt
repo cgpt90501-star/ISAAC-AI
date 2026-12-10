@@ -52,7 +52,7 @@ object TaskUnderstandingEngine {
             phoneAction -> TaskComplexity.MODERATE
             else -> TaskComplexity.SIMPLE
         }
-        val needsEvidence = research || media || text.contains("compare") || text.contains("best ")
+        val needsEvidence = research || media || interactiveGame || text.contains("compare") || text.contains("best ")
         val capabilities = buildSet {
             if (phoneAction || interactiveGame) add(TaskCapability.PHONE_CONTROL)
             if (question || !phoneAction || complexity == TaskComplexity.DEEP) add(TaskCapability.CLOUD_REASONING)
