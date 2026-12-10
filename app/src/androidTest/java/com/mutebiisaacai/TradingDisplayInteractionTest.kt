@@ -42,7 +42,7 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertExists()
 
         // Start without a bridge must open settings, not pretend to monitor.
-        composeRule.onNodeWithText("START OBSERVING").performClick()
+        composeRule.onNodeWithText("START OBSERVING", substring = true).performClick()
         composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").assertExists()
         composeRule.onNodeWithText("CANCEL").performClick()
 
@@ -53,11 +53,11 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("SAVE").performClick()
         composeRule.onNodeWithText("START OBSERVING").performClick()
         composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithText("STOP OBSERVING").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("STOP OBSERVING", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("STOP OBSERVING").performClick()
+        composeRule.onNodeWithText("STOP OBSERVING", substring = true).performClick()
         composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithText("START OBSERVING").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("START OBSERVING", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
 
         composeRule.onNodeWithText("BACK").performClick()
