@@ -778,7 +778,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                 val command = SpokenLanguageDictionary.normalize(parsed.optString("command", ""))
                 val allowed = command.startsWith("open ") ||
                     command in setOf("read message", "explain message", "check isaac app", "continue task", "stop task") ||
-                    command.startsWith("do this task:")
+                    command.startsWith("do this task")
                 when {
                     type == "COMMAND" && confidence >= 0.82 && allowed -> handleCommand(command, allowAiInterpretation = false)
                     type == "QUESTION" -> answerIsaacQuestion(spoken)
