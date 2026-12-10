@@ -267,7 +267,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Balance  ${snapshot?.balance?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"} ${snapshot?.accountCurrency.orEmpty()}", color = Color.White, fontSize = 9.sp)
                 Text("Equity  ${snapshot?.equity?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 9.sp)
-                Text("P/L  ${snapshot?.floatingProfit?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"}", color = if ((snapshot?.floatingProfit ?: 0.0) >= 0.0) TradingGreen else TradingRed, fontSize = 9.sp)
+                Text("Float P/L  ${snapshot?.floatingProfit?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"}", color = if ((snapshot?.floatingProfit ?: 0.0) >= 0.0) TradingGreen else TradingRed, fontSize = 9.sp)
             }
             Spacer(Modifier.height(5.dp))
             Text(
