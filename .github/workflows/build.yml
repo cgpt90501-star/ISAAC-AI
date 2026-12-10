@@ -40,7 +40,7 @@ jobs:
           fi
           echo "Groq API key is configured."
 
-      - name: Build APK with automatic retries
+      - name: Test MT5 bridge validation\n        run: python -m unittest discover -s bridge -p "test_*.py"\n\n      - name: Build APK with automatic retries
         env:
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
         run: |
