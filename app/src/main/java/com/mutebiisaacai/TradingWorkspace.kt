@@ -1,0 +1,417 @@
+package com.mutebi.isaacai
+
+import android.content.Context
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+private val TradingBg = Color(0xFF050B14)
+private val TradingPanel = Color(0xFF101B2A)
+private val TradingBlue = Color(0xFF43B9F5)
+private val TradingGold = Color(0xFFFFD36A)
+private val TradingGreen = Color(0xFF20C77A)
+private val TradingRed = Color(0xFFFF5364)
+private val TradingMuted = Color(0xFF9BAFC4)
+
+private data class TradingSnapshot(
+    val symbol: String,
+    val bid: Double,
+    val ask: Double,
+    val serverTimeMs: Long,
+    val buyScore: Int?,
+    val sellScore: Int?,
+    val signalLabel: String,
+    val signalReason: String,
+    val observations: List<String>
+) {
+    val spreadPips: Double get() = ((ask - bid) * 10000.0).coerceAtLeast(0.0)
+}
+
+private sealed class TradingFeedState {
+    data object NotConfigured : TradingFeedState()
+    data object Connecting : TradingFeedState()
+    data class Connected(val snapshot: TradingSnapshot) : TradingFeedState()
+    data class Error(val message: String) : TradingFeedState()
+}
+
+private val tradingHttpClient = OkHttpClient.Builder()
+    .connectTimeout(3, TimeUnit.SECONDS)
+    .readTimeout(3, TimeUnit.SECONDS)
+    .writeTimeout(3, TimeUnit.SECONDS)
+    .build()
+
+/**
+ * Dedicated second display inside the existing ISAAC workspace.
+ * No chat composer or voice command is used here. The bridge is read-only:
+ * this screen cannot place orders. Order execution remains a separately gated
+ * MT5-side capability and is deliberately not enabled by this display.
+ */
+@Composable
+fun IsaacTradingWorkspace(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences("isaac_trading_display", Context.MODE_PRIVATE)
+    }
+    var bridgeUrl by remember { mutableStateOf(prefs.getString("bridge_url", "") ?: "") }
+    var showSettings by remember { mutableStateOf(false) }
+    var monitoring by remember { mutableStateOf(false) }
+    var feedState by remember { mutableStateOf<TradingFeedState>(TradingFeedState.NotConfigured) }
+    var lastUpdate by remember { mutableStateOf("No broker data received") }
+    var activity by remember {
+        mutableStateListOf("Trading display ready.", "Waiting for the MT5 demo bridge.")
+    }
+
+    fun addActivity(line: String) {
+        if (activity.lastOrNull() != line) {
+            activity.add(0, line)
+            while (activity.size > 60) activity.removeAt(activity.lastIndex)
+        }
+    }
+
+    LaunchedEffect(monitoring, bridgeUrl) {
+        if (!monitoring) return@LaunchedEffect
+        if (bridgeUrl.isBlank()) {
+            feedState = TradingFeedState.NotConfigured
+            addActivity("Observer started — MT5 bridge URL is not configured. No live signal is available.")
+            return@LaunchedEffect
+        }
+        addActivity("Observer started — connecting to the configured MT5 bridge.")
+        while (isActive && monitoring) {
+            feedState = TradingFeedState.Connecting
+            val result = withContext(Dispatchers.IO) { fetchTradingSnapshot(bridgeUrl) }
+            when (result) {
+                is TradingFeedState.Connected -> {
+                    val age = System.currentTimeMillis() - result.snapshot.serverTimeMs
+                    if (result.snapshot.symbol != "EURUSD" || age !in 0..10_000L) {
+                        feedState = TradingFeedState.Error(
+                            if (result.snapshot.symbol != "EURUSD") "Wrong symbol. EURUSD only." else "Stale or future market data. Signals disabled."
+                        )
+                        addActivity("Safety gate: rejected invalid symbol or stale market data.")
+                    } else {
+                        feedState = result
+                        lastUpdate = "Updated " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                            .format(java.util.Date(result.snapshot.serverTimeMs))
+                        result.snapshot.observations.take(4).forEach { addActivity(it) }
+                    }
+                }
+                is TradingFeedState.Error -> {
+                    feedState = result
+                    addActivity("MT5 bridge unavailable: ${result.message}")
+                }
+                else -> feedState = result
+            }
+            delay(1000L)
+        }
+    }
+
+    val snapshot = (feedState as? TradingFeedState.Connected)?.snapshot
+    val feedLabel = when {
+        !monitoring -> "STOPPED"
+        feedState is TradingFeedState.NotConfigured -> "WAITING FOR MT5 BRIDGE"
+        feedState is TradingFeedState.Connecting -> "CONNECTING"
+        feedState is TradingFeedState.Connected -> "LIVE · DEMO FEED"
+        else -> "FEED ERROR · SIGNALS DISABLED"
+    }
+    val feedColor = when {
+        !monitoring -> TradingMuted
+        feedState is TradingFeedState.Connected -> TradingGreen
+        feedState is TradingFeedState.Error -> TradingRed
+        else -> TradingGold
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(TradingBg)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("ISAAC-AI  /  TRADING DESK", color = TradingGold, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                Text("EURUSD ONLY  ·  DEMO MODE", color = TradingMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+            TextButton(onClick = { showSettings = true }) { Text("SETTINGS", color = TradingBlue, fontSize = 10.sp) }
+            TextButton(onClick = onBack) { Text("BACK", color = TradingGold, fontSize = 10.sp) }
+        }
+
+        // BOX 1 — chart display. This is an embedded chart view, not a claim
+        // that the external MT5 Android app itself has been embedded.
+        TradingPanelCard(title = "01  ·  EURUSD MARKET CHART", subtitle = "TradingView chart view · broker execution remains on MT5") {
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().height(255.dp).clip(RoundedCornerShape(10.dp)),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.loadsImagesAutomatically = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        webViewClient = WebViewClient()
+                        val html = """
+                            <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+                            <style>html,body,#tv{margin:0;width:100%;height:100%;background:#081321;overflow:hidden}</style>
+                            </head><body><div id="tv"></div>
+                            <script src="https://s3.tradingview.com/tv.js"></script>
+                            <script>
+                            new TradingView.widget({
+                              "autosize":true,"symbol":"FX:EURUSD","interval":"15",
+                              "timezone":"Africa/Kampala","theme":"dark","style":"1",
+                              "locale":"en","enable_publishing":false,
+                              "hide_top_toolbar":false,"hide_legend":false,
+                              "save_image":false,"container_id":"tv",
+                              "allow_symbol_change":false,"details":false,
+                              "calendar":false,"hotlist":false,"studies":[]
+                            });
+                            </script></body></html>
+                        """.trimIndent()
+                        loadDataWithBaseURL("https://www.tradingview.com", html, "text/html", "UTF-8", null)
+                    }
+                }
+            )
+            Text("Chart is for visual reference. ISAAC signals require a fresh, verified MT5 demo feed.", color = TradingMuted, fontSize = 9.sp)
+        }
+
+        // BOX 2 — live observation and reasoning stream.
+        TradingPanelCard(title = "02  ·  ISAAC EYES — LIVE OBSERVATION", subtitle = "Market reading and safety events · newest first") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(feedColor))
+                Spacer(Modifier.width(6.dp))
+                Text(feedLabel, color = feedColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text(lastUpdate, color = TradingMuted, fontSize = 9.sp)
+            }
+            Spacer(Modifier.height(7.dp))
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = 90.dp, max = 185.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                activity.take(24).forEach { line ->
+                    Text("›  $line", color = Color(0xFFDCE8F5), fontSize = 10.sp, lineHeight = 14.sp)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (monitoring) {
+                            monitoring = false
+                            feedState = if (bridgeUrl.isBlank()) TradingFeedState.NotConfigured else TradingFeedState.Error("Monitoring stopped by user.")
+                            addActivity("Observer stopped by user.")
+                        } else {
+                            monitoring = true
+                            addActivity("Start requested. Checking demo feed and data freshness.")
+                        }
+                    },
+                    modifier = Modifier.weight(1f).height(43.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (monitoring) TradingRed else TradingGreen,
+                        contentColor = Color(0xFF06111D)
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(if (monitoring) "■  STOP OBSERVING" else "▶  START OBSERVING", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                OutlinedButton(onClick = { showSettings = true }, modifier = Modifier.height(43.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = TradingBlue)) {
+                    Text("BRIDGE", fontSize = 10.sp)
+                }
+            }
+        }
+
+        // BOX 3 — compact signal panel. Scores are confluence scores, never
+        // presented as a probability of profit. Missing feed means no score.
+        TradingPanelCard(title = "03  ·  SIGNAL & RISK PANEL", subtitle = "Confluence score is not a win probability") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SignalScoreCard(
+                    modifier = Modifier.weight(1f),
+                    label = "BUY",
+                    score = snapshot?.buyScore,
+                    color = TradingGreen
+                )
+                SignalScoreCard(
+                    modifier = Modifier.weight(1f),
+                    label = "SELL",
+                    score = snapshot?.sellScore,
+                    color = TradingRed
+                )
+            }
+            Spacer(Modifier.height(7.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Bid  ${snapshot?.bid?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 10.sp)
+                Text("Ask  ${snapshot?.ask?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 10.sp)
+                Text("Spread  ${snapshot?.spreadPips?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"} p", color = TradingGold, fontSize = 10.sp)
+            }
+            Spacer(Modifier.height(5.dp))
+            Text(
+                snapshot?.let { "${it.signalLabel}: ${it.signalReason}" } ?: "NO VERIFIED SIGNAL — waiting for fresh EURUSD demo data.",
+                color = TradingMuted,
+                fontSize = 10.sp,
+                lineHeight = 14.sp
+            )
+            Text("No orders can be placed from this screen. Strategy and risk gates must be validated before execution is enabled.", color = TradingGold, fontSize = 9.sp)
+        }
+        Spacer(Modifier.height(4.dp))
+    }
+
+    if (showSettings) {
+        TradingSettingsDialog(
+            initialUrl = bridgeUrl,
+            onSave = {
+                bridgeUrl = it.trim().trimEnd('/')
+                prefs.edit().putString("bridge_url", bridgeUrl).apply()
+                feedState = if (bridgeUrl.isBlank()) TradingFeedState.NotConfigured else TradingFeedState.Connecting
+                addActivity(if (bridgeUrl.isBlank()) "MT5 bridge URL cleared." else "MT5 bridge endpoint saved.")
+                showSettings = false
+            },
+            onDismiss = { showSettings = false }
+        )
+    }
+}
+
+@Composable
+private fun TradingPanelCard(
+    title: String,
+    subtitle: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(15.dp))
+            .background(TradingPanel)
+            .border(1.dp, Color(0xFF263C55), RoundedCornerShape(15.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(title, color = TradingGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp)
+        Text(subtitle, color = TradingMuted, fontSize = 9.sp)
+        content()
+    }
+}
+
+@Composable
+private fun SignalScoreCard(modifier: Modifier, label: String, score: Int?, color: Color) {
+    Column(
+        modifier.clip(RoundedCornerShape(11.dp))
+            .background(color.copy(alpha = 0.10f))
+            .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(label, color = color, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+        Text(score?.let { "$it%" } ?: "—", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Text(if (score == null) "NO VERIFIED DATA" else "SETUP SCORE", color = TradingMuted, fontSize = 8.sp)
+    }
+}
+
+@Composable
+private fun TradingSettingsDialog(
+    initialUrl: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var url by remember(initialUrl) { mutableStateOf(initialUrl) }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF101B2A)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("TRADING DISPLAY SETTINGS", color = TradingGold, fontWeight = FontWeight.ExtraBold)
+            Text("MT5 DEMO BRIDGE ENDPOINT", color = TradingBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("https://your-secure-bridge.example") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                    focusedBorderColor = TradingBlue, unfocusedBorderColor = TradingMuted,
+                    focusedLabelColor = TradingBlue, unfocusedLabelColor = TradingMuted
+                )
+            )
+            Text("The bridge must provide a fresh EURUSD DEMO snapshot. Leave blank until the MT5 VPS bridge is deployed. No trading credentials belong in this field.", color = TradingMuted, fontSize = 10.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("CANCEL", color = TradingMuted) }
+                TextButton(onClick = { onSave(url) }) { Text("SAVE", color = TradingGold, fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+}
+
+private suspend fun fetchTradingSnapshot(baseUrl: String): TradingFeedState {
+    return try {
+        val request = Request.Builder()
+            .url(baseUrl.trimEnd('/') + "/api/mt5/snapshot?symbol=EURUSD")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        val jsonText = withContext(Dispatchers.IO) {
+            tradingHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
+                response.body?.string() ?: throw IllegalStateException("Empty bridge response")
+            }
+        }
+        val json = JSONObject(jsonText)
+        val symbol = json.optString("symbol", "")
+        val bid = json.optDouble("bid", Double.NaN)
+        val ask = json.optDouble("ask", Double.NaN)
+        val timestamp = json.optLong("timestamp_ms", 0L)
+        if (symbol != "EURUSD" || !bid.isFinite() || !ask.isFinite() || ask < bid || timestamp <= 0L) {
+            throw IllegalStateException("Invalid EURUSD snapshot fields")
+        }
+        val signal = json.optJSONObject("signal")
+        val observationsJson = json.optJSONArray("observations")
+        val observations = buildList {
+            if (observationsJson != null) {
+                for (i in 0 until minOf(observationsJson.length(), 12)) {
+                    val value = observationsJson.optString(i).trim()
+                    if (value.isNotBlank()) add(value.take(240))
+                }
+            }
+        }
+        TradingFeedState.Connected(
+            TradingSnapshot(
+                symbol = symbol,
+                bid = bid,
+                ask = ask,
+                serverTimeMs = timestamp,
+                buyScore = signal?.let { if (it.has("buy_score")) it.optInt("buy_score").coerceIn(0, 100) else null },
+                sellScore = signal?.let { if (it.has("sell_score")) it.optInt("sell_score").coerceIn(0, 100) else null },
+                signalLabel = signal?.optString("label", "NO TRADE") ?: "NO TRADE",
+                signalReason = signal?.optString("reason", "No complete setup") ?: "No complete setup",
+                observations = observations
+            )
+        )
+    } catch (e: Exception) {
+        TradingFeedState.Error(e.message ?: "Connection failed")
+    }
+}
