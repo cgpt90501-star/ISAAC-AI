@@ -457,3 +457,71 @@ class IsaacNotificationListenerService : NotificationListenerService() {
         super.onDestroy()
     }
 }
+
+/**
+ * Private, same-app bridge between Message Reader voice commands and the
+ * Working Space task coordinator. Commands are persisted until the activity
+ * consumes them, so a voice request is not lost while ISAAC-AI is opening.
+ */
+data class IsaacReaderTaskCommand(
+    val id: String,
+    val action: String,
+    val instruction: String
+)
+
+object IsaacMessageReaderTaskBridge {
+    const val ACTION_COMMAND = "com.mutebi.isaacai.MESSAGE_READER_TASK_COMMAND"
+    const val ACTION_STATUS = "com.mutebi.isaacai.MESSAGE_READER_TASK_STATUS"
+    const val EXTRA_ACTION = "isaac_reader_task_action"
+    const val EXTRA_INSTRUCTION = "isaac_reader_task_instruction"
+    const val EXTRA_STATUS = "isaac_reader_task_status"
+
+    private const val PREFS = "isaac_message_reader_task_bridge"
+    private const val KEY_ID = "pending_id"
+    private const val KEY_ACTION = "pending_action"
+    private const val KEY_INSTRUCTION = "pending_instruction"
+
+    fun enqueue(context: Context, action: String, instruction: String = "") {
+        val app = context.applicationContext
+        val id = System.currentTimeMillis().toString() + "_" + System.nanoTime().toString()
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_ID, id)
+            .putString(KEY_ACTION, action.trim().uppercase(Locale.ROOT))
+            .putString(KEY_INSTRUCTION, instruction.trim().take(1200))
+            .commit()
+        app.sendBroadcast(
+            Intent(ACTION_COMMAND)
+                .setPackage(app.packageName)
+                .putExtra(EXTRA_ACTION, action.trim().uppercase(Locale.ROOT))
+                .putExtra(EXTRA_INSTRUCTION, instruction.trim().take(1200))
+                .putExtra("request_id", id)
+        )
+    }
+
+    fun consume(context: Context): IsaacReaderTaskCommand? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val action = prefs.getString(KEY_ACTION, null)?.trim().orEmpty()
+        if (action.isBlank()) return null
+        val command = IsaacReaderTaskCommand(
+            id = prefs.getString(KEY_ID, "").orEmpty(),
+            action = action,
+            instruction = prefs.getString(KEY_INSTRUCTION, "").orEmpty()
+        )
+        prefs.edit()
+            .remove(KEY_ID)
+            .remove(KEY_ACTION)
+            .remove(KEY_INSTRUCTION)
+            .commit()
+        return command
+    }
+
+    fun announceStatus(context: Context, message: String) {
+        if (message.isBlank()) return
+        context.applicationContext.sendBroadcast(
+            Intent(ACTION_STATUS)
+                .setPackage(context.packageName)
+                .putExtra(EXTRA_STATUS, message.take(1600))
+        )
+    }
+}
+
