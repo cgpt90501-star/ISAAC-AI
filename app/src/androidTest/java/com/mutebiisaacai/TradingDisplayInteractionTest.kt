@@ -55,7 +55,7 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithTag("trading-bridge-url").performTextInput("https://127.0.0.1:8765")
         composeRule.onNodeWithTag("trading-bridge-token").performTextInput("12345678901234567890123456789012")
         composeRule.onNodeWithText("SAVE").performClick()
-        composeRule.onNodeWithText("START OBSERVING").performClick()
+        composeRule.onNodeWithText("START OBSERVING", substring = true).performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("STOP OBSERVING", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
