@@ -468,7 +468,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             return
         }
         val query = spokenRequest
-            .replace(Regex("(?i)^(?:i want to |please )?(?:listen to |play )"), "")
+            .replace(Regex("(?i)^(?:i want to |i would like to |please )?(?:listen(?: to)? |play )"), "")
             .replace(Regex("(?i)\\b(from|using) (?:my )?(?:play store|google play store)\\b"), "")
             .replace(Regex("(?i)\\b(music|songs|song)\\b"), "")
             .trim()
@@ -624,14 +624,11 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             return
         }
 
-        val appLaunchCommands = setOf(
-            "open whatsapp", "launch whatsapp", "go to whatsapp",
-            "open whatsapp business", "launch whatsapp business",
-            "open messages", "open sms", "launch messages", "go to messages"
-        )
+        val isAppLaunchCommand = command.startsWith("open ") ||
+            command.startsWith("launch ") || command.startsWith("go to ")
         if (iphoneLauncherIsActive &&
             !launcherPreferences.getBoolean("iphone_launcher_voice_open_apps", true) &&
-            command in appLaunchCommands
+            isAppLaunchCommand
         ) {
             finish("Boss, voice app launching is disabled in the launcher. Enable it in Voice & Smart Control, or open the app by tapping its icon.")
             return
@@ -642,7 +639,8 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             ?: IsaacMessageReaderStore.latestUnread()
 
         when {
-            command.contains("play") && (command.contains("music") || command.contains("song") || command.contains("songs") || command.contains("listen")) ->
+            (command.contains("listen") || command.contains("music") || command.contains("song") ||
+                (command.startsWith("play ") && !command.startsWith("play store"))) ->
                 playMusicSearch(spoken)
             command in listOf("pause music", "pause the music", "stop music", "stop the music") ->
                 sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE, "Music paused, boss.")
