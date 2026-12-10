@@ -51,6 +51,7 @@ class TaskUnderstandingTest {
         assertEquals("open whatsapp", SpokenLanguageDictionary.normalize("Please can you go inside Whats App for me"))
         assertEquals("read message", SpokenLanguageDictionary.normalize("What did he say"))
         assertEquals("check isaac app", SpokenLanguageDictionary.normalize("Check my Isaac app"))
+        assertEquals("open whatsapp", SpokenLanguageDictionary.normalize("You open for me Whats App"))
     }
 
     @Test fun helpMeEditVideoUsesMultimodalAndPhoneControlCapabilities() {
