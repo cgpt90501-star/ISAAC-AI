@@ -104,6 +104,18 @@ private fun ExnessWebTerminalView(
                 settings.safeBrowsingEnabled = true
             }
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+
+            // Request the desktop MT5 terminal layout while keeping touch interaction.
+            settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+
+            // Allow pinch zoom; the workspace also exposes explicit +/- controls.
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+
+            // Keep normal terminal navigation inside this WebView, never launch Chrome.
             webViewClient = WebViewClient()
             webChromeClient = WebChromeClient()
             loadUrl(EXNESS_MT5_WEBTERMINAL_URL)
@@ -137,10 +149,23 @@ private fun ExnessWebTerminalView(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(Modifier.weight(1f)) {
-                Text("EXNESS MT5 · IN-WORKSPACE TERMINAL", color = TradingGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Sign in on the official Exness page · demo account first", color = TradingMuted, fontSize = 9.sp)
+                Text("METATRADER 5 · WEBTERMINAL", color = TradingGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Exness-hosted MT5 · choose MT5 at login · demo first", color = TradingMuted, fontSize = 9.sp)
             }
-            TextButton(onClick = onClose) { Text("BACK TO DESK", color = TradingBlue, fontSize = 10.sp) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { webView.zoomOut() }) {
+                    Text("−", color = TradingBlue, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { webView.zoomIn() }) {
+                    Text("+", color = TradingBlue, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { webView.reload() }) {
+                    Text("RELOAD", color = TradingMuted, fontSize = 9.sp)
+                }
+                TextButton(onClick = onClose) {
+                    Text("BACK TO DESK", color = TradingBlue, fontSize = 10.sp)
+                }
+            }
         }
         AndroidView(
             factory = { webView },
