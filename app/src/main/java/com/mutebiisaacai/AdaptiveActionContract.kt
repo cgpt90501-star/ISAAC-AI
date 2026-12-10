@@ -65,6 +65,7 @@ internal object AdaptiveActionContract {
         val value = message.trim()
         val prefixes = listOf(
             "TASK IN PROGRESS",
+            "TASK STEP",
             "Opening",
             "Asking Android",
             "THINKING:",
