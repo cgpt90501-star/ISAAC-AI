@@ -32,7 +32,7 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
 
         composeRule.onNodeWithText("BRIDGE").performClick()
-        composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").performClick()
+        composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").fetchSemanticsNode()
         composeRule.onNodeWithText("CANCEL").performClick()
 
         // Start without a bridge must open settings, not pretend to monitor.
