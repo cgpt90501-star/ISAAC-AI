@@ -49,7 +49,10 @@ class MessageReaderInteractionTest {
         assertTrue(result.report.contains("ISAAC-AI QUICK CHECKUP"))
         assertTrue(result.report.contains("Trading Display settings and trading behaviour were not inspected or changed."))
         assertTrue(result.report.contains("GitHub sync: not configured"))
-        assertTrue(File(activity.filesDir, result.logFileName).exists())
+        val log = File(activity.filesDir, result.logFileName)
+        assertTrue(log.exists())
+        assertTrue(log.readText().contains("APP_CHECKUP_REPORT"))
+        assertTrue(log.readText().contains("Notification access"))
         assertEquals("unchanged", tradingPrefs.getString("message_reader_checkup_test_marker", null))
     }
 }
