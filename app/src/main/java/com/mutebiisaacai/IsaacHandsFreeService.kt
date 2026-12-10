@@ -755,7 +755,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             finish("Yes boss, I am here. What would you like to know?")
             return
         }
-        val command = spoken.lowercase(Locale.getDefault()).trim()
+        val command = SpokenLanguageDictionary.normalize(spoken)
         if (command in listOf("stop listening", "turn off hands free", "turn off hands-free", "disable hands free", "disable hands-free")) {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, false).apply()
             listeningEnabled = false
