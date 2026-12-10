@@ -120,7 +120,10 @@ private fun ExnessWebTerminalView(
         // Password/editable fields are excluded by the accessibility reader.
         while (isActive) {
             val visibleText = IsaacAccessibilityService.instance?.getTradingScreenText()
-            if (!visibleText.isNullOrBlank()) {\n                currentTerminalText = visibleText\n                onReadUpdate(visibleText)\n            }
+            if (!visibleText.isNullOrBlank()) {
+                currentTerminalText = visibleText
+                onReadUpdate(visibleText)
+            }
             delay(1200L)
         }
     }
@@ -154,7 +157,7 @@ private fun ExnessWebTerminalView(
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                IsaacTerminalTextPlaceholder,
+                currentTerminalText.take(700),
                 color = Color(0xFFDCE8F5), fontSize = 8.sp, maxLines = 3
             )
         }
