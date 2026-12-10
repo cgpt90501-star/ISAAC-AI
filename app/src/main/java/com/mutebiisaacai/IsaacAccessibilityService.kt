@@ -11,6 +11,25 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
+/**
+ * One visible, non-sensitive element exposed by Android Accessibility.
+ * Bounds are absolute screen pixels from getBoundsInScreen().
+ */
+data class TradingScreenElement(
+    val label: String,
+    val text: String?,
+    val description: String?,
+    val className: String?,
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+    val clickable: Boolean,
+    val enabled: Boolean,
+    val selected: Boolean,
+    val focused: Boolean
+)
+
 class IsaacAccessibilityService : AccessibilityService() {
 
     companion object {
@@ -137,6 +156,91 @@ class IsaacAccessibilityService : AccessibilityService() {
             }
         } catch (_: Exception) {
             // The page can update while accessibility nodes are being traversed.
+        }
+    }
+
+    /**
+     * Return a bounded structural snapshot of ISAAC's own trading workspace.
+     * The MT5 WebTerminal is embedded in this app, so its WebView accessibility
+     * tree belongs to this package. Other application windows are deliberately
+     * excluded to avoid reading unrelated apps into the trading display.
+     *
+     * Editable and password nodes are never copied. This is structural
+     * Accessibility evidence only; it is not screenshot/chart vision.
+     */
+    fun getTradingScreenElements(maxElements: Int = 160): List<TradingScreenElement> {
+        val roots = getApplicationWindowRoots()
+        val ownRoots = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            roots.forEach { root ->
+                if (root.packageName?.toString() == packageName) {
+                    ownRoots.add(root)
+                } else {
+                    releaseNode(root)
+                }
+            }
+            if (ownRoots.isEmpty()) return emptyList()
+
+            val elements = mutableListOf<TradingScreenElement>()
+            ownRoots.forEach { root ->
+                collectTradingElements(root, elements, maxElements.coerceIn(1, 300))
+            }
+            return elements.distinctBy {
+                listOf(it.label, it.left, it.top, it.right, it.bottom, it.className).joinToString("|")
+            }.take(maxElements.coerceIn(1, 300))
+        } catch (_: Exception) {
+            return emptyList()
+        } finally {
+            ownRoots.forEach { root -> releaseNode(root) }
+        }
+    }
+
+    private fun collectTradingElements(
+        node: AccessibilityNodeInfo?,
+        output: MutableList<TradingScreenElement>,
+        limit: Int
+    ) {
+        if (node == null || output.size >= limit) return
+        try {
+            if (node.isVisibleToUser && !node.isEditable && !node.isPassword) {
+                val text = node.text?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                val description = node.contentDescription?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                if (text != null || description != null || (node.isClickable && node.isEnabled)) {
+                    val bounds = Rect()
+                    node.getBoundsInScreen(bounds)
+                    val className = node.className?.toString()
+                    val label = text ?: description ?: className?.substringAfterLast('.') ?: "Interactive element"
+                    if (bounds.width() > 0 && bounds.height() > 0) {
+                        output.add(
+                            TradingScreenElement(
+                                label = label.take(160),
+                                text = text?.take(300),
+                                description = description?.take(300),
+                                className = className?.take(160),
+                                left = bounds.left,
+                                top = bounds.top,
+                                right = bounds.right,
+                                bottom = bounds.bottom,
+                                clickable = node.isClickable,
+                                enabled = node.isEnabled,
+                                selected = node.isSelected,
+                                focused = node.isFocused
+                            )
+                        )
+                    }
+                }
+            }
+            for (index in 0 until node.childCount) {
+                if (output.size >= limit) break
+                val child = node.getChild(index) ?: continue
+                try {
+                    collectTradingElements(child, output, limit)
+                } finally {
+                    releaseNode(child)
+                }
+            }
+        } catch (_: Exception) {
+            // WebTerminal content can change while Android exposes its node tree.
         }
     }
 
