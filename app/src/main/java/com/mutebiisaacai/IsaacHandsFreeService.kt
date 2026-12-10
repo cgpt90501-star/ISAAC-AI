@@ -746,7 +746,54 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun handleCommand(raw: String) {
+    /**
+     * Cloud language-understanding fallback for spoken phrases that the
+     * offline phrase dictionary cannot confidently normalize. The model may
+     * classify a request, but it cannot invent permission or bypass local
+     * command gates. Replies, trading actions, purchases, deletion and
+     * settings changes are deliberately excluded from this fallback.
+     */
+    private fun interpretSpokenCommand(spoken: String) {
+        cancelRecognition()
+        updateNotice("Understanding your words")
+        networkExecutor.execute {
+            val parsed = try {
+                val messages = JSONArray()
+                    .put(JSONObject().put("role", "system").put("content",
+                        "You are a speech-intent interpreter for a Ugandan user who may speak English with grammar mistakes, missing words, unusual word order, or mixed phrasing. Understand the intended meaning; do not criticize or correct the speaker. Return exactly one JSON object with keys type, command, confidence. type must be COMMAND, QUESTION, or UNCLEAR. If it is clearly a normal information question, use QUESTION. If it is clearly one of these simple user-requested commands, use COMMAND and rewrite it as one short direct command: open <app name>; read message; explain message; check isaac app; continue task; stop task; or do this task: <faithful short description> for an explicitly requested multi-step phone task. Never infer a missing recipient or message. Never create a reply or send a message. Never convert an unclear request into an action. For trading, financial transactions, purchases, deleting files, changing settings or permissions, or any potentially destructive action, use UNCLEAR. If unsure, use UNCLEAR. confidence is a number from 0 to 1. command must be empty unless type is COMMAND. Output JSON only."
+                    ))
+                    .put(JSONObject().put("role", "user").put("content", spoken))
+                val raw = requestGroq(messages, 160)
+                val start = raw.indexOf('{')
+                val end = raw.lastIndexOf('}')
+                if (start < 0 || end <= start) throw IllegalStateException("No structured intent returned.")
+                JSONObject(raw.substring(start, end + 1))
+            } catch (_: Exception) {
+                JSONObject().put("type", "UNCLEAR").put("command", "").put("confidence", 0.0)
+            }
+            handler.post {
+                if (!listeningEnabled) return@post
+                val type = parsed.optString("type", "UNCLEAR").uppercase(Locale.ROOT)
+                val confidence = parsed.optDouble("confidence", 0.0)
+                val command = SpokenLanguageDictionary.normalize(parsed.optString("command", ""))
+                val allowed = command.startsWith("open ") ||
+                    command in setOf("read message", "explain message", "check isaac app", "continue task", "stop task") ||
+                    command.startsWith("do this task:")
+                when {
+                    type == "COMMAND" && confidence >= 0.82 && allowed -> handleCommand(command, allowAiInterpretation = false)
+                    type == "QUESTION" -> answerIsaacQuestion(spoken)
+                    else -> finish("Boss, I want to make sure I understood you correctly. Please say that another way, or tell me the app or action you mean. I will not guess and tap the wrong thing.")
+                }
+            }
+        }
+    }
+
+    private fun isLikelyInformationQuestion(spoken: String): Boolean {
+        val value = spoken.trim().lowercase(Locale.ROOT)
+        return Regex("^(what|why|how|when|where|who|which|is |are |am |do i\\b|does |did |will i\\b|should i\\b|explain |teach me |tell me why\\b)").containsMatchIn(value)
+    }
+
+    private fun handleCommand(raw: String, allowAiInterpretation: Boolean = true) {
         val spoken = raw.trim().replace(
             Regex("(?i)^(?:hey\\s+)?(?:isaac|message reader|voice recorder)[,\\s:.-]*"),
             ""
@@ -878,7 +925,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                 }
             }
 
-            else -> answerIsaacQuestion(spoken)
+            else -> if (allowAiInterpretation && !isLikelyInformationQuestion(spoken)) interpretSpokenCommand(spoken) else answerIsaacQuestion(spoken)
         }
     }
 
