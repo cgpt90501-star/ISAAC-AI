@@ -42,6 +42,17 @@ class TaskUnderstandingTest {
         assertTrue(result.requiredCapabilities.contains(TaskCapability.PHONE_CONTROL))
     }
 
+    @Test fun brokenEnglishWhatsAppCommandIsUnderstood() {
+        val result = TaskUnderstandingEngine.analyze("Can you go and open for me Whats App")
+        assertEquals(TaskRoute.PHONE_CONTROL, result.route)
+    }
+
+    @Test fun commonSpokenPhrasesNormalizeWithoutChangingReplyContent() {
+        assertEquals("open whatsapp", SpokenLanguageDictionary.normalize("Please can you go inside Whats App for me"))
+        assertEquals("read message", SpokenLanguageDictionary.normalize("What did he say"))
+        assertEquals("check isaac app", SpokenLanguageDictionary.normalize("Check my Isaac app"))
+    }
+
     @Test fun helpMeEditVideoUsesMultimodalAndPhoneControlCapabilities() {
         val result = TaskUnderstandingEngine.analyze("Help me edit this video in CapCut")
         assertEquals(TaskRoute.MULTIMODAL, result.route)
