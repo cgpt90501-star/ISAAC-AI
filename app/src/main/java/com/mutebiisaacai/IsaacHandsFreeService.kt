@@ -16,6 +16,14 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * User-enabled, persistent hands-free listener for the Message Reader.
@@ -46,6 +54,8 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
     private var currentMessageId = ""
     private var pendingSpeech: String? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
+    private val networkExecutor = Executors.newSingleThreadExecutor()
+    private val groqClient = OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build()
 
     private fun keepCpuAwake() {
         try {
@@ -113,6 +123,108 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                     override fun onPartialResults(partialResults: android.os.Bundle?) = Unit
                     override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
                 })
+            }
+        }
+    }
+
+    private fun requestGroq(messages: JSONArray, maxTokens: Int): String {
+        val key = BuildConfig.GROQ_KEY.trim()
+        if (key.isBlank()) throw IllegalStateException("The AI service key is unavailable.")
+        val payload = JSONObject()
+            .put("model", GROQ_MODEL)
+            .put("messages", messages)
+            .put("tool_choice", "none")
+            .put("temperature", 0.2)
+            .put("max_tokens", maxTokens)
+            .toString()
+        val request = Request.Builder()
+            .url(GROQ_URL)
+            .addHeader("Authorization", "Bearer " + key)
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        return groqClient.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            val root = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
+            if (!response.isSuccessful) {
+                val detail = root.optJSONObject("error")?.optString("message").orEmpty()
+                throw IllegalStateException(detail.ifBlank { "AI service returned HTTP " + response.code + "." })
+            }
+            val answer = root.optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?.optString("content")
+                ?.trim()
+                .orEmpty()
+            if (answer.isBlank()) throw IllegalStateException("AI service returned an empty answer.")
+            answer
+        }
+    }
+
+    private fun explainMessage(message: IsaacIncomingMessage) {
+        cancelRecognition()
+        updateNotice("Preparing an explanation for " + message.sender)
+        networkExecutor.execute {
+            val source = message.text.ifBlank {
+                "The notification from " + message.appName + " did not include a readable text preview."
+            }
+            val explanation = try {
+                val request = JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", "Explain the supplied phone notification clearly and simply. Identify what it means, any requested action, dates or deadlines, and anything the user should be careful about. Do not invent details. Speak naturally and address the user as boss."))
+                    .put(JSONObject().put("role", "user").put("content", "App: " + message.appName + "\nSender: " + message.sender + "\nNotification: " + source))
+                requestGroq(request, 520)
+            } catch (_: Exception) {
+                "I could not reach the AI explanation service. The available message says: " + source
+            }
+            handler.post {
+                if (listeningEnabled) {
+                    IsaacMessageReaderStore.markRead(this, message.id)
+                    finish("Boss, let me explain it. " + explanation)
+                }
+            }
+        }
+    }
+
+    private fun prepareAndSendReply(message: IsaacIncomingMessage, userIntent: String) {
+        cancelRecognition()
+        updateNotice("Preparing a reply for " + message.sender)
+        networkExecutor.execute {
+            val fallback = if (
+                userIntent.contains("busy", true) ||
+                userIntent.contains("occupied", true) ||
+                userIntent.contains("cannot talk", true) ||
+                userIntent.contains("not free", true)
+            ) {
+                "Hello, I’m a little busy at the moment. I’ll get back to you as soon as I can. Thank you for understanding."
+            } else {
+                userIntent.trim().let {
+                    if (it.endsWith(".") || it.endsWith("!") || it.endsWith("?")) it else it + "."
+                }
+            }
+            val draft = try {
+                val request = JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", "Rewrite the user's intended reply as a concise, natural, polite message suitable for WhatsApp or another messaging app. Preserve the user's meaning and facts. Do not add promises, dates, explanations, or personal details the user did not provide. Return only the message text."))
+                    .put(JSONObject().put("role", "user").put("content", "Recipient: " + message.sender + "\nUser's intended reply: " + userIntent))
+                requestGroq(request, 180).trim().trim('"').ifBlank { fallback }
+            } catch (_: Exception) {
+                fallback
+            }
+            val sent = try {
+                IsaacMessageReaderStore.sendReply(this, message.id, draft) ||
+                    IsaacNotificationListenerService.instance
+                        ?.sendReplyFromActiveNotification(message.id, draft) == true
+            } catch (_: Exception) {
+                false
+            }
+            handler.post {
+                if (listeningEnabled) {
+                    if (sent) {
+                        currentMessageId = IsaacMessageReaderStore.latestUnread()?.id.orEmpty()
+                        finish("Boss, I sent this to " + message.sender + ": " + draft)
+                    } else {
+                        finish("I prepared a reply for " + message.sender + ", but Android did not provide a working quick-reply action. Nothing was sent.")
+                    }
+                }
             }
         }
     }
@@ -321,9 +433,9 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                 }
             }
 
-            command.contains("explain it") || command == "explain" -> {
+            command.contains("explain") -> {
                 if (message == null) finish("I cannot find that message, boss.")
-                else finish("Boss, the message says: ${message.text}. I will not guess at information that is not in the preview.")
+                else explainMessage(message)
             }
 
             command.startsWith("tell him") || command.startsWith("tell her") ||
@@ -341,18 +453,11 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                     .replaceFirst(Regex("(?i)^(that|saying|with)\\s+"), "")
                     .replaceFirst(Regex("(?i)^to\\s+"), "")
                     .trim()
-                val sent = if (message == null || !message.canReply || text.isBlank()) {
-                    false
-                } else {
-                    IsaacMessageReaderStore.sendReply(this, message.id, text) ||
-                        IsaacNotificationListenerService.instance
-                            ?.sendReplyFromActiveNotification(message.id, text) == true
-                }
-                if (sent) {
-                    currentMessageId = IsaacMessageReaderStore.latestUnread()?.id.orEmpty()
-                    finish("Your exact reply was sent, boss.")
-                } else {
-                    finish("I could not send that reply. This notification may not offer a working quick-reply action. Nothing else was sent.")
+                when {
+                    message == null -> finish("I cannot find the message you want to answer, boss.")
+                    !message.canReply -> finish("This notification does not offer a supported quick-reply action. Nothing was sent.")
+                    text.isBlank() -> finish("Boss, tell me the words you want me to send.")
+                    else -> prepareAndSendReply(message, text)
                 }
             }
 
@@ -375,6 +480,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             recognizer?.destroy()
             tts?.stop()
             tts?.shutdown()
+            networkExecutor.shutdownNow()
         } catch (_: Exception) { }
         super.onDestroy()
     }
