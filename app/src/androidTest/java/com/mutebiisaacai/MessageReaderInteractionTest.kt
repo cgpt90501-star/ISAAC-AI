@@ -39,6 +39,28 @@ class MessageReaderInteractionTest {
     }
 
     @Test
+    fun tradingWorkspaceShowsItsReadOnlyPanelsWhenNoBridgeIsConfigured() {
+        val activity = composeRule.activity
+        activity.getSharedPreferences("isaac_trading_display", 0).edit()
+            .putBoolean("monitoring_active", false)
+            .putString("bridge_url", "")
+            .putString("snapshot_json", "")
+            .commit()
+
+        composeRule.setContent {
+            IsaacTradingWorkspace(onBack = {})
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertExists()
+        composeRule.onNodeWithText("EURUSD ONLY  ·  DEMO MODE").assertExists()
+        composeRule.onNodeWithText("SIGNAL & RISK PANEL", substring = true).assertExists()
+        composeRule.onNodeWithText("NO VERIFIED SIGNAL", substring = true).assertExists()
+        composeRule.onNodeWithText("No orders can be placed from this screen.", substring = true).assertExists()
+        composeRule.onNodeWithText("OPEN MT5 LOGIN IN THE WORKING SPACE").assertExists()
+    }
+
+    @Test
     fun explicitCheckupWritesPrivateReportWithoutTouchingTradingPreferences() {
         val activity = composeRule.activity
         val tradingPrefs = activity.getSharedPreferences("isaac_trading_display", 0)
