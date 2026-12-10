@@ -139,7 +139,7 @@ fun MIWelcomeSplash(onFinished: () -> Unit) {
         label = "loading_dot_three"
     )
     LaunchedEffect(Unit) {
-        delay(2800L)
+        delay(10_000L)
         onFinished()
     }
 
