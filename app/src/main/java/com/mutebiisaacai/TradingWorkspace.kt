@@ -89,7 +89,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
     var bridgeUrl by remember { mutableStateOf(prefs.getString("bridge_url", "") ?: "") }
     var bridgeToken by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
-    var monitoring by remember { mutableStateOf(false) }
+    var monitoring by remember { mutableStateOf(prefs.getBoolean("monitoring_active", false) && System.currentTimeMillis() - prefs.getLong("monitor_heartbeat_ms", 0L) <= 10_000L) }
     var feedState by remember { mutableStateOf<TradingFeedState>(TradingFeedState.NotConfigured) }
     var lastUpdate by remember { mutableStateOf("No broker data received") }
     val activity = remember {
