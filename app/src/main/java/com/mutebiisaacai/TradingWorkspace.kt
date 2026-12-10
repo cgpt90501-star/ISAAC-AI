@@ -78,6 +78,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         context.getSharedPreferences("isaac_trading_display", Context.MODE_PRIVATE)
     }
     var bridgeUrl by remember { mutableStateOf(prefs.getString("bridge_url", "") ?: "") }
+    var bridgeToken by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
     var monitoring by remember { mutableStateOf(false) }
     var feedState by remember { mutableStateOf<TradingFeedState>(TradingFeedState.NotConfigured) }
@@ -93,7 +94,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(monitoring, bridgeUrl) {
+    LaunchedEffect(monitoring, bridgeUrl, bridgeToken) {
         if (!monitoring) return@LaunchedEffect
         if (bridgeUrl.isBlank()) {
             feedState = TradingFeedState.NotConfigured
@@ -103,7 +104,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         addActivity("Observer started — connecting to the configured MT5 bridge.")
         while (isActive && monitoring) {
             feedState = TradingFeedState.Connecting
-            val result = withContext(Dispatchers.IO) { fetchTradingSnapshot(bridgeUrl) }
+            val result = withContext(Dispatchers.IO) { fetchTradingSnapshot(bridgeUrl, bridgeToken) }
             when (result) {
                 is TradingFeedState.Connected -> {
                     val age = System.currentTimeMillis() - result.snapshot.serverTimeMs
@@ -262,8 +263,10 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
     if (showSettings) {
         TradingSettingsDialog(
             initialUrl = bridgeUrl,
-            onSave = {
-                bridgeUrl = it.trim().trimEnd('/')
+            initialToken = bridgeToken,
+            onSave = { url, token ->
+                bridgeUrl = url.trim().trimEnd('/')
+                bridgeToken = token.trim()
                 prefs.edit().putString("bridge_url", bridgeUrl).apply()
                 feedState = if (bridgeUrl.isBlank()) TradingFeedState.NotConfigured else TradingFeedState.Connecting
                 addActivity(if (bridgeUrl.isBlank()) "MT5 bridge URL cleared." else "MT5 bridge endpoint saved.")
@@ -311,10 +314,12 @@ private fun SignalScoreCard(modifier: Modifier, label: String, score: Int?, colo
 @Composable
 private fun TradingSettingsDialog(
     initialUrl: String,
-    onSave: (String) -> Unit,
+    initialToken: String,
+    onSave: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var url by remember(initialUrl) { mutableStateOf(initialUrl) }
+    var token by remember(initialToken) { mutableStateOf(initialToken) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
@@ -335,20 +340,26 @@ private fun TradingSettingsDialog(
                     focusedLabelColor = TradingBlue, unfocusedLabelColor = TradingMuted
                 )
             )
-            Text("The bridge must provide a fresh EURUSD DEMO snapshot. Leave blank until the MT5 VPS bridge is deployed. No trading credentials belong in this field.", color = TradingMuted, fontSize = 10.sp)
+            Text("READ-ONLY BRIDGE TOKEN", color = TradingBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            OutlinedTextField(value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Enter bridge token") }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = TradingBlue, unfocusedBorderColor = TradingMuted))
+            Text("Use HTTPS only. The token stays in screen memory and must be entered again after restarting the app. Never enter your MT5 password.", color = TradingMuted, fontSize = 10.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("CANCEL", color = TradingMuted) }
-                TextButton(onClick = { onSave(url) }) { Text("SAVE", color = TradingGold, fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { onSave(url, token) }) { Text("SAVE", color = TradingGold, fontWeight = FontWeight.Bold) }
             }
         }
     }
 }
 
-private suspend fun fetchTradingSnapshot(baseUrl: String): TradingFeedState {
+private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): TradingFeedState {
     return try {
+        if (!baseUrl.startsWith("https://", true) || token.isBlank()) {
+            throw IllegalStateException("A secure HTTPS endpoint and read-only bridge token are required.")
+        }
         val request = Request.Builder()
             .url(baseUrl.trimEnd('/') + "/api/mt5/snapshot?symbol=EURUSD")
             .header("Accept", "application/json")
+            .header("Authorization", "Bearer $token")
             .get()
             .build()
         val jsonText = withContext(Dispatchers.IO) {
