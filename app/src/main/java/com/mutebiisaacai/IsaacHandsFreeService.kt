@@ -511,6 +511,68 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+
+    /** Open a settings page only after an explicit user request; never alter settings. */
+    private fun openPhoneSettingsByVoice(command: String): Boolean {
+        val asksToOpen = command.startsWith("open ") || command.startsWith("show ") ||
+            command.startsWith("take me to ") || command.startsWith("go to ")
+        if (!asksToOpen || !command.contains("setting")) return false
+        if (isPhoneLockedOrScreenOff()) {
+            finish("Boss, unlock your phone and turn the screen on first, then ask me to open that settings page.")
+            return true
+        }
+        val target: Intent = when {
+            command.contains("wi-fi") || command.contains("wifi") || command.contains("wireless") -> Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)
+            command.contains("bluetooth") -> Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+            command.contains("battery") || command.contains("power") -> Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS)
+            command.contains("display") || command.contains("screen") || command.contains("brightness") -> Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)
+            command.contains("sound") || command.contains("volume") || command.contains("ringtone") -> Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)
+            command.contains("notification") -> Intent(android.provider.Settings.ACTION_NOTIFICATION_SETTINGS)
+            command.contains("location") || command.contains("gps") -> Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            command.contains("security") || command.contains("privacy") || command.contains("lock screen") -> Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
+            command.contains("accessibility") -> Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            command.contains("date") || command.contains("time") -> Intent(android.provider.Settings.ACTION_DATE_SETTINGS)
+            command.contains("permission") || command.contains("app info") || command.contains("application") ->
+                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = android.net.Uri.parse("package:" + packageName)
+                }
+            else -> Intent(android.provider.Settings.ACTION_SETTINGS)
+        }
+        return try {
+            startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            finish("Opening Android Settings, boss. I will not change anything unless you ask.")
+            true
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                finish("That exact shortcut is unavailable, so I opened the main Settings page. I will not change anything.")
+            } catch (_: Exception) {
+                finish("Android did not allow me to open Settings. Please open the phone's Settings app manually.")
+            }
+            true
+        }
+    }
+
+    private fun settingsHelpContext(): String {
+        val workspace = getSharedPreferences("isaac_workspace_preferences", MODE_PRIVATE)
+        val reader = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val trading = getSharedPreferences("isaac_trading_display", MODE_PRIVATE)
+        return buildString {
+            append("DEVICE: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
+            append("; Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append("). ")
+            append("Settings help is on-demand only. Never scan or announce settings in background. ")
+            append("Android does not expose every private system setting to ordinary apps. Never claim complete visibility or invent toggle states. ")
+            append("Give likely step-by-step paths and note Samsung menu wording may vary. Separate Android Settings from ISAAC-AI settings. ")
+            append("Known app preferences only: launcher active=").append(workspace.getBoolean("iphone_launcher_active", false))
+            append(", launcher voice enabled=").append(workspace.getBoolean("iphone_launcher_voice_enabled", true))
+            append(", launcher voice app opening=").append(workspace.getBoolean("iphone_launcher_voice_open_apps", true))
+            append(", Message Reader hands-free enabled=").append(reader.getBoolean(PREF_ENABLED, false))
+            append(", trading voice link enabled=").append(reader.getBoolean("trading_voice_link_enabled", true))
+            append(", trading monitor marked active=").append(trading.getBoolean("monitoring_active", false))
+            append(". These are not a complete phone-settings inventory.")
+        }
+    }
+
     private fun readTodayMessages() {
         val start = java.util.Calendar.getInstance().apply {
             set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
@@ -585,10 +647,10 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             val answer = try {
                 val messages = JSONArray()
                     .put(JSONObject().put("role", "system").put("content",
-                        "You are ISAAC-AI, the user's spoken assistant inside the ISAAC-AI Android app. Answer naturally and concisely, as speech. You can explain the app, Message Reader, background workers, and the supplied trading status. Treat the supplied app state as the only source of live trading facts. If data is missing, stale, or the link is disabled, say so clearly. Never invent prices, signals, account balances, open positions, orders, or service status. If asked whether a trade is open, explain that this read-only mobile bridge does not expose broker positions and this app does not place orders, so you cannot verify open trades; direct the user to the broker terminal to confirm. A setup score is not a probability of profit and a signal is not a guarantee. Do not imply that WebTerminal supports Expert Advisors. Address the user respectfully as boss.")
+                        "You are ISAAC-AI, the user's spoken assistant inside the ISAAC-AI Android app. Answer naturally and concisely, as speech. Explain the app, Message Reader, background workers, Android phone settings, and supplied trading status. For settings questions, use the supplied device context and give clear step-by-step navigation. Samsung menu wording may vary; state uncertainty rather than inventing screens. Distinguish Android system settings from ISAAC-AI in-app settings. Respond only when the user explicitly calls and asks; never initiate settings checks or unsolicited announcements. Never claim you can inspect every Android setting or know a toggle's current state unless that exact value is supplied. Never change settings, permissions, or security controls yourself; guide the user and require explicit user confirmation before a change. Supplied app preferences are limited app state, not a full phone scan. For trading, treat supplied app state as the only source of live facts. If data is missing, stale, or the link is disabled, say so. Never invent prices, signals, balances, open positions, orders, or service status. If asked whether a trade is open, explain that this read-only mobile bridge does not expose broker positions and does not place orders, so direct the user to the broker terminal. A setup score is not a probability of profit and a signal is not a guarantee. Do not imply WebTerminal supports Expert Advisors. Address the user respectfully as boss.")
                     )
                     .put(JSONObject().put("role", "user").put("content",
-                        "CURRENT ISAAC-AI APP STATE:\n" + appState + "\n\nUSER'S SPOKEN QUESTION:\n" + question))
+                        "CURRENT ISAAC-AI APP STATE:\n" + settingsHelpContext() + "\\n" + appState + "\n\nUSER'S SPOKEN QUESTION:\n" + question))
                 requestGroq(messages, 420)
             } catch (_: Exception) {
                 if (!tradingLinkEnabled) {
@@ -649,6 +711,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             ?: IsaacMessageReaderStore.latestUnread()
 
         when {
+            openPhoneSettingsByVoice(command) -> Unit
             command in listOf("pause music", "pause the music", "stop music", "stop the music") ->
                 sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE, "I sent the pause command to your music player, boss.")
             command in listOf("resume music", "continue music", "continue playing", "play music", "resume the song") ->
