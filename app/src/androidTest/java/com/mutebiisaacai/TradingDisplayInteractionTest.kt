@@ -4,7 +4,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -27,26 +26,27 @@ class TradingDisplayInteractionTest {
     }
 
     @Test
-    fun embeddedMt5TerminalAndAutomaticEyesPanelAreAvailableWithoutBridge() {
+    fun mt5LoadsInsideUpperChartWorkspaceWithoutReplacingTradingDesk() {
         composeRule.waitForIdle()
         composeRule.onRoot().performTouchInput { swipeRight(startX = 5f, endX = 400f, durationMillis = 450) }
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
 
-        // The phone-only WebTerminal route must be available without a VPS bridge.
-        composeRule.onNodeWithText("OPEN MT5 SETUP IN THIS WORKSPACE").fetchSemanticsNode()
-        composeRule.onNodeWithText("OPEN MT5 SETUP IN THIS WORKSPACE").performClick()
-        composeRule.onNodeWithText("METATRADER 5 · OFFICIAL WEBTERMINAL").fetchSemanticsNode()
-        composeRule.onNodeWithText("ISAAC EYES · AUTOMATIC SCREEN READING").fetchSemanticsNode()
-        composeRule.onNodeWithText("LOAD TERMINAL TO WORKING SPACE").fetchSemanticsNode()
-        // Loading changes only the presentation; Android Back returns to setup on the same WebView.
+        // Open the official login in the upper chart area, then load that same
+        // WebView into its working presentation without replacing the desk.
+        composeRule.onNodeWithText("OPEN MT5 LOGIN IN THE WORKING SPACE").performClick()
+        composeRule.onNodeWithText("01  ·  MT5 EURUSD WORKING SPACE").fetchSemanticsNode()
         composeRule.onNodeWithText("LOAD TERMINAL TO WORKING SPACE").performClick()
-        composeRule.onNodeWithText("ISAAC EYES · AUTOMATIC SCREEN READING").assertDoesNotExist()
+        composeRule.onNodeWithText("MT5 IS IN THE WORKING SPACE").fetchSemanticsNode()
+        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
+        composeRule.onNodeWithText("02  ·  ISAAC EYES — LIVE OBSERVATION").fetchSemanticsNode()
+
+        // Back changes the presentation only; the terminal stays open in the
+        // same chart area and the setup controls become available again.
         composeRule.runOnIdle {
             composeRule.activity.onBackPressedDispatcher.onBackPressed()
         }
-        composeRule.onNodeWithText("ISAAC EYES · AUTOMATIC SCREEN READING").fetchSemanticsNode()
-        composeRule.onNodeWithText("BACK TO DESK").performClick()
-        composeRule.onNodeWithText("OPEN MT5 SETUP IN THIS WORKSPACE").fetchSemanticsNode()
+        composeRule.onNodeWithText("LOAD TERMINAL TO WORKING SPACE").fetchSemanticsNode()
+        composeRule.onNodeWithText("BACK").performClick()
     }
 
     @Test
