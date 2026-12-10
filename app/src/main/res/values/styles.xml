@@ -18,7 +18,6 @@
         <item name="android:statusBarColor">#020817</item>
         <item name="android:navigationBarColor">#020817</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:colorAccent">#FFD76B</item>
     </style>
 
