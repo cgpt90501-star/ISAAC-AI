@@ -208,13 +208,13 @@ internal fun InstalledAppButton(
     onClick: () -> Unit
 ) {
     Column(
-        modifier = Modifier.width(54.dp),
+        modifier = Modifier.width(62.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             Modifier
-                .size(35.dp)
+                .size(40.dp)
                 .clip(CircleShape)
                 .border(1.3.dp, Gold, CircleShape)
                 .background(Black)
@@ -222,7 +222,7 @@ internal fun InstalledAppButton(
             contentAlignment = Alignment.Center
         ) {
             AndroidView(
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(29.dp),
                 factory = { ctx ->
                     ImageView(ctx).apply {
                         scaleType = ImageView.ScaleType.FIT_CENTER
@@ -239,7 +239,7 @@ internal fun InstalledAppButton(
         Text(
             text = app.label,
             color = Color.White,
-            fontSize = 8.sp,
+            fontSize = 9.sp,
             maxLines = 1,
             softWrap = false,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -270,7 +270,7 @@ fun LabeledDockButton(
             Text(
                 text = icon,
                 color = Gold,
-                fontSize = if (icon == "MT5" || icon == "G") 11.sp else 17.sp,
+                fontSize = if (icon == "MT5" || icon == "G") 12.sp else 18.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
