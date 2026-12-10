@@ -1514,6 +1514,15 @@ fun IsaacApp() {
         }
 
         if (upper.startsWith("OPEN_APP:")) {
+            val launcherPrefs = context.getSharedPreferences("isaac_workspace_preferences", Context.MODE_PRIVATE)
+            if (launcherPrefs.getBoolean("iphone_launcher_active", false) &&
+                !launcherPrefs.getBoolean("iphone_launcher_voice_open_apps", true)
+            ) {
+                taskPaused = true
+                taskOrchestrator.pause()
+                reply("Voice app opening is disabled in the iPhone-style launcher. Open the requested app yourself, then say CONTINUE.")
+                return false
+            }
             val appName = normalized.substringAfter(":").trim()
 
             when {
@@ -3324,6 +3333,9 @@ fun IsaacApp() {
                 isAgentTaskRequest(cmd)
 
         when {
+            lower in listOf("check my apps", "check my app", "check my app settings", "check app settings", "quick app checkup", "run app checkup", "test my app", "check isaac app", "check isaac settings") ->
+                runMessageReaderCheckup()
+
             adaptiveTaskActive && taskPaused && isTaskFollowUpClarification(cmd) -> {
                 taskName = taskName + "\nUSER CLARIFICATION: " + cmd
                 taskOrchestrator.resume()
