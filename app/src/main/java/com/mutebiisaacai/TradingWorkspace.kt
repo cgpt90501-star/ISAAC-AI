@@ -143,16 +143,16 @@ private fun ExnessWebTerminalView(
         Modifier.fillMaxSize().background(TradingBg),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Row(
-            Modifier.fillMaxWidth().background(TradingPanel).padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        Column(
+            Modifier.fillMaxWidth().background(TradingPanel).padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("METATRADER 5 · WEBTERMINAL", color = TradingGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Exness-hosted MT5 · choose MT5 at login · demo first", color = TradingMuted, fontSize = 9.sp)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("METATRADER 5 · WEBTERMINAL", color = TradingGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Exness-hosted MT5 · choose MT5 at login · demo first", color = TradingMuted, fontSize = 9.sp)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End
+            ) {
                 TextButton(onClick = { webView.zoomOut() }) {
                     Text("−", color = TradingBlue, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 }
