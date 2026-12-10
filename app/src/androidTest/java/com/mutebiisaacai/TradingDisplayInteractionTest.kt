@@ -26,18 +26,18 @@ class TradingDisplayInteractionTest {
     }
 
     @Test
-    fun phoneOnlyWebTerminalEntryAndScreenReaderAreAvailableWithoutBridge() {
+    fun embeddedMt5TerminalAndAutomaticEyesPanelAreAvailableWithoutBridge() {
         composeRule.waitForIdle()
         composeRule.onRoot().performTouchInput { swipeRight(startX = 5f, endX = 400f, durationMillis = 450) }
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
 
         // The phone-only WebTerminal route must be available without a VPS bridge.
-        composeRule.onNodeWithText("OPEN WEBTERMINAL").fetchSemanticsNode()
-        composeRule.onNodeWithText("OPEN IN CHROME").fetchSemanticsNode()
-        composeRule.onNodeWithText("OPEN WEBTERMINAL").performClick()
-        composeRule.onNodeWithText("READ VISIBLE TERMINAL INFORMATION").fetchSemanticsNode()
-        composeRule.onNodeWithText("HIDE WEBTERMINAL").performClick()
-        composeRule.onNodeWithText("OPEN WEBTERMINAL").fetchSemanticsNode()
+        composeRule.onNodeWithText("OPEN MT5 WEBTERMINAL IN THIS WORKSPACE").fetchSemanticsNode()
+        composeRule.onNodeWithText("METATRADER 5 · WEBTERMINAL").fetchSemanticsNode()
+        composeRule.onNodeWithText("OPEN MT5 WEBTERMINAL IN THIS WORKSPACE").performClick()
+        composeRule.onNodeWithText("ISAAC EYES · AUTOMATIC SCREEN READING").fetchSemanticsNode()
+        composeRule.onNodeWithText("BACK TO DESK").performClick()
+        composeRule.onNodeWithText("OPEN MT5 WEBTERMINAL IN THIS WORKSPACE").fetchSemanticsNode()
     }
 
     @Test
