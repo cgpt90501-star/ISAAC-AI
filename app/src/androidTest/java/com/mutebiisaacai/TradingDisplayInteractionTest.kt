@@ -26,6 +26,21 @@ class TradingDisplayInteractionTest {
     }
 
     @Test
+    fun phoneOnlyWebTerminalEntryAndScreenReaderAreAvailableWithoutBridge() {
+        composeRule.waitForIdle()
+        composeRule.onRoot().performTouchInput { swipeRight(startX = 5f, endX = 400f, durationMillis = 450) }
+        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
+
+        // The phone-only WebTerminal route must be available without a VPS bridge.
+        composeRule.onNodeWithText("OPEN WEBTERMINAL").fetchSemanticsNode()
+        composeRule.onNodeWithText("OPEN IN CHROME").fetchSemanticsNode()
+        composeRule.onNodeWithText("OPEN WEBTERMINAL").performClick()
+        composeRule.onNodeWithText("READ VISIBLE TERMINAL INFORMATION").fetchSemanticsNode()
+        composeRule.onNodeWithText("HIDE WEBTERMINAL").performClick()
+        composeRule.onNodeWithText("OPEN WEBTERMINAL").fetchSemanticsNode()
+    }
+
+    @Test
     fun swipeStartStopSettingsAndBackControlsWork() {
         composeRule.waitForIdle()
         composeRule.onRoot().performTouchInput { swipeRight(startX = 5f, endX = 400f, durationMillis = 450) }
