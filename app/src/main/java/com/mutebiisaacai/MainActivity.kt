@@ -266,7 +266,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 var showWelcome by remember { mutableStateOf(true) }
                 LaunchedEffect(Unit) {
-                    delay(2800L)
+                    delay(15_000L)
                     showWelcome = false
                 }
                 Box(Modifier.fillMaxSize()) {
