@@ -258,6 +258,14 @@ fun IsaacApp() {
             .apply()
     }
 
+    // Shared with the separate always-on Hands-Free service so launcher voice
+    // permissions are applied consistently while this full-screen mode is shown.
+    LaunchedEffect(showIphoneLauncher) {
+        preferences.edit()
+            .putBoolean("iphone_launcher_active", showIphoneLauncher)
+            .apply()
+    }
+
     LaunchedEffect(
         workspaceSize,
         workspaceBackground,
@@ -2868,6 +2876,14 @@ fun IsaacApp() {
             workspace = "HOME"
             input = ""
             reply("Your normal ISAAC Working Space is open again, boss.")
+            return
+        }
+
+        if (showIphoneLauncher && fromVoice && !launcherVoiceCommandsEnabled) {
+            val notice = "Voice commands are disabled in the launcher. Enable them using the Voice button, or use the Working Space button to return."
+            reply(notice)
+            speakIsaac(notice)
+            input = ""
             return
         }
 

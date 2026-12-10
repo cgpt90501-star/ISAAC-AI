@@ -525,6 +525,28 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             return
         }
 
+        val launcherPreferences = getSharedPreferences("isaac_workspace_preferences", MODE_PRIVATE)
+        val iphoneLauncherIsActive = launcherPreferences.getBoolean("iphone_launcher_active", false)
+        if (iphoneLauncherIsActive &&
+            !launcherPreferences.getBoolean("iphone_launcher_voice_enabled", true)
+        ) {
+            finish("Boss, voice commands are disabled in the iPhone-style launcher. Use its on-screen controls, or enable Voice in the launcher.")
+            return
+        }
+
+        val appLaunchCommands = setOf(
+            "open whatsapp", "launch whatsapp", "go to whatsapp",
+            "open whatsapp business", "launch whatsapp business",
+            "open messages", "open sms", "launch messages", "go to messages"
+        )
+        if (iphoneLauncherIsActive &&
+            !launcherPreferences.getBoolean("iphone_launcher_voice_open_apps", true) &&
+            command in appLaunchCommands
+        ) {
+            finish("Boss, voice app launching is disabled in the launcher. Enable it in Voice & Smart Control, or open the app by tapping its icon.")
+            return
+        }
+
         val message = currentMessageId.takeIf { it.isNotBlank() }
             ?.let { IsaacMessageReaderStore.findById(it) }
             ?: IsaacMessageReaderStore.latestUnread()
