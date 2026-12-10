@@ -28,7 +28,7 @@ class TradingDisplayInteractionTest {
     @Test
     fun swipeStartStopSettingsAndBackControlsWork() {
         composeRule.waitForIdle()
-        composeRule.onRoot().performTouchInput { swipeRight(startX = 5f, endX = 400f, startY = 250f, endY = 250f, durationMillis = 450) }
+        composeRule.onRoot().performTouchInput { swipeRight(startX = 5f, endX = 400f, durationMillis = 450) }
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
 
         composeRule.onNodeWithText("BRIDGE").performClick()
