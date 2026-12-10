@@ -104,7 +104,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         createNotificationChannel()
         val taskStatusFilter = IntentFilter(IsaacMessageReaderTaskBridge.ACTION_STATUS)
         if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(taskStatusReceiver, taskStatusFilter, RECEIVER_NOT_EXPORTED)
+            registerReceiver(taskStatusReceiver, taskStatusFilter, android.content.Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(taskStatusReceiver, taskStatusFilter)
@@ -697,7 +697,9 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                 "check my app settings", "quick app checkup", "run app checkup",
                 "test my app", "check isaac app", "check isaac settings",
                 "run diagnostics", "check applications"
-            ) -> "CHECKUP"
+            ) || command.startsWith("check my apps ") ||
+                command.startsWith("check my app settings ") ||
+                command.startsWith("quick app checkup ") -> "CHECKUP"
             Regex("\\b(game|chess|puzzle|board game)\\b").containsMatchIn(command) &&
                 (command.contains("play") || command.contains("help me")) -> "START"
             Regex("\\b(edit|editing|trim|crop|cut|caption|subtitle)\\b").containsMatchIn(command) &&
