@@ -370,10 +370,11 @@ private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): Tradin
         }
         val json = JSONObject(jsonText)
         val symbol = json.optString("symbol", "")
+        val accountMode = json.optString("account_mode", "")
         val bid = json.optDouble("bid", Double.NaN)
         val ask = json.optDouble("ask", Double.NaN)
         val timestamp = json.optLong("timestamp_ms", 0L)
-        if (symbol != "EURUSD" || !bid.isFinite() || !ask.isFinite() || ask < bid || timestamp <= 0L) {
+        if (symbol != "EURUSD" || accountMode != "DEMO" || !bid.isFinite() || !ask.isFinite() || ask < bid || timestamp <= 0L) {
             throw IllegalStateException("Invalid EURUSD snapshot fields")
         }
         val signal = json.optJSONObject("signal")
