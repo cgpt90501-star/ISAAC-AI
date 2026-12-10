@@ -591,6 +591,21 @@ fun IsaacApp() {
         ) return
         messages.add(Msg(message, false))
         if ((taskRunning || taskPaused || adaptiveTaskActive) &&
+            (message.contains("TASK PAUSED", true) ||
+                message.contains("could not", true) ||
+                message.contains("failed", true) ||
+                message.contains("cannot yet verify", true) ||
+                message.contains("SAFETY PAUSE", true))
+        ) {
+            taskOrchestrator.current()?.let { snapshot ->
+                TaskCheckpointStore(context).appendEvent(
+                    event = "TASK_ISSUE",
+                    goal = snapshot.goal,
+                    detail = message.take(450)
+                )
+            }
+        }
+        if ((taskRunning || taskPaused || adaptiveTaskActive) &&
             messageReaderPreferences.getBoolean("hands_free_enabled", false) &&
             !AdaptiveActionContract.isRoutineProgressMessage(message)
         ) {
