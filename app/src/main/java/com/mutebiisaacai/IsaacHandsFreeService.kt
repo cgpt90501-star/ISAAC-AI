@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.app.KeyguardManager
 import android.provider.MediaStore
 import android.view.KeyEvent
 import android.content.Intent
@@ -420,7 +421,17 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
      * Android may block a background activity launch while the phone is locked;
      * in that case we explain the restriction instead of claiming success.
      */
+    private fun isPhoneLockedOrScreenOff(): Boolean {
+        val power = getSystemService(POWER_SERVICE) as PowerManager
+        val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        return !power.isInteractive || keyguard.isKeyguardLocked
+    }
+
     private fun openInstalledAppByVoice(requestedName: String): Boolean {
+        if (isPhoneLockedOrScreenOff()) {
+            finish("Boss, unlock your phone and turn the screen on before I open an app. I can still control music that is already playing.")
+            return true
+        }
         val wanted = requestedName.lowercase(Locale.getDefault())
             .replace(Regex("[^a-z0-9 ]"), " ").trim()
         if (wanted.isBlank()) return false
@@ -462,9 +473,8 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun playMusicSearch(spokenRequest: String) {
-        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
-        if (audio.isMusicActive) {
-            sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY, "Resuming your music, boss.")
+        if (isPhoneLockedOrScreenOff()) {
+            finish("Boss, to choose a new song I need you to unlock the phone and turn the screen on. Once music starts, it can continue playing with the screen off.")
             return
         }
         val query = spokenRequest
