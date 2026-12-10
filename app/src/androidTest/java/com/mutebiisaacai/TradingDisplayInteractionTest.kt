@@ -40,6 +40,12 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
         composeRule.onNodeWithText("02  ·  ISAAC EYES — LIVE OBSERVATION").fetchSemanticsNode()
 
+        // Starting Eyes with the terminal open must start terminal observation
+        // without requiring a separate MT5 bridge configuration.
+        composeRule.onNodeWithText("START OBSERVING", substring = true).performClick()
+        composeRule.onNodeWithText("OBSERVING MT5 TERMINAL").fetchSemanticsNode()
+        composeRule.onNodeWithText("STOP OBSERVING", substring = true).performClick()
+
         // Back changes the presentation only; the terminal stays open in the
         // same chart area and the setup controls become available again.
         composeRule.runOnIdle {
