@@ -18,16 +18,17 @@ object SpokenLanguageDictionary {
         Regex("\\btake\\s+me\\s+to\\s+(whatsapp(?:\\s+business)?|settings|chrome|camera)\\b") to "open $1",
         Regex("\\bwhat\\s+did\\s+(?:he|she|they)\\s+say\\b") to "read message",
         Regex("\\bread\\s+(?:it\\s+)?for\\s+me\\b") to "read message",
+        Regex("\\bopen\\s+me\\s+(whatsapp(?:\\s+business)?)\\b") to "open $1",
         Regex("\\bcheck\\s+my\\s+isaac\\s+app\\b") to "check isaac app",
         Regex("\\bcheck\\s+isaac\\s+for\\s+me\\b") to "check isaac app"
     )
 
     private val politePrefixes = listOf(
         Regex("^(?:please\\s+)?(?:can|could|would)\\s+you\\s+(?:please\\s+)?"),
-        Regex("^(?:please\\s+)?i\\s+(?:want|need)\\s+you\\s+to\\s+"),
+        Regex("^(?:please\\s+)?i\\s+(?:want|need)\\s+you\\s+(?:to\\s+)?"),
         Regex("^(?:please\\s+)?i\\s+want\\s+to\\s+"),
         Regex("^(?:please\\s+)?go\\s+and\\s+"),
-        Regex("^(?:please\\s+)?you\\s+can\\s+")
+        Regex("^(?:please\\s+)?you\\s+(?:can\\s+|go\\s+and\\s+)?")
     )
 
     fun normalize(spoken: String): String {
