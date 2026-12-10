@@ -13,6 +13,8 @@ Run PowerShell:
 ```powershell
 $publish = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))
 $read = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))
+$env:ISAAC_PUBLISH_TOKEN = $publish
+$env:ISAAC_READ_TOKEN = $read
 [Environment]::SetEnvironmentVariable('ISAAC_PUBLISH_TOKEN', $publish, 'User')
 [Environment]::SetEnvironmentVariable('ISAAC_READ_TOKEN', $read, 'User')
 ```
