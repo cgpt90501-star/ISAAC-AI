@@ -83,10 +83,9 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
     var monitoring by remember { mutableStateOf(false) }
     var feedState by remember { mutableStateOf<TradingFeedState>(TradingFeedState.NotConfigured) }
     var lastUpdate by remember { mutableStateOf("No broker data received") }
-    var activity by remember {
+    val activity = remember {
         mutableStateListOf("Trading display ready.", "Waiting for the MT5 demo bridge.")
     }
-
     fun addActivity(line: String) {
         if (activity.lastOrNull() != line) {
             activity.add(0, line)
