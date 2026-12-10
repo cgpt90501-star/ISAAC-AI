@@ -271,6 +271,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(5.dp))
             Text(
+            Text("RULESET · EURUSD · DEMO ONLY · Breakout + Retest baseline · Risk tests 0.5% / 1% · SL 15 / TP1 30 / TP2 60 pips · Daily stop 3% · Weekly stop 6%", color = TradingGold, fontSize = 8.sp, lineHeight = 11.sp)
                 snapshot?.let { "${it.signalLabel}: ${it.signalReason}" } ?: "NO VERIFIED SIGNAL — waiting for fresh EURUSD demo data.",
                 color = TradingMuted,
                 fontSize = 10.sp,
