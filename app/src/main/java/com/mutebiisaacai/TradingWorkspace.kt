@@ -395,7 +395,7 @@ private fun TradingSettingsDialog(
             OutlinedTextField(
                 value = url,
                 onValueChange = { url = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("trading-bridge-url"),
                 placeholder = { Text("https://your-secure-bridge.example") },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
