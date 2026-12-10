@@ -33,7 +33,7 @@ When the screen is unreadable or the action cannot be verified, pause and ask th
 
 - The original goal and bounded action history are checkpointed in private app storage.
 - Checkpoint writes use synchronous commit because the checkpoint is small and must survive process termination.
-- Task start, resume, pause, completion/cancellation, action success/failure, and task blockers are appended to the private on-device log.
+- Task start, resume, pause, completion/cancellation, action success/failure, task blockers, and explicit user feedback about incorrect results are appended to the private on-device log.
 - If the phone is locked or the display is off, adaptive execution pauses and preserves the task.
 - A new task must not overwrite an unfinished paused task. Resume it or stop it first.
 - Password and editable-field values are excluded from cross-app screen text collection.
@@ -80,4 +80,4 @@ The Trading Display and read-only EURUSD DEMO monitor are outside this change. N
 - Added an on-demand capability/settings checkup and local JSONL event log.
 - Strengthened task checkpoint durability and pause behaviour for locked-screen, missing accessibility, and unreadable-screen conditions.
 - Tightened screen reading to avoid copying editable/password field values.
-- Build and emulator verification: pending at time of this entry.
+- Added Android instrumentation checks for opening Message Reader and running the diagnostics report without changing Trading Display preferences.\n- Primary workflow build and emulator verification: pending at time of this entry.
