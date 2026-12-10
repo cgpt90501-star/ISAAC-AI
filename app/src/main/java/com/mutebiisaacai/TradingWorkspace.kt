@@ -268,7 +268,6 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(7.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Bid  ${snapshot?.bid?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 10.sp)
                 Text("Ask  ${snapshot?.ask?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 10.sp)
                 Text("Spread  ${snapshot?.spreadPips?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"} p", color = TradingGold, fontSize = 10.sp)
@@ -279,9 +278,8 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                 Text("Float P/L  ${snapshot?.floatingProfit?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"}", color = if ((snapshot?.floatingProfit ?: 0.0) >= 0.0) TradingGreen else TradingRed, fontSize = 9.sp)
             }
             Spacer(Modifier.height(5.dp))
-            Text(
             Text("RULESET · EURUSD · DEMO ONLY · Breakout + Retest baseline · Risk tests 0.5% / 1% · SL 15 / TP1 30 / TP2 60 pips · Daily stop 3% · Weekly stop 6%", color = TradingGold, fontSize = 8.sp, lineHeight = 11.sp)
-                snapshot?.let { "${it.signalLabel}: ${it.signalReason}" } ?: "NO VERIFIED SIGNAL — waiting for fresh EURUSD demo data.",
+            Text(snapshot?.let { "${it.signalLabel}: ${it.signalReason}" } ?: "NO VERIFIED SIGNAL — waiting for fresh EURUSD demo data.",
                 color = TradingMuted,
                 fontSize = 10.sp,
                 lineHeight = 14.sp
@@ -308,7 +306,6 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
     }
 }
 
-@Composable
 @Composable
 private fun Mt5CandleChart(candles: List<TradingCandle>) {
     Box(Modifier.fillMaxWidth().height(235.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF07111D)), contentAlignment = Alignment.Center) {
@@ -342,6 +339,7 @@ private fun Mt5CandleChart(candles: List<TradingCandle>) {
     }
 }
 
+@Composable
 private fun TradingPanelCard(
     title: String,
     subtitle: String,
