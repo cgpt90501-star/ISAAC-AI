@@ -4,6 +4,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -37,6 +38,13 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("METATRADER 5 · OFFICIAL WEBTERMINAL").fetchSemanticsNode()
         composeRule.onNodeWithText("ISAAC EYES · AUTOMATIC SCREEN READING").fetchSemanticsNode()
         composeRule.onNodeWithText("LOAD TERMINAL TO WORKING SPACE").fetchSemanticsNode()
+        // Loading changes only the presentation; Android Back returns to setup on the same WebView.
+        composeRule.onNodeWithText("LOAD TERMINAL TO WORKING SPACE").performClick()
+        composeRule.onNodeWithText("ISAAC EYES · AUTOMATIC SCREEN READING").assertDoesNotExist()
+        composeRule.runOnIdle {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.onNodeWithText("ISAAC EYES · AUTOMATIC SCREEN READING").fetchSemanticsNode()
         composeRule.onNodeWithText("BACK TO DESK").performClick()
         composeRule.onNodeWithText("OPEN MT5 WEBTERMINAL IN THIS WORKSPACE").fetchSemanticsNode()
     }
