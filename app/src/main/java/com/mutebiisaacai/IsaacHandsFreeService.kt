@@ -639,21 +639,21 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             ?: IsaacMessageReaderStore.latestUnread()
 
         when {
-            (command.contains("listen") || command.contains("music") || command.contains("song") ||
-                (command.startsWith("play ") && !command.startsWith("play store"))) ->
-                playMusicSearch(spoken)
             command in listOf("pause music", "pause the music", "stop music", "stop the music") ->
-                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE, "Music paused, boss.")
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE, "I sent the pause command to your music player, boss.")
             command in listOf("resume music", "continue music", "continue playing", "play music", "resume the song") ->
-                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY, "Resuming music, boss.")
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY, "I sent the play command to your music player, boss.")
             command in listOf("next song", "next track", "skip song", "skip this song") ->
-                sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Skipping to the next song, boss.")
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "I sent the next-track command, boss.")
             command in listOf("previous song", "previous track", "go back a song") ->
-                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Going back to the previous song, boss.")
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "I sent the previous-track command, boss.")
             command in listOf("increase volume", "turn up volume", "volume up", "make it louder") ->
                 adjustMusicVolume(AudioManager.ADJUST_RAISE)
             command in listOf("decrease volume", "turn down volume", "volume down", "make it quieter") ->
                 adjustMusicVolume(AudioManager.ADJUST_LOWER)
+            (command.contains("listen") || command.contains("music") || command.contains("song") ||
+                (command.startsWith("play ") && !command.startsWith("play store"))) ->
+                playMusicSearch(spoken)
             command.startsWith("open ") || command.startsWith("launch ") || command.startsWith("go to ") -> {
                 val appName = command.removePrefix("open ").removePrefix("launch ").removePrefix("go to ").trim()
                 if (!openInstalledAppByVoice(appName)) {
