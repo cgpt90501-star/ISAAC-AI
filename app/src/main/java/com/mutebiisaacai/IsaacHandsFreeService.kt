@@ -423,8 +423,98 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         }
         finish("Boss, here are up to twelve notification messages saved today. " + summary)
     }
+    private fun answerIsaacQuestion(question: String) {
+        val readerPrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val tradingLinkEnabled = readerPrefs.getBoolean("trading_voice_link_enabled", true)
+        val tradingPrefs = getSharedPreferences("isaac_trading_display", MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val heartbeat = tradingPrefs.getLong("monitor_heartbeat_ms", 0L)
+        val monitorActive = tradingPrefs.getBoolean("monitoring_active", false)
+        val heartbeatFresh = monitorActive && now - heartbeat in 0L..15_000L
+        val monitorStatus = tradingPrefs.getString("status", "NOT_CONFIGURED") ?: "NOT_CONFIGURED"
+        val rawSnapshot = tradingPrefs.getString("snapshot_json", "").orEmpty()
+        val snapshotContext = try {
+            val snapshot = JSONObject(rawSnapshot)
+            val stamp = snapshot.optLong("timestamp_ms", 0L)
+            val fresh = snapshot.optString("symbol") == "EURUSD" &&
+                snapshot.optString("account_mode") == "DEMO" &&
+                now - stamp in 0L..10_000L &&
+                snapshot.optDouble("bid", -1.0) > 0.0 &&
+                snapshot.optDouble("ask", -1.0) >= snapshot.optDouble("bid", -1.0)
+            if (!fresh) {
+                "No fresh verified EURUSD DEMO snapshot is available. Do not quote old prices or invent a signal."
+            } else {
+                val signal = snapshot.optJSONObject("signal")
+                val observations = snapshot.optJSONArray("observations")
+                val notes = buildList {
+                    if (observations != null) {
+                        for (i in 0 until minOf(observations.length(), 5)) {
+                            val item = observations.optString(i).trim()
+                            if (item.isNotBlank()) add(item.take(180))
+                        }
+                    }
+                }
+                buildString {
+                    append("Fresh EURUSD DEMO snapshot. Bid ")
+                    append(snapshot.optDouble("bid"))
+                    append(", ask ")
+                    append(snapshot.optDouble("ask"))
+                    append(". Signal: ")
+                    append(signal?.optString("label", "NO TRADE") ?: "NO TRADE")
+                    append(". Reason: ")
+                    append(signal?.optString("reason", "No reason supplied") ?: "No reason supplied")
+                    if (signal?.has("buy_score") == true) append(". Buy setup score: ").append(signal.optInt("buy_score"))
+                    if (signal?.has("sell_score") == true) append(". Sell setup score: ").append(signal.optInt("sell_score"))
+                    if (notes.isNotEmpty()) append(". Observations: ").append(notes.joinToString("; "))
+                    append(". Snapshot timestamp: ").append(stamp)
+                }
+            }
+        } catch (_: Exception) {
+            "No valid market snapshot is saved."
+        }
+        val appState = buildString {
+            append("Trading monitor heartbeat: ")
+            append(if (heartbeatFresh) "recent and monitor marked active" else "not confirmed fresh or monitor stopped")
+            append(". Stored monitor status: ").append(monitorStatus).append(". ")
+            append(if (tradingLinkEnabled) "Trading voice link is enabled. " else "Trading voice link is disabled. ")
+            append(snapshotContext)
+            append(" The current mobile trading workspace is read-only. It does not send, modify, or close orders. The available snapshot schema does not contain an open-positions list, so open broker trades cannot be verified from this app. The embedded Exness WebTerminal is not an automated-trading engine. Never claim that an order was placed or that a broker position is absent.")
+        }
+        updateNotice("Preparing an answer about ISAAC-AI")
+        networkExecutor.execute {
+            val answer = try {
+                val messages = JSONArray()
+                    .put(JSONObject().put("role", "system").put("content",
+                        "You are ISAAC-AI, the user's spoken assistant inside the ISAAC-AI Android app. Answer naturally and concisely, as speech. You can explain the app, Message Reader, background workers, and the supplied trading status. Treat the supplied app state as the only source of live trading facts. If data is missing, stale, or the link is disabled, say so clearly. Never invent prices, signals, account balances, open positions, orders, or service status. If asked whether a trade is open, explain that this read-only mobile bridge does not expose broker positions and this app does not place orders, so you cannot verify open trades; direct the user to the broker terminal to confirm. A setup score is not a probability of profit and a signal is not a guarantee. Do not imply that WebTerminal supports Expert Advisors. Address the user respectfully as boss.")
+                    )
+                    .put(JSONObject().put("role", "user").put("content",
+                        "CURRENT ISAAC-AI APP STATE:\n" + appState + "\n\nUSER'S SPOKEN QUESTION:\n" + question))
+                requestGroq(messages, 420)
+            } catch (_: Exception) {
+                if (!tradingLinkEnabled) {
+                    "Boss, the trading connection in Message Reader is switched off. You can enable it in Message Reader settings."
+                } else if (heartbeatFresh) {
+                    "Boss, the background monitor is marked active, but I could not reach the AI service to explain the latest status. I will not guess about a trading signal."
+                } else {
+                    "Boss, I could not reach the AI service, and I do not have a fresh confirmed trading update. Please check the Trading Master display when you can."
+                }
+            }
+            handler.post {
+                if (listeningEnabled) finish("Boss, " + answer)
+            }
+        }
+    }
+
     private fun handleCommand(raw: String) {
-        val command = raw.lowercase(Locale.getDefault()).trim()
+        val spoken = raw.trim().replace(
+            Regex("(?i)^(?:hey\\s+)?(?:isaac|message reader|voice recorder)[,\\s:.-]*"),
+            ""
+        ).trim()
+        if (spoken.isBlank()) {
+            finish("Yes boss, I am here. What would you like to know?")
+            return
+        }
+        val command = spoken.lowercase(Locale.getDefault()).trim()
         if (command in listOf("stop listening", "turn off hands free", "turn off hands-free", "disable hands free", "disable hands-free")) {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, false).apply()
             listeningEnabled = false
@@ -492,7 +582,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                     command.startsWith("send a reply") -> "send a reply".length
                     else -> "reply".length
                 }
-                val text = raw.drop(prefixLength)
+                val text = spoken.drop(prefixLength)
                     .trim()
                     .replaceFirst(Regex("(?i)^(that|saying|with)\\s+"), "")
                     .replaceFirst(Regex("(?i)^to\\s+"), "")
@@ -505,7 +595,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                 }
             }
 
-            else -> finish("I heard $raw. For a message, say read it, explain it, reply followed by your message, or ignore it. I will keep listening.")
+            else -> answerIsaacQuestion(spoken)
         }
     }
 

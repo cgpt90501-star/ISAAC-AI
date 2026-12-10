@@ -62,6 +62,14 @@ fun IsaacMessageReaderScreen(
     onSummarize: () -> Unit
 ) {
     val context = LocalContext.current
+    var tradingAssistantEnabled by remember {
+        mutableStateOf(context.getSharedPreferences("isaac_message_reader", Context.MODE_PRIVATE)
+            .getBoolean("trading_voice_link_enabled", true))
+    }
+    val tradingPrefs = remember { context.getSharedPreferences("isaac_trading_display", Context.MODE_PRIVATE) }
+    val tradingMonitorActive = tradingPrefs.getBoolean("monitoring_active", false) &&
+        System.currentTimeMillis() - tradingPrefs.getLong("monitor_heartbeat_ms", 0L) in 0L..15_000L
+    val tradingMonitorStatus = tradingPrefs.getString("status", "NOT_CONFIGURED") ?: "NOT_CONFIGURED"
     var handsFreeEnabled by remember {
         mutableStateOf(context.getSharedPreferences("isaac_message_reader", Context.MODE_PRIVATE)
             .getBoolean("hands_free_enabled", false))
@@ -159,6 +167,39 @@ fun IsaacMessageReaderScreen(
                 },
                 enabled = enabled
             )
+        }
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF101C2B)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("ISAAC TRADING ASSISTANT LINK", color = MessageGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (tradingMonitorActive) "Background monitor: " + tradingMonitorStatus
+                            else "Background monitor: not confirmed running",
+                            color = if (tradingMonitorActive) Color(0xFF8BE0AE) else Color(0xFFFFC36A),
+                            fontSize = 9.sp
+                        )
+                    }
+                    Switch(
+                        checked = tradingAssistantEnabled,
+                        onCheckedChange = {
+                            tradingAssistantEnabled = it
+                            context.getSharedPreferences("isaac_message_reader", Context.MODE_PRIVATE)
+                                .edit().putBoolean("trading_voice_link_enabled", it).apply()
+                            context.getSharedPreferences("isaac_trading_display", Context.MODE_PRIVATE)
+                                .edit().putBoolean("trading_voice_link_enabled", it).apply()
+                        }
+                    )
+                }
+                Text(
+                    "When Hands-Free Mode is on, say “Isaac, what is the latest EURUSD analysis?” or “Message Reader, what is the trading monitor doing?” The assistant uses only available app status and verified feed data. It cannot confirm broker open positions or place trades.",
+                    color = Color.LightGray, fontSize = 9.sp
+                )
+            }
         }
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF101C2B)),

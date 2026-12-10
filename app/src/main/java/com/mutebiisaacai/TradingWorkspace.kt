@@ -1,5 +1,6 @@
 package com.mutebi.isaacai
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -242,6 +243,9 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
     var bridgeUrl by remember { mutableStateOf(prefs.getString("bridge_url", "") ?: "") }
     var bridgeToken by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
+    var showTradingMenu by remember { mutableStateOf(false) }
+    var showBackgroundStatus by remember { mutableStateOf(false) }
+    var messageReaderLinkEnabled by remember { mutableStateOf(prefs.getBoolean("trading_voice_link_enabled", true)) }
     var terminalOpened by remember { mutableStateOf(false) }
     var terminalWorkspaceMode by remember { mutableStateOf(false) }
     var terminalObservationActive by remember { mutableStateOf(false) }
@@ -344,7 +348,53 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                 Text("ISAAC-AI  /  TRADING DESK", color = TradingGold, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
                 Text("EURUSD ONLY  ·  DEMO MODE", color = TradingMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
-            TextButton(onClick = { showSettings = true }) { Text("SETTINGS", color = TradingBlue, fontSize = 10.sp) }
+            Box {
+                TextButton(onClick = { showTradingMenu = true }) {
+                    Text("⋮", color = TradingBlue, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                DropdownMenu(
+                    expanded = showTradingMenu,
+                    onDismissRequest = { showTradingMenu = false },
+                    modifier = Modifier.background(TradingPanel)
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Background workers & status", color = Color.White) },
+                        onClick = { showTradingMenu = false; showBackgroundStatus = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (messageReaderLinkEnabled) "Message Reader link: ON" else "Message Reader link: OFF", color = Color.White) },
+                        onClick = {
+                            messageReaderLinkEnabled = !messageReaderLinkEnabled
+                            prefs.edit().putBoolean("trading_voice_link_enabled", messageReaderLinkEnabled).apply()
+                            context.getSharedPreferences("isaac_message_reader", Context.MODE_PRIVATE)
+                                .edit().putBoolean("trading_voice_link_enabled", messageReaderLinkEnabled).apply()
+                            showTradingMenu = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Trading bridge settings", color = Color.White) },
+                        onClick = { showTradingMenu = false; showSettings = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Minimize & keep workers running", color = TradingGold, fontWeight = FontWeight.Bold) },
+                        onClick = {
+                            showTradingMenu = false
+                            val hostActivity = context as? Activity
+                            if (hostActivity?.moveTaskToBack(true) != true) showBackgroundStatus = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Stop background trading monitor", color = Color(0xFFFF8A8A)) },
+                        onClick = {
+                            showTradingMenu = false
+                            context.startService(Intent(context, IsaacTradingMonitorService::class.java).setAction(IsaacTradingMonitorService.ACTION_STOP))
+                            monitoring = false
+                            feedState = TradingFeedState.Error("Monitoring stopped by user.")
+                            addActivity("Background trading monitor stopped by user.")
+                        }
+                    )
+                }
+            }
             TextButton(onClick = onBack) { Text("BACK", color = TradingGold, fontSize = 10.sp) }
         }
 
@@ -506,6 +556,49 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             Text("No orders can be placed from this screen. Strategy and risk gates must be validated before execution is enabled.", color = TradingGold, fontSize = 9.sp)
         }
         Spacer(Modifier.height(4.dp))
+    }
+
+    if (showBackgroundStatus) {
+        AlertDialog(
+            onDismissRequest = { showBackgroundStatus = false },
+            title = { Text("ISAAC BACKGROUND WORKERS", color = TradingGold, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("Trading monitor: " + if (monitoring) "RUNNING" else "STOPPED", color = if (monitoring) TradingGreen else TradingMuted)
+                    Text("Market feed: " + feedLabel, color = feedColor)
+                    Text("Latest verified update: " + lastUpdate, color = TradingMuted)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Message Reader trading connection", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Allows Isaac / Message Reader to answer questions using the saved trading status and latest verified EURUSD demo snapshot.", color = TradingMuted, fontSize = 10.sp)
+                        }
+                        Switch(
+                            checked = messageReaderLinkEnabled,
+                            onCheckedChange = {
+                                messageReaderLinkEnabled = it
+                                prefs.edit().putBoolean("trading_voice_link_enabled", it).apply()
+                                context.getSharedPreferences("isaac_message_reader", Context.MODE_PRIVATE)
+                                    .edit().putBoolean("trading_voice_link_enabled", it).apply()
+                            }
+                        )
+                    }
+                    Text("The WebTerminal's visible screen-reading is not a background market feed. The read-only bridge monitor can continue while this app is minimized. A missing or stale feed must never be treated as a live signal.", color = TradingMuted, fontSize = 10.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBackgroundStatus = false }) { Text("DONE", color = TradingGold) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    context.startService(Intent(context, IsaacTradingMonitorService::class.java).setAction(IsaacTradingMonitorService.ACTION_STOP))
+                    monitoring = false
+                    feedState = TradingFeedState.Error("Monitoring stopped by user.")
+                    addActivity("Background trading monitor stopped by user.")
+                    showBackgroundStatus = false
+                }) { Text("STOP MONITOR", color = TradingRed) }
+            },
+            containerColor = TradingPanel
+        )
     }
 
     if (showSettings) {
