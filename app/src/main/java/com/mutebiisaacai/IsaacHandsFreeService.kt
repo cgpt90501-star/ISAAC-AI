@@ -784,7 +784,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
                     command in setOf("read message", "explain message", "check isaac app", "continue task", "stop task") ||
                     safeTaskCommand
                 when {
-                    type == "COMMAND" && confidence >= 0.82 && allowed -> handleCommand(command, allowAiInterpretation = false)
+                    type == "COMMAND" && confidence >= 0.82 && allowed -> handleCommand(command, allowAiInterpretation = false, taskInstructionOverride = spoken)
                     type == "QUESTION" -> answerIsaacQuestion(spoken)
                     else -> finish("Boss, I want to make sure I understood you correctly. Please say that another way, or tell me the app or action you mean. I will not guess and tap the wrong thing.")
                 }
@@ -797,7 +797,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         return Regex("^(what|why|how|when|where|who|which|is |are |am |do i\\b|does |did |will i\\b|should i\\b|explain |teach me |tell me why\\b)").containsMatchIn(value)
     }
 
-    private fun handleCommand(raw: String, allowAiInterpretation: Boolean = true) {
+    private fun handleCommand(raw: String, allowAiInterpretation: Boolean = true, taskInstructionOverride: String? = null) {
         val spoken = raw.trim().replace(
             Regex("(?i)^(?:hey\\s+)?(?:isaac|message reader|voice recorder)[,\\s:.-]*"),
             ""
@@ -841,7 +841,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             ?: IsaacMessageReaderStore.latestUnread()
 
         when {
-            routeMessageReaderTaskCommand(command, spoken) -> Unit
+            routeMessageReaderTaskCommand(command, taskInstructionOverride ?: spoken) -> Unit
             openPhoneSettingsByVoice(command) -> Unit
             command in listOf("pause music", "pause the music", "stop music", "stop the music") ->
                 sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE, "I sent the pause command to your music player, boss.")
