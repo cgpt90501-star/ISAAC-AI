@@ -169,6 +169,7 @@ object IsaacMessageReaderDiagnostics {
             goal = "User-requested ISAAC-AI settings and capability check",
             detail = "Review items: $attention; device: $device; app version: $version"
         )
+        appendFullReport(app, report)
 
         val summary = if (attention == 0) {
             "Boss, the available ISAAC-AI checks look ready. I also saved the checkup report locally."
@@ -205,6 +206,18 @@ object IsaacMessageReaderDiagnostics {
             File(context.filesDir, LOG_FILE).appendText(record.toString() + "\n")
         } catch (_: Exception) {
             // A diagnostics log failure must never stop Message Reader or tasks.
+        }
+    }
+
+    private fun appendFullReport(context: Context, report: String) {
+        try {
+            val record = JSONObject()
+                .put("timestamp_ms", System.currentTimeMillis())
+                .put("event", "APP_CHECKUP_REPORT")
+                .put("report", report.take(6000))
+            File(context.filesDir, LOG_FILE).appendText(record.toString() + "\n")
+        } catch (_: Exception) {
+            // A report log failure must never interrupt the checkup.
         }
     }
 
