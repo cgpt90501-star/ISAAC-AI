@@ -8,6 +8,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -83,7 +85,34 @@ private val tradingHttpClient = OkHttpClient.Builder()
     .writeTimeout(3, TimeUnit.SECONDS)
     .build()
 
-private const val EXNESS_MT5_WEBTERMINAL_URL = "https://www.exness.com/metatrader-webterminal/"
+private const val EXNESS_MT5_WEBTERMINAL_URL = "https://www.exness.com/webterminal/"
+
+private fun configureExnessWebView(view: WebView) {
+    view.settings.apply {
+        javaScriptEnabled = true
+        domStorageEnabled = true
+        allowFileAccess = false
+        allowContentAccess = false
+        javaScriptCanOpenWindowsAutomatically = false
+        // Exness may open the actual MT5 terminal in a user-triggered window.
+        setSupportMultipleWindows(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            safeBrowsingEnabled = true
+        }
+        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+
+        // Request the desktop MT5 layout while keeping the page touch-friendly.
+        userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        useWideViewPort = true
+        loadWithOverviewMode = true
+
+        // Pinch zoom remains available; no intrusive +/- controls are displayed.
+        setSupportZoom(true)
+        builtInZoomControls = true
+        displayZoomControls = false
+    }
+    view.webViewClient = WebViewClient()
+}
 
 @Composable
 private fun ExnessWebTerminalView(
@@ -92,44 +121,75 @@ private fun ExnessWebTerminalView(
 ) {
     val context = LocalContext.current
     var currentTerminalText by remember { mutableStateOf("Waiting for terminal text…") }
+    var workspaceMode by remember { mutableStateOf(false) }
+    var webViewHost by remember { mutableStateOf<FrameLayout?>(null) }
+    val popupViews = remember { mutableStateListOf<WebView>() }
+
+    fun createChromeClient(): WebChromeClient = object : WebChromeClient() {
+        override fun onCreateWindow(
+            view: WebView?,
+            isDialog: Boolean,
+            isUserGesture: Boolean,
+            resultMsg: android.os.Message
+        ): Boolean {
+            // Only accept windows opened by a direct user action on the official page.
+            if (!isUserGesture) return false
+            val host = webViewHost ?: return false
+            val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+            val child = WebView(context)
+            configureExnessWebView(child)
+            child.webChromeClient = createChromeClient()
+            host.addView(
+                child,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            child.bringToFront()
+            popupViews.add(child)
+            transport.webView = child
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onCloseWindow(window: WebView?) {
+            if (window != null && window !== webViewHost) {
+                webViewHost?.removeView(window)
+                popupViews.remove(window)
+                window.stopLoading()
+                window.destroy()
+            }
+        }
+    }
+
     val webView = remember {
         WebView(context).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.javaScriptCanOpenWindowsAutomatically = false
-            settings.setSupportMultipleWindows(false)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                settings.safeBrowsingEnabled = true
-            }
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-
-            // Request the desktop MT5 terminal layout while keeping touch interaction.
-            settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-
-            // Allow pinch zoom; the workspace also exposes explicit +/- controls.
-            settings.setSupportZoom(true)
-            settings.builtInZoomControls = true
-            settings.displayZoomControls = false
-
-            // Keep normal terminal navigation inside this WebView, never launch Chrome.
-            webViewClient = WebViewClient()
-            webChromeClient = WebChromeClient()
+            configureExnessWebView(this)
+            webChromeClient = createChromeClient()
             loadUrl(EXNESS_MT5_WEBTERMINAL_URL)
         }
     }
+
+    BackHandler(enabled = workspaceMode) {
+        // Return to setup controls without reloading or destroying the live terminal.
+        workspaceMode = false
+    }
+
     DisposableEffect(webView) {
         onDispose {
             webView.stopLoading()
+            popupViews.toList().forEach { popup ->
+                popup.stopLoading()
+                popup.destroy()
+            }
+            popupViews.clear()
             webView.destroy()
         }
     }
+
     LaunchedEffect(webView) {
-        // Keep the visible terminal text panel refreshed after the user signs in.
-        // Password/editable fields are excluded by the accessibility reader.
+        // Continue observing while the terminal is in either setup or clean workspace mode.
         while (isActive) {
             val accessibility = IsaacAccessibilityService.instance
             if (accessibility != null) {
@@ -164,52 +224,77 @@ private fun ExnessWebTerminalView(
             delay(1500L)
         }
     }
+
     Column(
         Modifier.fillMaxSize().background(TradingBg),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(if (workspaceMode) 0.dp else 5.dp)
     ) {
-        Column(
-            Modifier.fillMaxWidth().background(TradingPanel).padding(horizontal = 10.dp, vertical = 5.dp)
-        ) {
-            Text("METATRADER 5 · WEBTERMINAL", color = TradingGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Exness-hosted MT5 · choose MT5 at login · demo first", color = TradingMuted, fontSize = 9.sp)
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End
+        if (!workspaceMode) {
+            Column(
+                Modifier.fillMaxWidth().background(TradingPanel).padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
-                TextButton(onClick = { webView.zoomOut() }) {
-                    Text("−", color = TradingBlue, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                }
-                TextButton(onClick = { webView.zoomIn() }) {
-                    Text("+", color = TradingBlue, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
-                TextButton(onClick = { webView.reload() }) {
-                    Text("RELOAD", color = TradingMuted, fontSize = 9.sp)
-                }
-                TextButton(onClick = onClose) {
-                    Text("BACK TO DESK", color = TradingBlue, fontSize = 10.sp)
+                Text("METATRADER 5 · OFFICIAL WEBTERMINAL", color = TradingGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                Text(
+                    "Choose MT5, continue, complete the official login, then load the visible chart below.",
+                    color = TradingMuted, fontSize = 9.sp
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = { workspaceMode = true },
+                        modifier = Modifier.weight(1f).height(40.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TradingGreen,
+                            contentColor = Color(0xFF06111D)
+                        )
+                    ) {
+                        Text("LOAD TERMINAL TO WORKING SPACE", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    TextButton(onClick = { webView.reload() }) {
+                        Text("RELOAD", color = TradingMuted, fontSize = 9.sp)
+                    }
+                    TextButton(onClick = onClose) {
+                        Text("BACK", color = TradingBlue, fontSize = 10.sp)
+                    }
                 }
             }
         }
+
         AndroidView(
-            factory = { webView },
+            factory = {
+                FrameLayout(context).apply {
+                    webViewHost = this
+                    addView(
+                        webView,
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                }
+            },
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
-        Column(
-            Modifier.fillMaxWidth().heightIn(min = 76.dp, max = 118.dp)
-                .background(TradingPanel).padding(horizontal = 9.dp, vertical = 6.dp)
-        ) {
-            Text("ISAAC EYES · AUTOMATIC SCREEN READING", color = TradingGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Continuously reading this workspace's accessible text, control types and screen bounds. Password/editable fields and other apps are excluded. This is not screenshot/chart vision yet.",
-                color = TradingMuted, fontSize = 8.sp, lineHeight = 11.sp
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                currentTerminalText.take(700),
-                color = Color(0xFFDCE8F5), fontSize = 8.sp, maxLines = 3
-            )
+
+        if (!workspaceMode) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = 70.dp, max = 110.dp)
+                    .background(TradingPanel).padding(horizontal = 9.dp, vertical = 6.dp)
+            ) {
+                Text("ISAAC EYES · AUTOMATIC SCREEN READING", color = TradingGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "The terminal stays live when you load it. Accessibility text and control bounds are observed; screenshot/chart vision is not implemented yet.",
+                    color = TradingMuted, fontSize = 8.sp, lineHeight = 11.sp
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    currentTerminalText.take(700),
+                    color = Color(0xFFDCE8F5), fontSize = 8.sp, maxLines = 3
+                )
+            }
         }
     }
 }
@@ -345,7 +430,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             subtitle = "Embedded full-workspace terminal · demo account first"
         ) {
             Text(
-                "Open Exness inside this trading workspace. Log in yourself on the official Exness page; ISAAC-AI never asks for or stores your password. After login, visible accessible text is refreshed automatically.",
+                "Open the official MetaTrader WebTerminal setup page inside this workspace. Choose MT5, complete the broker login yourself, and when the live chart is visible press “Load Terminal to Working Space”. ISAAC-AI never asks for or stores your password.",
                 color = TradingMuted, fontSize = 10.sp, lineHeight = 14.sp
             )
             Button(
@@ -353,7 +438,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().height(44.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = TradingBlue, contentColor = Color(0xFF06111D))
             ) {
-                Text("OPEN MT5 WEBTERMINAL IN THIS WORKSPACE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("OPEN MT5 SETUP IN THIS WORKSPACE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
 
