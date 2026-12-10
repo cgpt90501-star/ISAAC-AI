@@ -23,12 +23,13 @@ object TaskUnderstandingEngine {
             .any { text.contains(it) }
         val video = listOf("video", "watch", "make me laugh").any { text.contains(it) }
         val image = listOf("image", "picture", "photo").any { text.contains(it) }
+        val interactiveGame = listOf("game", "chess", "puzzle", "board game").any { text.contains(it) }
         val media = video || image
         val phoneAction = Regex(
-            """^(?:(?:please|kindly|can you|could you|would you|i want you to|i need you to)\s+)*(?:open|launch|start|tap|click|press|select|send|play|search|scroll|swipe|type|write|save|create|read|check|find|navigate|go to|take me to)\b"""
+            """^(?:(?:please|kindly|can you|could you|would you|help me|i want you to|i need you to)\s+)*(?:open|launch|start|tap|click|press|select|send|play|edit|search|scroll|swipe|type|write|save|create|read|check|find|navigate|go to|take me to)\b"""
         ).containsMatchIn(text)
         val actionVerbCount = Regex(
-            """\b(open|launch|start|tap|click|press|select|send|play|search|scroll|swipe|type|write|save|create|read|check|find|navigate)\b"""
+            """\b(open|launch|start|tap|click|press|select|send|play|edit|search|scroll|swipe|type|write|save|create|read|check|find|navigate)\b"""
         ).findAll(text).count()
         val question = text.startsWith("what ") || text.startsWith("how ") ||
             text.startsWith("why ") || text.startsWith("explain ") ||
@@ -46,14 +47,14 @@ object TaskUnderstandingEngine {
             else -> TaskRoute.KNOWLEDGE
         }
         val complexity = when {
-            research || media || text.contains("engineer") || text.contains("design") -> TaskComplexity.DEEP
+            research || media || interactiveGame || text.contains("engineer") || text.contains("design") -> TaskComplexity.DEEP
             multiStepPhoneTask -> TaskComplexity.DEEP
             phoneAction -> TaskComplexity.MODERATE
             else -> TaskComplexity.SIMPLE
         }
         val needsEvidence = research || media || text.contains("compare") || text.contains("best ")
         val capabilities = buildSet {
-            if (phoneAction) add(TaskCapability.PHONE_CONTROL)
+            if (phoneAction || interactiveGame) add(TaskCapability.PHONE_CONTROL)
             if (question || !phoneAction || complexity == TaskComplexity.DEEP) add(TaskCapability.CLOUD_REASONING)
             if (research) add(TaskCapability.WEB_RESEARCH)
             if (image) add(TaskCapability.IMAGE_UNDERSTANDING)
@@ -65,6 +66,7 @@ object TaskUnderstandingEngine {
             if (route == TaskRoute.PHONE_CONTROL) add("Verify the requested state on the device.")
             if (route == TaskRoute.KNOWLEDGE || route == TaskRoute.RESEARCH) add("Distinguish established facts from uncertainty.")
             if (media) add("Do not claim media content was understood unless accessible content was actually inspected.")
+            if (interactiveGame) add("Use only game controls and board information exposed by Android accessibility; pause if the board is not readable.")
         }
         return TaskUnderstanding(route, complexity, needsEvidence, criteria, capabilities)
     }
