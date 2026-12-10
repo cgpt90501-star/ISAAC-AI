@@ -41,6 +41,10 @@ class TradingDisplayInteractionTest {
         }
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertExists()
 
+        composeRule.onNodeWithText("BRIDGE").performClick()
+        composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").assertExists()
+        composeRule.onNodeWithText("CANCEL").performClick()
+
         // Start without a bridge must open settings, not pretend to monitor.
         composeRule.onNodeWithText("START OBSERVING", substring = true).performClick()
         composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").assertExists()
