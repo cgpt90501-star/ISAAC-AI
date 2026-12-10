@@ -4540,15 +4540,22 @@ fun IsaacApp() {
                 .then(
                     if (advancedWorkspaceSettings["ws_page_swipe"] != false) Modifier.pointerInput(showUpdatesPage, workspace) {
                         var horizontalDistance = 0f
+                        var startedAtWorkspaceLeftEdge = false
                         detectHorizontalDragGestures(
+                            onDragStart = { start ->
+                                startedAtWorkspaceLeftEdge =
+                                    start.x <= size.width * 0.22f &&
+                                    start.y <= size.height * 0.65f
+                            },
                             onHorizontalDrag = { _, dragAmount -> horizontalDistance += dragAmount },
                             onDragEnd = {
-                                if (!showUpdatesPage && horizontalDistance > 70f) {
+                                if (!showUpdatesPage && startedAtWorkspaceLeftEdge && horizontalDistance > 70f) {
                                     workspace = "TRADING"
                                 } else if (!showUpdatesPage && horizontalDistance < -70f) {
                                     showUpdatesPage = true
                                 }
                                 horizontalDistance = 0f
+                                startedAtWorkspaceLeftEdge = false
                             }
                         )
                     } else Modifier
