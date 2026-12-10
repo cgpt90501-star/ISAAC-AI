@@ -2,7 +2,7 @@ package com.mutebi.isaacai
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -33,9 +33,9 @@ class MessageReaderInteractionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("⋮").performClick()
         composeRule.onNodeWithText("Message Reader").performClick()
-        composeRule.onNodeWithText("COMMUNICATION INTELLIGENCE").assertExists()
-        composeRule.onNodeWithText("Hands-Free Mode").assertExists()
-        composeRule.onNodeWithText("NOTIFICATION ACCESS", substring = true).assertExists()
+        composeRule.onNodeWithText("COMMUNICATION INTELLIGENCE").assertIsDisplayed()
+        composeRule.onNodeWithText("Hands-Free Mode").assertIsDisplayed()
+        composeRule.onNodeWithText("NOTIFICATION ACCESS", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -52,12 +52,12 @@ class MessageReaderInteractionTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertExists()
-        composeRule.onNodeWithText("EURUSD ONLY  ·  DEMO MODE").assertExists()
-        composeRule.onNodeWithText("SIGNAL & RISK PANEL", substring = true).assertExists()
-        composeRule.onNodeWithText("NO VERIFIED SIGNAL", substring = true).assertExists()
-        composeRule.onNodeWithText("No orders can be placed from this screen.", substring = true).assertExists()
-        composeRule.onNodeWithText("OPEN MT5 LOGIN IN THE WORKING SPACE").assertExists()
+        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertIsDisplayed()
+        composeRule.onNodeWithText("EURUSD ONLY  ·  DEMO MODE").assertIsDisplayed()
+        composeRule.onNodeWithText("SIGNAL & RISK PANEL", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("NO VERIFIED SIGNAL", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("No orders can be placed from this screen.", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("OPEN MT5 LOGIN IN THE WORKING SPACE").assertIsDisplayed()
     }
 
     @Test
