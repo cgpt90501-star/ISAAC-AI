@@ -11,8 +11,14 @@
 ## 2. Create two different random tokens
 Run PowerShell:
 ```powershell
-$publish = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))
-$read = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$publishBytes = New-Object byte[] 48
+$readBytes = New-Object byte[] 48
+$rng.GetBytes($publishBytes)
+$rng.GetBytes($readBytes)
+$publish = [Convert]::ToBase64String($publishBytes)
+$read = [Convert]::ToBase64String($readBytes)
+$rng.Dispose()
 $env:ISAAC_PUBLISH_TOKEN = $publish
 $env:ISAAC_READ_TOKEN = $read
 [Environment]::SetEnvironmentVariable('ISAAC_PUBLISH_TOKEN', $publish, 'User')
