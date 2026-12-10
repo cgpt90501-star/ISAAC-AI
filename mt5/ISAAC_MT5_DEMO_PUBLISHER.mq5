@@ -109,7 +109,7 @@ void PublishSnapshot()
 
    long timestampMs = (long)TimeGMT() * 1000;
    string payload = StringFormat(
-      "{\\\"symbol\\\":\\\"EURUSD\\\",\\\"account_mode\\\":\\\"DEMO\\\",\\\"timestamp_ms\\\":%I64d,\\\"bid\\\":%s,\\\"ask\\\":%s,\\\"balance\\\":%s,\\\"equity\\\":%s,\\\"floating_profit\\\":%s,\\\"account_currency\\\":\\\"%s\\\",\\\"candles\\\":%s,\\\"indicators\\\":{\\\"ema50_h1\\\":%s,\\\"ema200_h1\\\":%s,\\\"ema50_h4\\\":%s,\\\"ema200_h4\\\":%s,\\\"rsi14_m15\\\":%s,\\\"atr14_h1\\\":%s,\\\"adx14_h1\\\":%s},\\\"signal\\\":{\\\"label\\\":\\\"NO TRADE\\\",\\\"reason\\\":\\\"Read-only publisher: strategy signal engine not yet validated\\\"},\\\"observations\\\":[\\\"MT5 DEMO publisher heartbeat received\\\",\\\"Closed M15 candles and indicator values published\\\"]}",
+      "{\"symbol\":\"EURUSD\",\"account_mode\":\"DEMO\",\"timestamp_ms\":%I64d,\"bid\":%s,\"ask\":%s,\"balance\":%s,\"equity\":%s,\"floating_profit\":%s,\"account_currency\":\"%s\",\"candles\":%s,\"indicators\":{\"ema50_h1\":%s,\"ema200_h1\":%s,\"ema50_h4\":%s,\"ema200_h4\":%s,\"rsi14_m15\":%s,\"atr14_h1\":%s,\"adx14_h1\":%s},\"signal\":{\"label\":\"NO TRADE\",\"reason\":\"Read-only publisher: strategy signal engine not yet validated\"},\"observations\":[\"MT5 DEMO publisher heartbeat received\",\"Closed M15 candles and indicator values published\"]}",
       timestampMs, DoubleToString(tick.bid, _Digits), DoubleToString(tick.ask, _Digits),
       DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
       DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2),
