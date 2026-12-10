@@ -47,6 +47,10 @@ private data class TradingSnapshot(
     val symbol: String,
     val bid: Double,
     val ask: Double,
+    val balance: Double?,
+    val equity: Double?,
+    val floatingProfit: Double?,
+    val accountCurrency: String,
     val serverTimeMs: Long,
     val buyScore: Int?,
     val sellScore: Int?,
@@ -258,6 +262,11 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                 Text("Bid  ${snapshot?.bid?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 10.sp)
                 Text("Ask  ${snapshot?.ask?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 10.sp)
                 Text("Spread  ${snapshot?.spreadPips?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"} p", color = TradingGold, fontSize = 10.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Balance  ${snapshot?.balance?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"} ${snapshot?.accountCurrency.orEmpty()}", color = Color.White, fontSize = 9.sp)
+                Text("Equity  ${snapshot?.equity?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 9.sp)
+                Text("P/L  ${snapshot?.floatingProfit?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"}", color = if ((snapshot?.floatingProfit ?: 0.0) >= 0.0) TradingGreen else TradingRed, fontSize = 9.sp)
+            }
             }
             Spacer(Modifier.height(5.dp))
             Text(
@@ -417,6 +426,10 @@ private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): Tradin
         val accountMode = json.optString("account_mode", "")
         val bid = json.optDouble("bid", Double.NaN)
         val ask = json.optDouble("ask", Double.NaN)
+        val balance = json.optDouble("balance", Double.NaN).takeIf { it.isFinite() }
+        val equity = json.optDouble("equity", Double.NaN).takeIf { it.isFinite() }
+        val floatingProfit = json.optDouble("floating_profit", Double.NaN).takeIf { it.isFinite() }
+        val accountCurrency = json.optString("account_currency", "USD").ifBlank { "USD" }
         val timestamp = json.optLong("timestamp_ms", 0L)
         if (symbol != "EURUSD" || accountMode != "DEMO" || !bid.isFinite() || !ask.isFinite() || ask < bid || timestamp <= 0L) {
             throw IllegalStateException("Invalid EURUSD snapshot fields")
@@ -451,6 +464,10 @@ private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): Tradin
                 symbol = symbol,
                 bid = bid,
                 ask = ask,
+                balance = balance,
+                equity = equity,
+                floatingProfit = floatingProfit,
+                accountCurrency = accountCurrency,
                 serverTimeMs = timestamp,
                 buyScore = signal?.let { if (it.has("buy_score")) it.optInt("buy_score").coerceIn(0, 100) else null },
                 sellScore = signal?.let { if (it.has("sell_score")) it.optInt("sell_score").coerceIn(0, 100) else null },
