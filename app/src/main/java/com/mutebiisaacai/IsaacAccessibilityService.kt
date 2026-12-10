@@ -95,6 +95,51 @@ class IsaacAccessibilityService : AccessibilityService() {
     // ISAAC EYES: READ THE CURRENT PHONE SCREEN
     // =========================================================
 
+
+    /**
+     * Read visible, non-editable text for the trading WebTerminal only.
+     * Editable fields are skipped so account login values and passwords are
+     * never copied into ISAAC's trading observation panel.
+     */
+    fun getTradingScreenText(): String {
+        val roots = getApplicationWindowRoots()
+        if (roots.isEmpty()) return "No accessible terminal window is available."
+        val collected = linkedSetOf<String>()
+        try {
+            roots.forEach { root -> collectTradingText(root, collected) }
+        } catch (_: Exception) {
+            return "I had trouble reading the visible trading information."
+        } finally {
+            roots.forEach { root -> releaseNode(root) }
+        }
+        return collected.joinToString("\n").take(5000).ifBlank {
+            "The terminal has no readable text at the moment. Chart graphics may not be exposed to accessibility."
+        }
+    }
+
+    private fun collectTradingText(
+        node: AccessibilityNodeInfo?,
+        collected: MutableSet<String>
+    ) {
+        if (node == null) return
+        try {
+            if (node.isVisibleToUser && !node.isEditable && !node.isPassword) {
+                node.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { collected.add(it) }
+                node.contentDescription?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { collected.add(it) }
+            }
+            for (index in 0 until node.childCount) {
+                val child = node.getChild(index) ?: continue
+                try {
+                    collectTradingText(child, collected)
+                } finally {
+                    releaseNode(child)
+                }
+            }
+        } catch (_: Exception) {
+            // The page can update while accessibility nodes are being traversed.
+        }
+    }
+
     fun getScreenText(): String {
         // In split-screen mode Android can expose more than one interactive
         // window. Read every available window so Isaac can inspect the app
