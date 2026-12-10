@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.io.File
 
 enum class GoalTaskStatus { ACTIVE, PAUSED, COMPLETED, CANCELLED }
 
@@ -40,6 +41,7 @@ class TaskOrchestrator(private val store: TaskCheckpointStore? = null) {
         ).also {
             snapshot = it
             persist()
+            store?.appendEvent("TASK_STARTED", it.goal, detail = "A new adaptive task checkpoint was created.")
         }
     }
 
@@ -76,6 +78,12 @@ class TaskOrchestrator(private val store: TaskCheckpointStore? = null) {
         )
         snapshot = current.copy(history = (current.history + record).takeLast(MAX_HISTORY))
         persist()
+        store?.appendEvent(
+            event = if (succeeded) "ACTION_SUCCEEDED" else "ACTION_FAILED",
+            goal = current.goal,
+            action = record.action,
+            detail = record.detail
+        )
     }
 
     @Synchronized
@@ -87,6 +95,7 @@ class TaskOrchestrator(private val store: TaskCheckpointStore? = null) {
         if (current.status != GoalTaskStatus.PAUSED) return false
         snapshot = current.copy(status = GoalTaskStatus.ACTIVE)
         persist()
+        store?.appendEvent("TASK_RESUMED", current.goal, detail = "The saved goal was resumed.")
         return true
     }
 
@@ -98,8 +107,10 @@ class TaskOrchestrator(private val store: TaskCheckpointStore? = null) {
 
     @Synchronized
     fun clear() {
+        val previous = snapshot
         snapshot = null
         store?.clear()
+        previous?.let { store?.appendEvent("TASK_CHECKPOINT_CLEARED", it.goal) }
     }
 
     private fun updateStatus(status: GoalTaskStatus) {
@@ -109,6 +120,7 @@ class TaskOrchestrator(private val store: TaskCheckpointStore? = null) {
         ) return
         snapshot = current.copy(status = status)
         persist()
+        store?.appendEvent("TASK_${status.name}", current.goal, detail = "Task status changed to ${status.name}.")
     }
 
     private fun persist() {
@@ -126,7 +138,8 @@ class TaskOrchestrator(private val store: TaskCheckpointStore? = null) {
 
 /** Small SharedPreferences checkpoint store; no screen contents beyond bounded history are retained. */
 class TaskCheckpointStore(context: Context) {
-    private val preferences = context.applicationContext
+    private val appContext = context.applicationContext
+    private val preferences = appContext
         .getSharedPreferences("isaac_task_checkpoint_v1", Context.MODE_PRIVATE)
 
     fun save(snapshot: GoalTaskSnapshot) {
@@ -145,7 +158,8 @@ class TaskCheckpointStore(context: Context) {
             .put("goal", snapshot.goal)
             .put("status", snapshot.status.name)
             .put("history", history)
-        preferences.edit().putString(KEY, json.toString()).apply()
+        // Checkpoints are small and must survive activity/process termination.
+        preferences.edit().putString(KEY, json.toString()).commit()
     }
 
     fun load(): GoalTaskSnapshot? {
@@ -175,7 +189,32 @@ class TaskCheckpointStore(context: Context) {
         }.getOrNull()
     }
 
-    fun clear() { preferences.edit().remove(KEY).apply() }
+    fun clear() { preferences.edit().remove(KEY).commit() }
+
+    fun appendEvent(
+        event: String,
+        goal: String,
+        action: String = "",
+        detail: String = ""
+    ) {
+        try {
+            val record = JSONObject()
+                .put("timestamp_ms", System.currentTimeMillis())
+                .put("event", event.take(80))
+                .put("goal", redact(goal).take(300))
+                .put("action", redact(action).take(180))
+                .put("detail", redact(detail).take(500))
+            File(appContext.filesDir, "message_reader_diagnostics.jsonl")
+                .appendText(record.toString() + "\n")
+        } catch (_: Exception) {
+            // Diagnostic logging must never interrupt task execution.
+        }
+    }
+
+    private fun redact(value: String): String = value.replace(
+        Regex("(?i)(password|passcode|one[- ]time code|verification code|otp)\\s*[:=]?\\s*[^\\s,;]+"),
+        "$1=[redacted]"
+    )
 
     companion object { private const val KEY = "active_task" }
 }
