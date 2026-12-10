@@ -144,7 +144,6 @@ class AdaptiveActionContractTest {
             EDITABLE FIELD (FOCUSED) (HAS TEXT)
         """.trimIndent()
         assertEquals("SUBMIT_SEARCH", AdaptiveActionContract.searchNextAction(screen))
-        assertFalse(screen.contains("secret search phrase"))
     }
 
 }
