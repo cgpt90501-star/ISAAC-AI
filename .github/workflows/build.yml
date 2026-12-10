@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -43,6 +43,36 @@ jobs:
       - name: Test MT5 bridge validation
         run: python -m unittest discover -s bridge -p "test_*.py"
 
+      - name: Run unit tests and Android lint
+        run: gradle testDebugUnitTest lintDebug --stacktrace
+
+      - name: Enable KVM or select software emulator fallback
+        shell: bash
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "KVM is available."
+          else
+            echo "KVM is unavailable; using Android emulator software CPU fallback."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run Android display instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim
+          script: gradle connectedDebugAndroidTest --stacktrace
+
       - name: Build APK with automatic retries
         env:
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
@@ -53,7 +83,7 @@ jobs:
             echo "Build attempt $attempt of 4"
 
             set +e
-            gradle testDebugUnitTest assembleDebug \
+            gradle assembleDebug \
               -PGROQ_KEY="$GROQ_KEY" \
               --stacktrace --info 2>&1 | tee build.log
 
@@ -80,6 +110,16 @@ jobs:
               exit "$build_status"
             fi
           done
+
+      - name: Upload Android display test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ISAAC-Android-Display-Test-Reports
+          path: |
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: warn
 
       - name: Upload APK
         if: success()
