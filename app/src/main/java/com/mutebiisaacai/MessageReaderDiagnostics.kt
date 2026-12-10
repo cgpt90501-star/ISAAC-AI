@@ -48,6 +48,22 @@ object IsaacMessageReaderDiagnostics {
             else "Notification reading is currently off; this may be intentional."
         )
 
+        val announcementsEnabled = reader.getBoolean("message_reader_announcements", true)
+        items += Triple(
+            "Message Reader announcements",
+            if (announcementsEnabled) "ON" else "OFF",
+            if (announcementsEnabled) "Gentle app-level notification announcements are enabled."
+            else "Gentle notification announcements are disabled."
+        )
+
+        val autoAcknowledgements = reader.getBoolean("message_auto_ack_enabled", false)
+        items += Triple(
+            "Automatic message acknowledgements",
+            if (autoAcknowledgements) "REVIEW" else "SAFE",
+            if (autoAcknowledgements) "Automatic acknowledgements are enabled; review this setting carefully."
+            else "Automatic acknowledgements are disabled."
+        )
+
         val handsFreeEnabled = reader.getBoolean("hands_free_enabled", false)
         val microphoneGranted = Build.VERSION.SDK_INT < 23 ||
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
