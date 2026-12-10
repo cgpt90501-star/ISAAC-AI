@@ -2873,6 +2873,17 @@ fun IsaacApp() {
             "CONTINUE" -> continueLongTask()
             "STOP" -> stopLongTask()
             "CHECKUP" -> runMessageReaderCheckup()
+            "FEEDBACK" -> {
+                val goal = taskOrchestrator.current()?.goal ?: taskName.ifBlank { "No active task" }
+                TaskCheckpointStore(context).appendEvent(
+                    event = "USER_FEEDBACK",
+                    goal = goal,
+                    detail = instruction.take(450)
+                )
+                val response = "I recorded your feedback in the private Message Reader log. Tell me what result you expected, and I will use that to correct the task."
+                reply(response)
+                IsaacMessageReaderTaskBridge.announceStatus(context, response)
+            }
             else -> reply("Message Reader sent an unsupported task command. Nothing was executed.")
         }
     }
