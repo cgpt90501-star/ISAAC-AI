@@ -6,6 +6,8 @@ import android.app.ActivityOptions
 import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.ComponentName
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -588,6 +590,12 @@ fun IsaacApp() {
             AdaptiveActionContract.isRoutineProgressMessage(message)
         ) return
         messages.add(Msg(message, false))
+        if ((taskRunning || taskPaused || adaptiveTaskActive) &&
+            messageReaderPreferences.getBoolean("hands_free_enabled", false) &&
+            !AdaptiveActionContract.isRoutineProgressMessage(message)
+        ) {
+            IsaacMessageReaderTaskBridge.announceStatus(context, message)
+        }
         if (workingSpaceResponseMode && message.isNotBlank()) {
             workspace = "INFO"
             workspaceTitle = "ISAAC RESPONSE"
@@ -2344,9 +2352,19 @@ fun IsaacApp() {
                 ) {
                     cycle++
 
+                    val powerManager = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                    val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+                    if (!powerManager.isInteractive || keyguardManager.isKeyguardLocked) {
+                        taskPaused = true
+                        taskOrchestrator.pause()
+                        reply("TASK PAUSED: Your phone is locked or the screen is off. Unlock the phone and say CONTINUE when you are ready.")
+                        break
+                    }
+
                     val service = accessibilityService()
                     if (service == null) {
                         taskPaused = true
+                        taskOrchestrator.pause()
                         reply(
                             "TASK PAUSED: I need screen access to continue. " +
                                 accessibilityUnavailableMessage()
@@ -2367,6 +2385,7 @@ fun IsaacApp() {
 
                     if (unusableScreen) {
                         taskPaused = true
+                        taskOrchestrator.pause()
                         reply(
                             "TASK PAUSED: I cannot reliably read the current screen. " +
                                 "Please open a readable screen and say CONTINUE."
@@ -2470,6 +2489,7 @@ fun IsaacApp() {
                         adaptiveTaskHistory.add("Cycle $cycle: invalid planner response; automatic retry $consecutivePlannerFailures.")
                         if (consecutivePlannerFailures >= 3) {
                             taskPaused = true
+                            taskOrchestrator.pause()
                             reply("The AI planner could not produce a valid next action after three automatic retries. Your original goal is saved. Check the AI connection; you do not need to type the task again.")
                             break
                         }
@@ -2709,9 +2729,13 @@ fun IsaacApp() {
     }
 
     fun runLongTask(task: String) {
-        if (taskRunning || (adaptiveTaskActive && !taskPaused)) {
+        if (taskRunning || adaptiveTaskActive) {
             reply(
-                "I am already working on a task. Finish or stop the current task first."
+                if (taskPaused) {
+                    "Boss, your previous task is paused and saved. Say CONTINUE to resume it, or STOP TASK before starting a different task."
+                } else {
+                    "I am already working on a task. Finish or stop the current task first."
+                }
             )
             return
         }
@@ -2812,6 +2836,50 @@ fun IsaacApp() {
         reply("Your task has been cancelled.")
     }
 
+
+    fun runMessageReaderCheckup() {
+        val checkup = IsaacMessageReaderDiagnostics.run(context)
+        reply(checkup.report)
+        IsaacMessageReaderTaskBridge.announceStatus(context, checkup.spokenSummary)
+    }
+
+    fun handleMessageReaderTaskCommand(action: String, instruction: String) {
+        when (action.uppercase(Locale.ROOT)) {
+            "START" -> runLongTask(instruction)
+            "CONTINUE" -> continueLongTask()
+            "STOP" -> stopLongTask()
+            "CHECKUP" -> runMessageReaderCheckup()
+            else -> reply("Message Reader sent an unsupported task command. Nothing was executed.")
+        }
+    }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                if (intent?.action != IsaacMessageReaderTaskBridge.ACTION_COMMAND) return
+                val command = IsaacMessageReaderTaskBridge.consume(context) ?: return
+                handleMessageReaderTaskCommand(command.action, command.instruction)
+            }
+        }
+        val filter = IntentFilter(IsaacMessageReaderTaskBridge.ACTION_COMMAND)
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            context.registerReceiver(receiver, filter)
+        }
+        onDispose {
+            try { context.unregisterReceiver(receiver) } catch (_: Exception) { }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val pending = IsaacMessageReaderTaskBridge.consume(context)
+        if (pending != null) {
+            handleMessageReaderTaskCommand(pending.action, pending.instruction)
+        }
+    }
+
     // -----------------------------------------------------
     // NATURAL-LANGUAGE GOAL ROUTING
     // -----------------------------------------------------
@@ -2843,11 +2911,11 @@ fun IsaacApp() {
         if (value in directCommands) return false
 
         val goalVerb = Regex(
-            "\\b(find|search|look for|watch|show me|bring|take me|navigate|see|check|read|reach|until|open|copy|paste|write|save|create|store|collect|gather|research|put|enter)\\b",
+            "\\b(find|search|look for|watch|show me|bring|take me|navigate|see|check|read|reach|until|open|copy|paste|write|save|create|store|collect|gather|research|put|enter|play|edit|help me)\\b",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(value)
         val outcomeTarget = Regex(
-            "\\b(video|videos|football|match|versus|vs|youtube|market|steps|link|website|page|results|live|news|messages|research|notes?|google keep|keep|information|article|document|browser|chrome|internet|science|study|studies)\\b",
+            "\\b(video|videos|game|games|chess|puzzle|editing|editor|capcut|football|match|versus|vs|youtube|market|steps|link|website|page|results|live|news|messages|research|notes?|google keep|keep|information|article|document|browser|chrome|internet|science|study|studies|apps?)\\b",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(value)
         return goalVerb && outcomeTarget
