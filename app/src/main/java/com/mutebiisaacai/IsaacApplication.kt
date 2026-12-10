@@ -2263,6 +2263,14 @@ fun IsaacApp() {
                                     available titles, descriptions, captions or visible content.
                                     Never claim that a video or image was understood unless
                                     the relevant content was actually available to inspect.
+                                    For chess and board games, act only when the board state and
+                                    legal controls are exposed clearly through accessibility.
+                                    Never guess piece positions or legal moves; use PAUSE_USER
+                                    when the board is drawn as inaccessible graphics.
+                                    For video editing, use visible controls one action at a time,
+                                    re-read the screen after each edit, and never delete or
+                                    overwrite the original or publish/share the result without
+                                    the user's explicit confirmation.
                                     Understand both Luganda and English instructions.
                                     If the goal is in Luganda, interpret its meaning; form
                                     accurate English search terms when useful, but preserve
