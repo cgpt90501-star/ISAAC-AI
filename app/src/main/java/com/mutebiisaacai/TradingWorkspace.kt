@@ -84,9 +84,13 @@ private val tradingHttpClient = OkHttpClient.Builder()
     .build()
 
 private const val EXNESS_MT5_WEBTERMINAL_URL = "https://www.exness.com/metatrader-webterminal/"
+private const val IsaacTerminalTextPlaceholder = "Terminal reader is starting…"
 
 @Composable
-private fun ExnessWebTerminalView() {
+private fun ExnessWebTerminalView(
+    onClose: () -> Unit,
+    onReadUpdate: (String) -> Unit
+) {
     val context = LocalContext.current
     val webView = remember {
         WebView(context).apply {
@@ -111,10 +115,50 @@ private fun ExnessWebTerminalView() {
             webView.destroy()
         }
     }
-    AndroidView(
-        factory = { webView },
-        modifier = Modifier.fillMaxWidth().height(440.dp)
-    )
+    LaunchedEffect(webView) {
+        // Keep the visible terminal text panel refreshed after the user signs in.
+        // Password/editable fields are excluded by the accessibility reader.
+        while (isActive) {
+            val visibleText = IsaacAccessibilityService.instance?.getTradingScreenText()
+            if (!visibleText.isNullOrBlank()) onReadUpdate(visibleText)
+            delay(1200L)
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().background(TradingBg),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().background(TradingPanel).padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("EXNESS MT5 · IN-WORKSPACE TERMINAL", color = TradingGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Sign in on the official Exness page · demo account first", color = TradingMuted, fontSize = 9.sp)
+            }
+            TextButton(onClick = onClose) { Text("BACK TO DESK", color = TradingBlue, fontSize = 10.sp) }
+        }
+        AndroidView(
+            factory = { webView },
+            modifier = Modifier.fillMaxWidth().weight(1f)
+        )
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 76.dp, max = 118.dp)
+                .background(TradingPanel).padding(horizontal = 9.dp, vertical = 6.dp)
+        ) {
+            Text("ISAAC EYES · AUTOMATIC SCREEN READING", color = TradingGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Refreshing accessible terminal text automatically. Password and editable fields are excluded. Chart graphics may not expose candle values.",
+                color = TradingMuted, fontSize = 8.sp, lineHeight = 11.sp
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                IsaacTerminalTextPlaceholder,
+                color = Color(0xFFDCE8F5), fontSize = 8.sp, maxLines = 3
+            )
+        }
+    }
 }
 
 /**
@@ -208,6 +252,12 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         else -> TradingGold
     }
 
+    if (showWebTerminal) {
+        ExnessWebTerminalView(
+            onClose = { showWebTerminal = false },
+            onReadUpdate = { latest -> terminalScreenText = latest }
+        )
+    } else {
     Column(
         Modifier
             .fillMaxSize()
@@ -236,60 +286,21 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         }
 
 
-        // PHONE-ONLY WEBTERMINAL: credentials are entered only on the official Exness page.
+        // Open the terminal as the full working surface, not as a small card or external browser.
         TradingPanelCard(
             title = "01B  ·  EXNESS MT5 WEBTERMINAL",
-            subtitle = "Phone-only browser terminal · demo account first"
+            subtitle = "Embedded full-workspace terminal · demo account first"
         ) {
             Text(
-                "Open the official Exness WebTerminal here. Sign in on the Exness page itself; ISAAC-AI does not collect or store your trading password.",
-                color = TradingMuted,
-                fontSize = 10.sp,
-                lineHeight = 14.sp
+                "Open Exness inside this trading workspace. Log in yourself on the official Exness page; ISAAC-AI never asks for or stores your password. After login, visible accessible text is refreshed automatically.",
+                color = TradingMuted, fontSize = 10.sp, lineHeight = 14.sp
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Button(
-                    onClick = { showWebTerminal = !showWebTerminal },
-                    modifier = Modifier.weight(1f).height(42.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = TradingBlue, contentColor = Color(0xFF06111D))
-                ) {
-                    Text(if (showWebTerminal) "HIDE WEBTERMINAL" else "OPEN WEBTERMINAL", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(EXNESS_MT5_WEBTERMINAL_URL)))
-                        }.onFailure {
-                            addActivity("Could not open the official Exness page in the browser.")
-                        }
-                    },
-                    modifier = Modifier.height(42.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TradingGold)
-                ) { Text("OPEN IN CHROME", fontSize = 9.sp) }
-            }
-            if (showWebTerminal) {
-                ExnessWebTerminalView()
-                OutlinedButton(
-                    onClick = {
-                        terminalScreenText = IsaacAccessibilityService.instance?.getTradingScreenText()
-                            ?: "Screen reading is not available. Enable ISAAC-AI's Eyes accessibility service in Android Settings."
-                        addActivity("Read the accessible text currently exposed by the WebTerminal. Password and editable fields are excluded.")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TradingBlue)
-                ) { Text("READ VISIBLE TERMINAL INFORMATION", fontSize = 10.sp) }
-                Text(
-                    "AI screen reading: accessible text only. Chart candles drawn as graphics may not expose their values; no trade is placed.",
-                    color = TradingGold,
-                    fontSize = 9.sp,
-                    lineHeight = 12.sp
-                )
-                Text(
-                    terminalScreenText.take(1600),
-                    color = Color(0xFFDCE8F5),
-                    fontSize = 9.sp,
-                    lineHeight = 13.sp
-                )
+            Button(
+                onClick = { showWebTerminal = true },
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = TradingBlue, contentColor = Color(0xFF06111D))
+            ) {
+                Text("OPEN MT5 WEBTERMINAL IN THIS WORKSPACE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -387,6 +398,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             Text("No orders can be placed from this screen. Strategy and risk gates must be validated before execution is enabled.", color = TradingGold, fontSize = 9.sp)
         }
         Spacer(Modifier.height(4.dp))
+    }
     }
 
     if (showSettings) {
