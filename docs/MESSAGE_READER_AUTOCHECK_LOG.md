@@ -16,6 +16,15 @@ Message Reader is the spoken entry point for ISAAC-AI's existing adaptive task c
 
 Task requests are handed to the existing Working Space adaptive task engine. The engine selects one action, executes it through the existing accessibility Hands, observes the accessibility tree again, and replans. It must not claim success until the visible screen provides verifiable evidence.
 
+## Spoken-language understanding
+
+- The offline `SpokenLanguageDictionary` normalizes common conversational phrasing, word spacing, polite prefixes, and frequent app-name variants before local command matching.
+- When a non-question phrase still does not match, Message Reader can ask the existing Groq language model to interpret the user's intended command. It accepts only a high-confidence result (0.82 or higher) from a small allowlist: open an app, read/explain a notification, check ISAAC-AI, continue/stop a task, or start an explicitly requested adaptive task.
+- The AI interpreter must return an unclear result rather than guessing about message recipients, replies, trading actions, payments, purchases, deletion, or settings/permission changes. It does not send a message or perform a trading action.
+- The original spoken phrase is retained for task details; normalization is used for intent matching, not to rewrite the user's words.
+- Speech recognition requests the `en-UG` locale. Actual transcription depends on the Android speech-recognition provider and network/device support. Mixed Luganda-English recognition is not guaranteed and must be tested on the target phone.
+- The AI interpretation fallback sends the recognized text to the configured Groq service. Do not describe that fallback as offline.
+
 ## Existing Eyes and Hands capability
 
 The existing Android AccessibilityService can:
