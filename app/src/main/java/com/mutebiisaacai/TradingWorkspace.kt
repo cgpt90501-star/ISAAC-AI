@@ -3,6 +3,11 @@ package com.mutebi.isaacai
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +25,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -77,6 +83,40 @@ private val tradingHttpClient = OkHttpClient.Builder()
     .writeTimeout(3, TimeUnit.SECONDS)
     .build()
 
+private const val EXNESS_MT5_WEBTERMINAL_URL = "https://www.exness.com/metatrader-webterminal/"
+
+@Composable
+private fun ExnessWebTerminalView() {
+    val context = LocalContext.current
+    val webView = remember {
+        WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                settings.safeBrowsingEnabled = true
+            }
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            webViewClient = WebViewClient()
+            webChromeClient = WebChromeClient()
+            loadUrl(EXNESS_MT5_WEBTERMINAL_URL)
+        }
+    }
+    DisposableEffect(webView) {
+        onDispose {
+            webView.stopLoading()
+            webView.destroy()
+        }
+    }
+    AndroidView(
+        factory = { webView },
+        modifier = Modifier.fillMaxWidth().height(440.dp)
+    )
+}
+
 /**
  * Dedicated second display inside the existing ISAAC workspace.
  * No chat composer or voice command is used here. The bridge is read-only:
@@ -92,6 +132,8 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
     var bridgeUrl by remember { mutableStateOf(prefs.getString("bridge_url", "") ?: "") }
     var bridgeToken by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
+    var showWebTerminal by remember { mutableStateOf(false) }
+    var terminalScreenText by remember { mutableStateOf("No terminal text captured yet.") }
     var monitoring by remember { mutableStateOf(prefs.getBoolean("monitoring_active", false) && System.currentTimeMillis() - prefs.getLong("monitor_heartbeat_ms", 0L) <= 10_000L) }
     var feedState by remember { mutableStateOf<TradingFeedState>(TradingFeedState.NotConfigured) }
     var lastUpdate by remember { mutableStateOf("No broker data received") }
@@ -191,6 +233,64 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         TradingPanelCard(title = "01  ·  MT5 EURUSD CHART", subtitle = "Verified broker candles · M15 · DEMO ONLY") {
             Mt5CandleChart(snapshot?.candles.orEmpty())
             Text(if (snapshot == null) "Waiting for verified MT5 candles. No simulated prices are shown." else "MT5 bridge · EURUSD · ${snapshot.candles.size} closed candles · DEMO", color = TradingMuted, fontSize = 9.sp)
+        }
+
+
+        // PHONE-ONLY WEBTERMINAL: credentials are entered only on the official Exness page.
+        TradingPanelCard(
+            title = "01B  ·  EXNESS MT5 WEBTERMINAL",
+            subtitle = "Phone-only browser terminal · demo account first"
+        ) {
+            Text(
+                "Open the official Exness WebTerminal here. Sign in on the Exness page itself; ISAAC-AI does not collect or store your trading password.",
+                color = TradingMuted,
+                fontSize = 10.sp,
+                lineHeight = 14.sp
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Button(
+                    onClick = { showWebTerminal = !showWebTerminal },
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = TradingBlue, contentColor = Color(0xFF06111D))
+                ) {
+                    Text(if (showWebTerminal) "HIDE WEBTERMINAL" else "OPEN WEBTERMINAL", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(EXNESS_MT5_WEBTERMINAL_URL)))
+                        }.onFailure {
+                            addActivity("Could not open the official Exness page in the browser.")
+                        }
+                    },
+                    modifier = Modifier.height(42.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TradingGold)
+                ) { Text("OPEN IN CHROME", fontSize = 9.sp) }
+            }
+            if (showWebTerminal) {
+                ExnessWebTerminalView()
+                OutlinedButton(
+                    onClick = {
+                        terminalScreenText = IsaacAccessibilityService.instance?.getTradingScreenText()
+                            ?: "Screen reading is not available. Enable ISAAC-AI's Eyes accessibility service in Android Settings."
+                        addActivity("Read the accessible text currently exposed by the WebTerminal. Password and editable fields are excluded.")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TradingBlue)
+                ) { Text("READ VISIBLE TERMINAL INFORMATION", fontSize = 10.sp) }
+                Text(
+                    "AI screen reading: accessible text only. Chart candles drawn as graphics may not expose their values; no trade is placed.",
+                    color = TradingGold,
+                    fontSize = 9.sp,
+                    lineHeight = 12.sp
+                )
+                Text(
+                    terminalScreenText.take(1600),
+                    color = Color(0xFFDCE8F5),
+                    fontSize = 9.sp,
+                    lineHeight = 13.sp
+                )
+            }
         }
 
         // BOX 2 — live observation and reasoning stream.
