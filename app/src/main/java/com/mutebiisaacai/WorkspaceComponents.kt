@@ -384,100 +384,147 @@ fun WorkingSpaceSettingsDialog(
     advancedSettings: Map<String, Boolean>,
     onAdvancedSettingChange: (String, Boolean) -> Unit,
     onOpenDeviceCare: () -> Unit,
+    onOpenIphoneLauncher: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.92f),
-            shape = RoundedCornerShape(12.dp), color = Color(0xFF171717),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Gold)
+            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF111827),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Gold.copy(alpha = 0.82f))
         ) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(11.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("WORKING SPACE SETTINGS", color = Gold, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("WORKING SPACE SETTINGS", color = Gold, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Only controls for your Working Space", color = Color.LightGray, fontSize = 10.sp)
+                    }
                     Text("✕", color = Gold, fontSize = 22.sp, modifier = Modifier.clickable { onDismiss() }.padding(5.dp))
                 }
+
                 HorizontalDivider(color = GoldDark)
-                Spacer(Modifier.height(10.dp))
-                Text("1. WORKSPACE SIZE · LEVEL $size / 20", color = Gold, fontWeight = FontWeight.Bold)
-                Text("Choose how much room the Working Space receives.", color = Color.LightGray, fontSize = 11.sp)
-                Text("Increase the workspace to level 20 for an expanded video and reading view.", color = Color.LightGray, fontSize = 11.sp)
+                Text("IPHONE-STYLE LAUNCHER", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(
+                    "Open a separate full-screen wallpaper with your installed apps and three controls for Wallpaper, Voice and Layout. Your normal chat and Trading workspace stay separate.",
+                    color = Color(0xFFD5DEEC),
+                    fontSize = 11.sp
+                )
+                Button(
+                    onClick = onOpenIphoneLauncher,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(13.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF294B79), contentColor = Color.White)
+                ) { Text("OPEN IPHONE-STYLE LAUNCHER", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+
+                HorizontalDivider(color = GoldDark)
+                Text("WORKSPACE SIZE", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Display level " + size + " / 20", color = Color.White, fontSize = 11.sp)
                 Slider(
                     value = size.toFloat(),
                     onValueChange = { onSizeChange(it.toInt().coerceIn(1, 20)) },
                     valueRange = 1f..20f,
                     steps = 18
                 )
-                Text("LEVEL $size / 20", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Spacer(Modifier.height(10.dp))
-                Text("2. BACKGROUND COLOUR", color = Gold, fontWeight = FontWeight.Bold)
+
+                HorizontalDivider(color = GoldDark)
+                Text("APPEARANCE", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Working Space background", color = Color.LightGray, fontSize = 10.sp)
                 SettingsChoiceRow(listOf("Black", "White", "Black and Gold", "Orange"), backgroundName, onBackgroundChange)
-                Spacer(Modifier.height(8.dp))
-                Text("3. PERSONAL BACKGROUND IMAGE", color = Gold, fontWeight = FontWeight.Bold)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onChooseBackgroundImage, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)) { Text("Choose image") }
-                    if (backgroundImageUri.isNotBlank()) Button(onClick = onRemoveBackgroundImage, colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = Gold)) { Text("Remove") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Button(
+                        onClick = onChooseBackgroundImage,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)
+                    ) { Text("Choose image", fontSize = 10.sp) }
+                    if (backgroundImageUri.isNotBlank()) {
+                        Button(
+                            onClick = onRemoveBackgroundImage,
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = Gold)
+                        ) { Text("Remove", fontSize = 10.sp) }
+                    }
                 }
                 if (backgroundImageUri.isNotBlank()) {
                     AndroidView(
-                        modifier = Modifier.fillMaxWidth().height(86.dp).clip(RoundedCornerShape(10.dp)),
+                        modifier = Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(10.dp)),
                         factory = { ctx -> ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageURI(Uri.parse(backgroundImageUri)) } },
                         update = { it.setImageURI(Uri.parse(backgroundImageUri)) }
                     )
                 }
-                Text("Image brightness overlay", color = Color.LightGray, fontSize = 11.sp)
+                Text("Background dim", color = Color.LightGray, fontSize = 10.sp)
                 Slider(value = backgroundDim, onValueChange = onBackgroundDimChange, valueRange = 0f..0.75f)
-                Spacer(Modifier.height(8.dp))
-                Text("4. TEXT APPEARANCE", color = Gold, fontWeight = FontWeight.Bold)
+                Text("Text colour", color = Color.LightGray, fontSize = 10.sp)
                 SettingsChoiceRow(listOf("Black", "Green", "Orange", "White", "According to AI's responses"), textColorName, onTextColorChange)
-                Text("Text size: $textSize sp", color = Color.White, fontSize = 12.sp)
+                Text("Text size: " + textSize + " sp", color = Color.White, fontSize = 11.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(12, 14, 16, 18, 20, 24, 28).forEach { value -> SettingsSmallChoice(value.toString(), textSize == value) { onTextSizeChange(value) } }
+                    listOf(12, 14, 16, 18, 20, 24, 28).forEach { value ->
+                        SettingsSmallChoice(value.toString(), textSize == value) { onTextSizeChange(value) }
+                    }
                 }
                 SettingsChoiceRow(listOf("Bold", "Normal", "According to AI's responses"), textStyle, onTextStyleChange)
-                Spacer(Modifier.height(8.dp))
-                Text("5. WORKSPACE BEHAVIOUR", color = Gold, fontWeight = FontWeight.Bold)
+
+                HorizontalDivider(color = GoldDark)
+                Text("WORKSPACE BEHAVIOUR", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 WorkspaceSettingSwitch("Data saver", "Reduce background loading", dataSaver, onDataSaverChange)
                 WorkspaceSettingSwitch("Focus mode", "Hide extra panels while reading", focusMode, onFocusModeChange)
                 WorkspaceSettingSwitch("Show Living Room", "Show or hide the avatar panel", showLivingRoom, onShowLivingRoomChange)
-                Text("6. UPDATES REFRESH", color = Gold, fontWeight = FontWeight.Bold)
-                SettingsChoiceRow(listOf("Manual", "15 minutes", "30 minutes", "1 hour"), refreshInterval, onRefreshIntervalChange)
-                Spacer(Modifier.height(8.dp))
-                Text("7. MORE WORKING SPACE CONTROLS", color = Gold, fontWeight = FontWeight.Bold)
-                WorkspaceSettingSwitch("Auto-scroll new responses", "Move to the newest conversation message", autoScrollResponses, onAutoScrollResponsesChange)
+                WorkspaceSettingSwitch("Auto-scroll responses", "Move to the newest conversation message", autoScrollResponses, onAutoScrollResponsesChange)
                 WorkspaceSettingSwitch("Keep Updates open", "Prevent horizontal gestures from closing Updates while scrolling", keepUpdatesOpen, onKeepUpdatesOpenChange)
-                WorkspaceSettingSwitch("Show copy controls", "Keep copy actions available in the Working Space menu", showCopyControls, onShowCopyControlsChange)
-                WorkspaceSettingSwitch("Show Research attachment plus", "Show only a plus icon inside the browser/research view", showResearchUpload, onShowResearchUploadChange)
+                WorkspaceSettingSwitch("Show copy controls", "Keep copy actions available in the workspace menu", showCopyControls, onShowCopyControlsChange)
+                WorkspaceSettingSwitch("Show research attachment", "Allow files to be attached in research view", showResearchUpload, onShowResearchUploadChange)
                 WorkspaceSettingSwitch("Extended screen scrolling", "Use a longer swipe distance for phone navigation", extendedScroll, onExtendedScrollChange)
-                Spacer(Modifier.height(12.dp))
-                Text("8. DEVICE CARE", color = Gold, fontWeight = FontWeight.Bold)
+                Text("Updates refresh", color = Color.LightGray, fontSize = 10.sp)
+                SettingsChoiceRow(listOf("Manual", "15 minutes", "30 minutes", "1 hour"), refreshInterval, onRefreshIntervalChange)
+
+                Text("ADDITIONAL CONTROLS", color = Gold, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                WorkspaceSettingSwitch(
+                    "Confirm app launches",
+                    "Ask before opening an installed app",
+                    advancedSettings["ws_confirm_launch"] ?: false
+                ) { onAdvancedSettingChange("ws_confirm_launch", it) }
+                WorkspaceSettingSwitch(
+                    "Reduce motion",
+                    "Reduce optional movement and animation",
+                    advancedSettings["ws_reduce_motion"] ?: false
+                ) { onAdvancedSettingChange("ws_reduce_motion", it) }
+                WorkspaceSettingSwitch(
+                    "Larger touch targets",
+                    "Make supported controls easier to tap",
+                    advancedSettings["ws_large_targets"] ?: false
+                ) { onAdvancedSettingChange("ws_large_targets", it) }
+                WorkspaceSettingSwitch(
+                    "Quiet status messages",
+                    "Reduce repeated progress messages",
+                    advancedSettings["ws_quiet_status"] ?: true
+                ) { onAdvancedSettingChange("ws_quiet_status", it) }
+
+                HorizontalDivider(color = GoldDark)
+                Text("DEVICE CARE", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Text("Battery, charging, app health, data use, permissions and connectivity tools.", color = Color.LightGray, fontSize = 10.sp)
                 Button(
                     onClick = onOpenDeviceCare,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)
                 ) { Text("OPEN DEVICE CARE", fontWeight = FontWeight.Bold) }
-                Spacer(Modifier.height(12.dp))
-                Text("9. ADVANCED WORKSPACE CONTROLS · 35 SETTINGS", color = Gold, fontWeight = FontWeight.Bold)
-                Text("Choose which parts of the workspace remain visible and how the panels behave.", color = Color.LightGray, fontSize = 10.sp)
-                workspaceExtraSettings.groupBy { it.category }.forEach { (category, settings) ->
-                    Spacer(Modifier.height(7.dp))
-                    Text(category.uppercase(), color = Gold, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                    settings.forEach { setting ->
-                        WorkspaceSettingSwitch(setting.title, setting.description, advancedSettings[setting.key] ?: setting.defaultEnabled) { enabled ->
-                            onAdvancedSettingChange(setting.key, enabled)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Black)) {
-                    Text("SAVE AND CLOSE", fontWeight = FontWeight.Bold)
-                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = Gold)
+                ) { Text("CLOSE SETTINGS", fontWeight = FontWeight.Bold) }
             }
         }
     }
 }
-
 @Composable
 fun WorkspaceSettingSwitch(title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {

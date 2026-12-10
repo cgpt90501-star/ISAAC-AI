@@ -219,6 +219,45 @@ fun IsaacApp() {
     var showUpdatesPage by remember { mutableStateOf(false) }
     var workingSpaceResponseMode by remember { mutableStateOf(false) }
 
+    // Optional full-screen launcher mode within the existing Working Space.
+    var showIphoneLauncher by remember { mutableStateOf(false) }
+    var launcherWallpaperUri by remember {
+        mutableStateOf(preferences.getString("iphone_launcher_wallpaper_uri", "") ?: "")
+    }
+    var launcherWallpaperPreset by remember {
+        mutableStateOf(preferences.getString("iphone_launcher_wallpaper_preset", "Aurora") ?: "Aurora")
+    }
+    var launcherScale by remember {
+        mutableFloatStateOf(preferences.getFloat("iphone_launcher_scale", 1f).coerceIn(0.82f, 1.24f))
+    }
+    var launcherColumns by remember {
+        mutableIntStateOf(preferences.getInt("iphone_launcher_columns", 4).coerceIn(4, 5))
+    }
+    var launcherVoiceCommandsEnabled by remember {
+        mutableStateOf(preferences.getBoolean("iphone_launcher_voice_enabled", true))
+    }
+    var launcherVoiceCanOpenApps by remember {
+        mutableStateOf(preferences.getBoolean("iphone_launcher_voice_open_apps", true))
+    }
+
+    LaunchedEffect(
+        launcherWallpaperUri,
+        launcherWallpaperPreset,
+        launcherScale,
+        launcherColumns,
+        launcherVoiceCommandsEnabled,
+        launcherVoiceCanOpenApps
+    ) {
+        preferences.edit()
+            .putString("iphone_launcher_wallpaper_uri", launcherWallpaperUri)
+            .putString("iphone_launcher_wallpaper_preset", launcherWallpaperPreset)
+            .putFloat("iphone_launcher_scale", launcherScale)
+            .putInt("iphone_launcher_columns", launcherColumns)
+            .putBoolean("iphone_launcher_voice_enabled", launcherVoiceCommandsEnabled)
+            .putBoolean("iphone_launcher_voice_open_apps", launcherVoiceCanOpenApps)
+            .apply()
+    }
+
     LaunchedEffect(
         workspaceSize,
         workspaceBackground,
@@ -2810,12 +2849,43 @@ fun IsaacApp() {
     // COMMAND HANDLER
     // -----------------------------------------------------
 
-    fun sendCommand(command: String) {
+    fun sendCommand(command: String, fromVoice: Boolean = false) {
         val cmd = command.trim()
 
         if (cmd.isBlank()) return
 
         val lower = cmd.lowercase(Locale.getDefault())
+
+        if (showIphoneLauncher && lower in listOf(
+                "use working space",
+                "open working space",
+                "return to working space",
+                "go back to working space",
+                "normal working space"
+            )
+        ) {
+            showIphoneLauncher = false
+            workspace = "HOME"
+            input = ""
+            reply("Your normal ISAAC Working Space is open again, boss.")
+            return
+        }
+
+        val builtInWorkspaceTargets = listOf(
+            "working space", "message reader", "messages", "living room",
+            "trading", "trading desk", "history", "updates", "news",
+            "settings", "device care", "home workspace", "isaac"
+        )
+        val requestsAppLaunch = Regex("\\b(open|launch|start)\\b").containsMatchIn(lower) &&
+            builtInWorkspaceTargets.none { lower.contains(it) }
+        if (showIphoneLauncher && fromVoice && requestsAppLaunch && !launcherVoiceCanOpenApps) {
+            messages.add(Msg(cmd, true))
+            val notice = "Voice app launching is disabled. Open Voice & Smart Control in the launcher to allow it."
+            reply(notice)
+            speakIsaac(notice)
+            input = ""
+            return
+        }
 
         val contextualMessageId = messageReaderPreferences.getString("voice_context_message_id", "").orEmpty()
         val contextualMessage = contextualMessageId.takeIf { it.isNotBlank() }
@@ -3315,6 +3385,23 @@ fun IsaacApp() {
         }
     }
 
+    val launcherWallpaperPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+                // Some document providers grant a temporary URI only.
+            }
+            launcherWallpaperUri = uri.toString()
+            launcherWallpaperPreset = "Custom"
+        }
+    }
+
     val filePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -3464,7 +3551,7 @@ fun IsaacApp() {
                     speakIsaac("I have opened the research results for $spoken. What would you like me to explain?")
                     input = ""
                 } else {
-                    sendCommand(spoken)
+                    sendCommand(spoken, fromVoice = true)
                 }
             }
             override fun onPartialResults(partialResults: Bundle?) {
@@ -3631,37 +3718,23 @@ fun IsaacApp() {
     // DISCOVER INSTALLED APPLICATIONS
     // -----------------------------------------------------
 
-    val installedApps = remember(context) {
+    val allLauncherApps = remember(context) {
         val pm = context.packageManager
-
         val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
-
         val resolvedActivities =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.queryIntentActivities(
-                    launcherIntent,
-                    PackageManager.ResolveInfoFlags.of(0L)
-                )
+                pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0L))
             } else {
                 @Suppress("DEPRECATION")
-                pm.queryIntentActivities(
-                    launcherIntent,
-                    0
-                )
+                pm.queryIntentActivities(launcherIntent, 0)
             }
 
         val discoveredApps = resolvedActivities.mapNotNull { resolveInfo ->
-            val activityInfo =
-                resolveInfo.activityInfo ?: return@mapNotNull null
-
+            val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
             try {
-                val component = ComponentName(
-                    activityInfo.packageName,
-                    activityInfo.name
-                )
-
+                val component = ComponentName(activityInfo.packageName, activityInfo.name)
                 InstalledApp(
                     packageName = activityInfo.packageName,
                     componentName = component,
@@ -3673,45 +3746,38 @@ fun IsaacApp() {
             }
         }.toMutableList()
 
-        val ownComponent = ComponentName(
-            context,
-            MainActivity::class.java
-        )
-
+        val ownComponent = ComponentName(context, MainActivity::class.java)
         if (discoveredApps.none { it.componentName == ownComponent }) {
             try {
                 discoveredApps.add(
                     InstalledApp(
                         packageName = context.packageName,
                         componentName = ownComponent,
-                        label = pm.getApplicationLabel(
-                            pm.getApplicationInfo(context.packageName, 0)
-                        ).toString(),
+                        label = pm.getApplicationLabel(pm.getApplicationInfo(context.packageName, 0)).toString(),
                         icon = pm.getApplicationIcon(context.packageName)
                     )
                 )
             } catch (_: Exception) {
-                // Keep successfully discovered apps.
+                // Keep successfully discovered launchable apps.
             }
         }
 
-        // One installed package may publish several launcher activities.
-        // Show one entry per app package to prevent duplicate app tiles.
-        // Hide only apps that have a matching fixed launcher shortcut.
-        // Keep other installed apps (including ChatGPT and native chart apps)
-        // available in the installed-app drawer.
+        discoveredApps.distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase(Locale.getDefault()) }
+    }
+
+    // The normal Working Space retains its established shortcut row; the
+    // full-screen launcher receives the complete launchable-app list.
+    val installedApps = remember(allLauncherApps) {
         val dockPackageNames = setOf(
             "com.whatsapp",
             "com.android.chrome",
             "net.metaquotes.metatrader5"
         )
-        discoveredApps
-            .distinctBy { it.packageName }
-            .filterNot { app ->
-                app.packageName in dockPackageNames ||
-                    app.label.equals("Camera", ignoreCase = true)
-            }
-            .sortedBy { it.label.lowercase(Locale.getDefault()) }
+        allLauncherApps.filterNot { app ->
+            app.packageName in dockPackageNames ||
+                app.label.equals("Camera", ignoreCase = true)
+        }
     }
 
     installedAppPackageResolver = { requestedName ->
@@ -3744,9 +3810,12 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     BackHandler(
-        enabled = showDeviceCare || showWorkspaceSettings || showUpdatesPage || workspace != "HOME"
+        enabled = showIphoneLauncher || showDeviceCare || showWorkspaceSettings || showUpdatesPage || workspace != "HOME"
     ) {
-        if (showDeviceCare) {
+        if (showIphoneLauncher) {
+            showIphoneLauncher = false
+            workspace = "HOME"
+        } else if (showDeviceCare) {
             showDeviceCare = false
             showWorkspaceSettings = true
         } else if (showWorkspaceSettings) {
@@ -3762,7 +3831,38 @@ fun IsaacApp() {
     // LIVING ROOM OR MAIN APPLICATION
     // -----------------------------------------------------
 
-    if (workspace == "TRADING") {
+    if (showIphoneLauncher) {
+        IphoneLauncherExperience(
+            apps = allLauncherApps,
+            wallpaperUri = launcherWallpaperUri,
+            wallpaperPreset = launcherWallpaperPreset,
+            onWallpaperPresetChange = { preset ->
+                launcherWallpaperPreset = preset
+                launcherWallpaperUri = ""
+            },
+            onPickWallpaper = {
+                launcherWallpaperPickerLauncher.launch(arrayOf("image/*"))
+            },
+            launcherScale = launcherScale,
+            onLauncherScaleChange = { launcherScale = it.coerceIn(0.82f, 1.24f) },
+            columns = launcherColumns,
+            onColumnsChange = { launcherColumns = it.coerceIn(4, 5) },
+            voiceCommandsEnabled = launcherVoiceCommandsEnabled,
+            onVoiceCommandsEnabledChange = { launcherVoiceCommandsEnabled = it },
+            voiceCanOpenApps = launcherVoiceCanOpenApps,
+            onVoiceCanOpenAppsChange = { launcherVoiceCanOpenApps = it },
+            speechOutputEnabled = voiceEnabled,
+            onSpeechOutputEnabledChange = { voiceEnabled = it },
+            onVoiceCommand = {
+                if (launcherVoiceCommandsEnabled) requestIsaacVoiceInput(false)
+            },
+            onLaunchApp = { openDiscoveredApp(it) },
+            onBackToWorkspace = {
+                showIphoneLauncher = false
+                workspace = "HOME"
+            }
+        )
+    } else if (workspace == "TRADING") {
         IsaacTradingWorkspace(onBack = { workspace = "HOME" })
     } else if (workspace == "LIVING_ROOM") {
         IsaacThreeRoomExperience(
@@ -4906,6 +5006,10 @@ fun IsaacApp() {
             onOpenDeviceCare = {
                 showWorkspaceSettings = false
                 showDeviceCare = true
+            },
+            onOpenIphoneLauncher = {
+                showWorkspaceSettings = false
+                showIphoneLauncher = true
             },
             onDismiss = {
                 showWorkspaceSettings = false
