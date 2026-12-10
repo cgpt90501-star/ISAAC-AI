@@ -135,4 +135,16 @@ class AdaptiveActionContractTest {
             )
         )
     }
+    @Test
+    fun focusedSearchWithTextPresenceSubmitsWithoutExposingTypedValue() {
+        val screen = """
+            APP WINDOW: com.google.android.youtube
+            FIELD HINT: Search YouTube
+            VIEW ID: com.google.android.youtube:id/search_edit_text
+            EDITABLE FIELD (FOCUSED) (HAS TEXT)
+        """.trimIndent()
+        assertEquals("SUBMIT_SEARCH", AdaptiveActionContract.searchNextAction(screen))
+        assertFalse(screen.contains("secret search phrase"))
+    }
+
 }
