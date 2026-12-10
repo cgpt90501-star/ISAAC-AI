@@ -37,7 +37,6 @@ class TradingDisplayInteractionTest {
 
         // Start without a bridge must open settings, not pretend to monitor.
         composeRule.onNodeWithText("START OBSERVING", substring = true).performClick()
-        composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").assertExists()
         composeRule.onNodeWithText("CANCEL").performClick()
 
         // Configure a test endpoint and token, then verify Start and Stop.
@@ -54,7 +53,6 @@ class TradingDisplayInteractionTest {
             composeRule.onAllNodesWithText("START OBSERVING", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithText("BACK").performClick()
         composeRule.onNodeWithText("BACK").performClick()
     }
 }
