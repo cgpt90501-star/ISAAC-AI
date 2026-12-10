@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!--
+        Android displays this branded launch window while MainActivity and
+        Compose are starting. The background and emblem match MIWelcomeSplash.
+    -->
+    <style name="Theme.ISAAC.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#020817</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_isaac_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.ISAAC</item>
+    </style>
+
+    <!-- Keep the activity window dark so no white frame flashes between
+         Android's launch window and the first Compose frame. -->
+    <style name="Theme.ISAAC" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#020817</item>
+        <item name="android:statusBarColor">#020817</item>
+        <item name="android:navigationBarColor">#020817</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">#FFD76B</item>
+    </style>
+
+</resources>
