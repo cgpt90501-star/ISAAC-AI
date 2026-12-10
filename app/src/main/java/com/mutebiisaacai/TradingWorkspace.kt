@@ -407,23 +407,8 @@ private fun TradingSettingsDialog(
     }
 }
 
-private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): TradingFeedState {
+private fun parseTradingSnapshot(jsonText: String): TradingFeedState {
     return try {
-        if (!baseUrl.startsWith("https://", true) || token.isBlank()) {
-            throw IllegalStateException("A secure HTTPS endpoint and read-only bridge token are required.")
-        }
-        val request = Request.Builder()
-            .url(baseUrl.trimEnd('/') + "/api/mt5/snapshot?symbol=EURUSD")
-            .header("Accept", "application/json")
-            .header("Authorization", "Bearer $token")
-            .get()
-            .build()
-        val jsonText = withContext(Dispatchers.IO) {
-            tradingHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
-                response.body?.string() ?: throw IllegalStateException("Empty bridge response")
-            }
-        }
         val json = JSONObject(jsonText)
         val symbol = json.optString("symbol", "")
         val accountMode = json.optString("account_mode", "")
@@ -435,15 +420,15 @@ private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): Tradin
         val accountCurrency = json.optString("account_currency", "USD").ifBlank { "USD" }
         val timestamp = json.optLong("timestamp_ms", 0L)
         if (symbol != "EURUSD" || accountMode != "DEMO" || !bid.isFinite() || !ask.isFinite() || ask < bid || timestamp <= 0L) {
-            throw IllegalStateException("Invalid EURUSD snapshot fields")
+            throw IllegalStateException("Invalid EURUSD DEMO snapshot fields")
         }
         val signal = json.optJSONObject("signal")
         val observationsJson = json.optJSONArray("observations")
         val candlesJson = json.optJSONArray("candles")
         val observations = buildList {
             if (observationsJson != null) {
-                for (i in 0 until minOf(observationsJson.length(), 12)) {
-                    val value = observationsJson.optString(i).trim()
+                for (index in 0 until minOf(observationsJson.length(), 12)) {
+                    val value = observationsJson.optString(index).trim()
                     if (value.isNotBlank()) add(value.take(240))
                 }
             }
@@ -457,30 +442,47 @@ private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): Tradin
                     val high = candle.optDouble("high", Double.NaN)
                     val low = candle.optDouble("low", Double.NaN)
                     val close = candle.optDouble("close", Double.NaN)
-                    if (listOf(open, high, low, close).all { it.isFinite() } && high >= low && high >= maxOf(open, close) && low <= minOf(open, close)) add(TradingCandle(open, high, low, close))
+                    if (listOf(open, high, low, close).all { it.isFinite() } && high >= low && high >= maxOf(open, close) && low <= minOf(open, close)) {
+                        add(TradingCandle(open, high, low, close))
+                    }
                 }
             }
         }
-
         TradingFeedState.Connected(
             TradingSnapshot(
-                symbol = symbol,
-                bid = bid,
-                ask = ask,
-                balance = balance,
-                equity = equity,
-                floatingProfit = floatingProfit,
-                accountCurrency = accountCurrency,
-                serverTimeMs = timestamp,
+                symbol = symbol, bid = bid, ask = ask,
+                balance = balance, equity = equity, floatingProfit = floatingProfit,
+                accountCurrency = accountCurrency, serverTimeMs = timestamp,
                 buyScore = signal?.let { if (it.has("buy_score")) it.optInt("buy_score").coerceIn(0, 100) else null },
                 sellScore = signal?.let { if (it.has("sell_score")) it.optInt("sell_score").coerceIn(0, 100) else null },
                 signalLabel = signal?.optString("label", "NO TRADE") ?: "NO TRADE",
                 signalReason = signal?.optString("reason", "No complete setup") ?: "No complete setup",
-                observations = observations,
-                candles = candles
+                observations = observations, candles = candles
             )
         )
-    } catch (e: Exception) {
-        TradingFeedState.Error(e.message ?: "Connection failed")
+    } catch (error: Exception) {
+        TradingFeedState.Error(error.message ?: "Invalid MT5 snapshot")
+    }
+}
+
+private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): TradingFeedState {
+    return try {
+        if (!baseUrl.startsWith("https://", true) || token.isBlank()) {
+            throw IllegalStateException("A secure HTTPS endpoint and read-only bridge token are required.")
+        }
+        val request = Request.Builder()
+            .url(baseUrl.trimEnd('/') + "/api/mt5/snapshot?symbol=EURUSD")
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer $token")
+            .get().build()
+        val jsonText = withContext(Dispatchers.IO) {
+            tradingHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
+                response.body?.string() ?: throw IllegalStateException("Empty bridge response")
+            }
+        }
+        parseTradingSnapshot(jsonText)
+    } catch (error: Exception) {
+        TradingFeedState.Error(error.message ?: "Connection failed")
     }
 }
