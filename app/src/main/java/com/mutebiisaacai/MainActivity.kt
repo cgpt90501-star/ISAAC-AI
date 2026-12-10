@@ -4475,7 +4475,9 @@ fun IsaacApp() {
     // LIVING ROOM OR MAIN APPLICATION
     // -----------------------------------------------------
 
-    if (workspace == "LIVING_ROOM") {
+    if (workspace == "TRADING") {
+        IsaacTradingWorkspace(onBack = { workspace = "HOME" })
+    } else if (workspace == "LIVING_ROOM") {
         IsaacThreeRoomExperience(
             mode = livingRoomMode,
             onModeChange = { livingRoomMode = it },
@@ -4536,12 +4538,16 @@ fun IsaacApp() {
                 .fillMaxSize()
                 .background(Black)
                 .then(
-                    if (advancedWorkspaceSettings["ws_page_swipe"] != false) Modifier.pointerInput(showUpdatesPage) {
+                    if (advancedWorkspaceSettings["ws_page_swipe"] != false) Modifier.pointerInput(showUpdatesPage, workspace) {
                         var horizontalDistance = 0f
                         detectHorizontalDragGestures(
                             onHorizontalDrag = { _, dragAmount -> horizontalDistance += dragAmount },
                             onDragEnd = {
-                                if (!showUpdatesPage && horizontalDistance < -70f) showUpdatesPage = true
+                                if (!showUpdatesPage && horizontalDistance > 70f) {
+                                    workspace = "TRADING"
+                                } else if (!showUpdatesPage && horizontalDistance < -70f) {
+                                    showUpdatesPage = true
+                                }
                                 horizontalDistance = 0f
                             }
                         )
