@@ -35,6 +35,9 @@ internal object AdaptiveActionContract {
                 lines[index].startsWith("FIELD HINT:", ignoreCase = true) &&
                     Regex("search|find|address|url", RegexOption.IGNORE_CASE).containsMatchIn(lines[index])
             } ?: return null
+            // Accessibility reports only whether a safe search field contains
+            // text; it never exposes the typed value to the planner.
+            if (lines[focusedIndex].contains("HAS TEXT", ignoreCase = true)) return "SUBMIT_SEARCH"
             val previous = if (hintIndex > 0) lines[hintIndex - 1].trim() else ""
             val queryPresent = previous.isNotBlank() &&
                 !previous.startsWith("VIEW ID:", ignoreCase = true) &&
