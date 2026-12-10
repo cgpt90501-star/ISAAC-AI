@@ -197,7 +197,7 @@ private fun ExnessWebTerminalSurface(
                         append("\nCONTROL POSITIONS")
                         elementLines.forEach { append("\n").append(it) }
                     }
-                    if (elements.isEmpty()) append("\\nNo readable terminal elements were exposed by Android Accessibility.")
+                    if (elements.isEmpty()) append("\nNo readable terminal elements were exposed by Android Accessibility.")
                 }.take(3500)
                 onReadUpdate(snapshot)
             } else {
@@ -306,6 +306,8 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
 
     val snapshot = (feedState as? TradingFeedState.Connected)?.snapshot
     val feedLabel = when {
+        terminalObservationActive && monitoring -> "LIVE · TERMINAL + DEMO BRIDGE"
+        terminalObservationActive -> "OBSERVING MT5 TERMINAL"
         !monitoring -> "STOPPED"
         feedState is TradingFeedState.NotConfigured -> "WAITING FOR MT5 BRIDGE"
         feedState is TradingFeedState.Connecting -> "CONNECTING"
@@ -313,6 +315,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         else -> "FEED ERROR · SIGNALS DISABLED"
     }
     val feedColor = when {
+        terminalObservationActive -> TradingGreen
         !monitoring -> TradingMuted
         feedState is TradingFeedState.Connected -> TradingGreen
         feedState is TradingFeedState.Error -> TradingRed
