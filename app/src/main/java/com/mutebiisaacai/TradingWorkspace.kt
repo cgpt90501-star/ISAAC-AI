@@ -117,7 +117,17 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         addActivity("Observer started — connecting to the configured MT5 bridge.")
         while (isActive && monitoring) {
             feedState = TradingFeedState.Connecting
-            val result = withContext(Dispatchers.IO) { fetchTradingSnapshot(bridgeUrl, bridgeToken) }
+            val result = if (bridgeToken.isBlank()) {
+                val heartbeat = prefs.getLong("monitor_heartbeat_ms", 0L)
+                if (System.currentTimeMillis() - heartbeat > 10_000L) {
+                    monitoring = false
+                    TradingFeedState.Error("Background monitor heartbeat expired.")
+                } else {
+                    prefs.getString("snapshot_json", null)?.let { parseTradingSnapshot(it) } ?: TradingFeedState.Connecting
+                }
+            } else {
+                withContext(Dispatchers.IO) { fetchTradingSnapshot(bridgeUrl, bridgeToken) }
+            }
             when (result) {
                 is TradingFeedState.Connected -> {
                     val age = System.currentTimeMillis() - result.snapshot.serverTimeMs
