@@ -50,7 +50,7 @@ jobs:
             echo "Build attempt $attempt of 4"
 
             set +e
-            gradle assembleDebug \
+            gradle testDebugUnitTest assembleDebug \
               -PGROQ_KEY="$GROQ_KEY" \
               --stacktrace --info 2>&1 | tee build.log
 
