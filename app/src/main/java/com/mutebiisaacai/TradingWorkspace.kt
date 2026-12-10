@@ -259,11 +259,12 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(7.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Bid  ${snapshot?.bid?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 10.sp)
                 Text("Ask  ${snapshot?.ask?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 10.sp)
                 Text("Spread  ${snapshot?.spreadPips?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"} p", color = TradingGold, fontSize = 10.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Balance  ${snapshot?.balance?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"} ${snapshot?.accountCurrency.orEmpty()}", color = Color.White, fontSize = 9.sp)
                 Text("Equity  ${snapshot?.equity?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 9.sp)
                 Text("P/L  ${snapshot?.floatingProfit?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"}", color = if ((snapshot?.floatingProfit ?: 0.0) >= 0.0) TradingGreen else TradingRed, fontSize = 9.sp)
