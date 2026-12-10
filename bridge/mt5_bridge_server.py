@@ -37,7 +37,29 @@ def validate_snapshot(data: dict, now_ms: int | None = None) -> dict:
         raise ValueError("At most 60 candles are accepted")
     clean = dict(data)
     clean["bid"], clean["ask"] = float(bid), float(ask)
-    clean["observations"] = [str(x)[:240] for x in data.get("observations", [])[:12]]
+    base_observations = [str(x)[:240] for x in data.get("observations", [])[:8]]
+    indicators = data.get("indicators", {})
+    if not isinstance(indicators, dict):
+        indicators = {}
+    observations = [f"EURUSD bid {float(bid):.5f}, ask {float(ask):.5f}, spread {(float(ask)-float(bid))/0.0001:.1f} pips."]
+    def indicator(name):
+        value = indicators.get(name)
+        return float(value) if isinstance(value, (int, float)) and math.isfinite(value) else None
+    for label, ema50_key, ema200_key in (("H1", "ema50_h1", "ema200_h1"), ("H4", "ema50_h4", "ema200_h4")):
+        fast, slow = indicator(ema50_key), indicator(ema200_key)
+        if fast is not None and slow is not None:
+            state = "bullish alignment" if fast > slow else "bearish alignment" if fast < slow else "flat alignment"
+            observations.append(f"{label} EMA50/EMA200: {state}.")
+    rsi = indicator("rsi14_m15")
+    adx = indicator("adx14_h1")
+    atr = indicator("atr14_h1")
+    if rsi is not None:
+        observations.append(f"M15 RSI14: {rsi:.1f}.")
+    if adx is not None:
+        observations.append(f"H1 ADX14: {adx:.1f}.")
+    if atr is not None:
+        observations.append(f"H1 ATR14: {atr / 0.0001:.1f} pips.")
+    clean["observations"] = (observations + base_observations)[:12]
     clean["candles"] = candles
     return clean
 
