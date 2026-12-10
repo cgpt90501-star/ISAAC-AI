@@ -10,6 +10,8 @@ import android.app.KeyguardManager
 import android.provider.MediaStore
 import android.view.KeyEvent
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.BroadcastReceiver
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -63,6 +65,13 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
     private val networkExecutor = Executors.newSingleThreadExecutor()
     private val groqClient = OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build()
 
+    private val taskStatusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            val status = intent?.getStringExtra(IsaacMessageReaderTaskBridge.EXTRA_STATUS).orEmpty()
+            if (listeningEnabled && status.isNotBlank()) finish(status)
+        }
+    }
+
     private fun keepCpuAwake() {
         try {
             val held = cpuWakeLock
@@ -93,6 +102,13 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        val taskStatusFilter = IntentFilter(IsaacMessageReaderTaskBridge.ACTION_STATUS)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(taskStatusReceiver, taskStatusFilter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(taskStatusReceiver, taskStatusFilter)
+        }
         tts = TextToSpeech(this, this)
 
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -527,7 +543,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             command.contains("battery") || command.contains("power") -> Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS)
             command.contains("display") || command.contains("screen") || command.contains("brightness") -> Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)
             command.contains("sound") || command.contains("volume") || command.contains("ringtone") -> Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)
-            command.contains("notification") -> Intent(android.provider.Settings.ACTION_NOTIFICATION_SETTINGS)
+            command.contains("notification") -> Intent(android.provider.Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS)
             command.contains("location") || command.contains("gps") -> Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
             command.contains("security") || command.contains("privacy") || command.contains("lock screen") -> Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
             command.contains("accessibility") -> Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
@@ -667,6 +683,63 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+
+    /**
+     * Route explicit game, editing, task-continuation, and app-check commands
+     * into the existing Working Space adaptive task engine.
+     */
+    private fun routeMessageReaderTaskCommand(command: String, spoken: String): Boolean {
+        val action = when {
+            command in listOf("continue", "continue task", "continue the task", "go on", "next step") -> "CONTINUE"
+            command in listOf("stop task", "cancel task", "stop the task", "cancel the task") -> "STOP"
+            command in listOf(
+                "check my apps", "check my app", "check app settings",
+                "check my app settings", "quick app checkup", "run app checkup",
+                "test my app", "check isaac app", "check isaac settings",
+                "run diagnostics", "check applications"
+            ) -> "CHECKUP"
+            Regex("\\b(game|chess|puzzle|board game)\\b").containsMatchIn(command) &&
+                (command.contains("play") || command.contains("help me")) -> "START"
+            Regex("\\b(edit|editing|trim|crop|cut|caption|subtitle)\\b").containsMatchIn(command) &&
+                Regex("\\b(video|clip|photo|picture|image|gallery|capcut)\\b").containsMatchIn(command) -> "START"
+            command.startsWith("do this task") || command.startsWith("long task") ||
+                command.startsWith("task:") || command.contains(" and then ") ||
+                command.contains(" after that ") -> "START"
+            else -> return false
+        }
+
+        if (isPhoneLockedOrScreenOff()) {
+            finish("Boss, unlock your phone and turn the screen on first. I will not operate other apps while the phone is locked.")
+            return true
+        }
+
+        return try {
+            IsaacMessageReaderTaskBridge.enqueue(
+                context = this,
+                action = action,
+                instruction = if (action == "START") spoken else ""
+            )
+            startActivity(
+                Intent(this, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                )
+            )
+            val response = when (action) {
+                "CONTINUE" -> "Opening ISAAC-AI and reconnecting to your saved task, boss."
+                "STOP" -> "Opening ISAAC-AI so I can stop the current task, boss."
+                "CHECKUP" -> "Opening ISAAC-AI to check its available app settings and permissions, boss."
+                else -> "Opening ISAAC-AI. I am connecting your request to the existing Eyes and Hands task system, boss."
+            }
+            finish(response)
+            true
+        } catch (_: Exception) {
+            finish("Boss, I saved your request, but Android did not open ISAAC-AI. Please unlock and open ISAAC-AI; your request will be waiting.")
+            true
+        }
+    }
+
     private fun handleCommand(raw: String) {
         val spoken = raw.trim().replace(
             Regex("(?i)^(?:hey\\s+)?(?:isaac|message reader|voice recorder)[,\\s:.-]*"),
@@ -711,6 +784,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
             ?: IsaacMessageReaderStore.latestUnread()
 
         when {
+            routeMessageReaderTaskCommand(command, spoken) -> Unit
             openPhoneSettingsByVoice(command) -> Unit
             command in listOf("pause music", "pause the music", "stop music", "stop the music") ->
                 sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE, "I sent the pause command to your music player, boss.")
@@ -813,6 +887,7 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         listeningEnabled = false
+        try { unregisterReceiver(taskStatusReceiver) } catch (_: Exception) { }
         releaseCpuWakeLock()
         handler.removeCallbacksAndMessages(null)
         try {
