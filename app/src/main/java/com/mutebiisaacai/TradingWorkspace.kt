@@ -50,7 +50,7 @@ private data class TradingSnapshot(
     val sellScore: Int?,
     val signalLabel: String,
     val signalReason: String,
-    val observations: List<String>
+    val observations: List<String>,
     val candles: List<TradingCandle>
 ) {
     val spreadPips: Double get() = ((ask - bid) * 10000.0).coerceAtLeast(0.0)
@@ -443,7 +443,7 @@ private suspend fun fetchTradingSnapshot(baseUrl: String, token: String): Tradin
                 sellScore = signal?.let { if (it.has("sell_score")) it.optInt("sell_score").coerceIn(0, 100) else null },
                 signalLabel = signal?.optString("label", "NO TRADE") ?: "NO TRADE",
                 signalReason = signal?.optString("reason", "No complete setup") ?: "No complete setup",
-                observations = observations
+                observations = observations,
                 candles = candles
             )
         )
