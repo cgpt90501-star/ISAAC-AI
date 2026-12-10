@@ -119,7 +119,8 @@ private fun ExnessWebTerminalSurface(
     opened: Boolean,
     workspaceMode: Boolean,
     observing: Boolean,
-    onReadUpdate: (String) -> Unit
+    onReadUpdate: (String) -> Unit,
+    onReturnToSetup: () -> Unit
 ) {
     val context = LocalContext.current
     var webViewHost by remember { mutableStateOf<FrameLayout?>(null) }
@@ -160,6 +161,7 @@ private fun ExnessWebTerminalSurface(
         if (opened && webView.url.isNullOrBlank()) webView.loadUrl(EXNESS_MT5_WEBTERMINAL_URL)
     }
     BackHandler(enabled = workspaceMode) {
+        onReturnToSetup()
         onReadUpdate("MT5 remains open in the upper working space.")
     }
     DisposableEffect(webView) {
@@ -182,10 +184,10 @@ private fun ExnessWebTerminalSurface(
                 val textLines = elements.mapNotNull { it.text ?: it.description }.map { it.trim() }.filter { it.isNotBlank() }.distinct()
                 val elementLines = elements.take(14).map { element ->
                     val kind = if (element.clickable && element.enabled) "ACTION" else "INFO"
-                    "$kind · \u0024{element.label} · [\u0024{element.left},\u0024{element.top}–\u0024{element.right},\u0024{element.bottom}]"
+                    "$kind · " + element.label + " · [" + element.left + "," + element.top + "–" + element.right + "," + element.bottom + "]"
                 }
                 val snapshot = buildString {
-                    append("MT5 ACCESSIBILITY OBSERVATION · ELEMENTS: \u0024{elements.size}")
+                    append("MT5 ACCESSIBILITY OBSERVATION · ELEMENTS: " + elements.size)
                     if (textLines.isNotEmpty()) {
                         append("\\nVISIBLE TEXT")
                         textLines.take(28).forEach { append("\\n").append(it.take(180)) }
@@ -347,7 +349,8 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                     opened = true,
                     workspaceMode = terminalWorkspaceMode,
                     observing = terminalObservationActive,
-                    onReadUpdate = { latest -> terminalScreenText = latest }
+                    onReadUpdate = { latest -> terminalScreenText = latest },
+                    onReturnToSetup = { terminalWorkspaceMode = false }
                 )
                 Text(
                     if (terminalWorkspaceMode) "Terminal loaded in the upper workspace. Scroll down for ISAAC Eyes and the remaining desk panels."
