@@ -277,16 +277,14 @@ class IsaacAccessibilityService : AccessibilityService() {
 
         try {
             if (node.isVisibleToUser) {
-                val text = node.text?.toString()?.trim()
-                val description =
-                    node.contentDescription?.toString()?.trim()
-
-                if (!text.isNullOrBlank()) {
-                    collected.add(text)
-                }
-
-                if (!description.isNullOrBlank()) {
-                    collected.add(description)
+                // Never copy values from editable fields or password nodes.
+                // Hints and view IDs remain available so safe search controls
+                // can still be identified without exposing typed content.
+                if (!node.isEditable && !node.isPassword) {
+                    val text = node.text?.toString()?.trim()
+                    val description = node.contentDescription?.toString()?.trim()
+                    if (!text.isNullOrBlank()) collected.add(text)
+                    if (!description.isNullOrBlank()) collected.add(description)
                 }
 
                 // Expose useful accessibility metadata for controls whose
