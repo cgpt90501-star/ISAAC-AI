@@ -4001,7 +4001,7 @@ fun IsaacApp() {
             }
         )
     } else if (workspace == "TRADING") {
-        IsaacTradingWorkspace(onBack = { workspace = "HOME" })
+        IsaacApprovedTradingDashboard(onBack = { workspace = "HOME" })
     } else if (workspace == "LIVING_ROOM") {
         IsaacThreeRoomExperience(
             mode = livingRoomMode,
