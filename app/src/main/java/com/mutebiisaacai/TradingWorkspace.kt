@@ -219,7 +219,7 @@ private fun ExnessWebTerminalSurface(
             modifier = Modifier.fillMaxWidth().height(if (workspaceMode) 440.dp else 370.dp)
         )
     } else {
-        Box(Modifier.fillMaxWidth().height(235.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF07111D)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(235.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF07111D)).testTag("mt5-candle-chart"), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("MT5 WORKING SPACE READY", color = TradingGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text("Open the official MT5 setup below to sign in.", color = TradingMuted, fontSize = 9.sp)
@@ -332,6 +332,13 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         feedState is TradingFeedState.Connected -> TradingGreen
         feedState is TradingFeedState.Error -> TradingRed
         else -> TradingGold
+    }
+
+    val signalSummary = when (val state = feedState) {
+        TradingFeedState.NotConfigured -> "NO TRADE — waiting for verified EURUSD DEMO market data."
+        TradingFeedState.Connecting -> "ANALYSING — connecting to a fresh EURUSD DEMO feed."
+        is TradingFeedState.Connected -> "${state.snapshot.signalLabel}: ${state.snapshot.signalReason}"
+        is TradingFeedState.Error -> "NO TRADE — signals disabled: ${state.message}"
     }
 
     Column(
@@ -551,7 +558,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(5.dp))
             Text("RULESET · EURUSD · DEMO ONLY · Breakout + Retest baseline · Risk tests 0.5% / 1% · SL 15 / TP1 30 / TP2 60 pips · Daily stop 3% · Weekly stop 6%", color = TradingGold, fontSize = 8.sp, lineHeight = 11.sp)
-            Text(snapshot?.let { "${it.signalLabel}: ${it.signalReason}" } ?: "NO VERIFIED SIGNAL — waiting for fresh EURUSD demo data.",
+            Text(snapshot?.let { "${it.signalLabel}: ${it.signalReason}" } ?: signalSummary,
                 modifier = Modifier.testTag("trading-signal-reason"),
                 color = TradingMuted,
                 fontSize = 10.sp,
@@ -700,8 +707,11 @@ private fun TradingSettingsDialog(
     var token by remember(initialToken) { mutableStateOf(initialToken) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF101B2A)).padding(16.dp),
+            Modifier.fillMaxWidth().heightIn(max = 560.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF101B2A))
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("TRADING DISPLAY SETTINGS", color = TradingGold, fontWeight = FontWeight.ExtraBold)
