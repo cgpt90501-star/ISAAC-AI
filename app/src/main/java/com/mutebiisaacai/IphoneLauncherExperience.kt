@@ -48,12 +48,13 @@ import java.util.Date
 import java.util.Locale
 
 private enum class LauncherSettingsPanel {
-    WALLPAPER, VOICE, LAYOUT
+    WALLPAPER, APPEARANCE, DISPLAY, NAVIGATION, VOICE, SMART_CONTROL, LAYOUT
 }
 
 @Composable
 internal fun IphoneLauncherExperience(
     apps: List<InstalledApp>,
+    launcherStyle: String,
     wallpaperUri: String,
     wallpaperPreset: String,
     onWallpaperPresetChange: (String) -> Unit,
@@ -97,8 +98,42 @@ internal fun IphoneLauncherExperience(
     var currentTime by remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())) }
     var currentDate by remember { mutableStateOf(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())) }
     var settingsPanel by remember { mutableStateOf<LauncherSettingsPanel?>(null) }
+    val stylePrefs = remember(context) { context.getSharedPreferences("isaac_launcher_style_preferences", Context.MODE_PRIVATE) }
+    val styleKey = launcherStyle.uppercase(Locale.ROOT)
+    var darkAppearance by remember(styleKey) { mutableStateOf(stylePrefs.getBoolean("${styleKey}_dark", true)) }
+    var iconAppearance by remember(styleKey) { mutableStateOf(stylePrefs.getString("${styleKey}_icons", "Default") ?: "Default") }
+    var accentAppearance by remember(styleKey) { mutableStateOf(stylePrefs.getString("${styleKey}_accent", "Blue") ?: "Blue") }
+    var floatingControlEnabled by remember(styleKey) { mutableStateOf(stylePrefs.getBoolean("${styleKey}_floating_control", false)) }
+    var floatingControlOpacity by remember(styleKey) { mutableFloatStateOf(stylePrefs.getFloat("${styleKey}_floating_opacity", 0.82f)) }
+    var edgePanelEnabled by remember(styleKey) { mutableStateOf(stylePrefs.getBoolean("${styleKey}_edge_panel", launcherStyle == "SAMSUNG")) }
+    var navigationMode by remember(styleKey) { mutableStateOf(stylePrefs.getString("${styleKey}_navigation", "Gestures") ?: "Gestures") }
+    var pageIndicatorsEnabled by remember(styleKey) { mutableStateOf(stylePrefs.getBoolean("${styleKey}_page_indicators", true)) }
+    var assistiveMenuOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(styleKey, darkAppearance, iconAppearance, accentAppearance, floatingControlEnabled, floatingControlOpacity, edgePanelEnabled, navigationMode, pageIndicatorsEnabled) {
+        stylePrefs.edit()
+            .putBoolean("${styleKey}_dark", darkAppearance)
+            .putString("${styleKey}_icons", iconAppearance)
+            .putString("${styleKey}_accent", accentAppearance)
+            .putBoolean("${styleKey}_floating_control", floatingControlEnabled)
+            .putFloat("${styleKey}_floating_opacity", floatingControlOpacity)
+            .putBoolean("${styleKey}_edge_panel", edgePanelEnabled)
+            .putString("${styleKey}_navigation", navigationMode)
+            .putBoolean("${styleKey}_page_indicators", pageIndicatorsEnabled)
+            .apply()
+    }
     val scale = launcherScale.coerceIn(0.82f, 1.24f)
     val wallpaperBrush = launcherPresetBrush(wallpaperPreset)
+    val isSamsung = styleKey == "SAMSUNG"
+    val isPixel = styleKey == "PIXEL"
+    val styleTitle = when (styleKey) { "SAMSUNG" -> "SAMSUNG ONE UI"; "PIXEL" -> "GOOGLE PIXEL"; else -> "IPHONE STYLE" }
+    val accentColor = when (accentAppearance) {
+        "Violet" -> Color(0xFFB69CFF)
+        "Green" -> Color(0xFF79D6B0)
+        "Gold" -> Color(0xFFE8C56B)
+        else -> if (isSamsung) Color(0xFF8CB8FF) else if (isPixel) Color(0xFFB9C7FF) else Color(0xFF7DD3FC)
+    }
+    val panelBackground = if (darkAppearance) Color(0xFF111827) else Color(0xFFF2F5FA)
+    val panelText = if (darkAppearance) Color.White else Color(0xFF182235)
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -148,19 +183,19 @@ internal fun IphoneLauncherExperience(
             Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 7.dp)
-                .width(104.dp)
+                .width(if (isPixel) 112.dp else 104.dp)
                 .height(29.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF020307))
-                .border(1.dp, Color.White.copy(alpha = 0.11f), CircleShape),
+                .clip(if (isPixel) RoundedCornerShape(10.dp) else CircleShape)
+                .background(if (isPixel) Color(0xFFE6EAF4) else Color(0xFF020307))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), if (isPixel) RoundedCornerShape(10.dp) else CircleShape),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF293B51)))
+            Box(Modifier.size(6.dp).clip(CircleShape).background(if (isPixel) Color(0xFF4285F4) else accentColor))
             Spacer(Modifier.width(7.dp))
-            Text("ISAAC", color = Color(0xFFB9C7DA), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Text(if (isSamsung) "ONE UI" else if (isPixel) "GOOGLE" else "ISAAC", color = if (isPixel) Color(0xFF28354A) else Color(0xFFB9C7DA), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
             Spacer(Modifier.width(7.dp))
-            Box(Modifier.size(4.dp).clip(CircleShape).background(Color(0xFF5BC8FF)))
+            Box(Modifier.size(4.dp).clip(CircleShape).background(if (isPixel) Color(0xFF34A853) else accentColor))
         }
 
         Column(
@@ -172,17 +207,31 @@ internal fun IphoneLauncherExperience(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        "‹  WORKING SPACE",
-                        color = Color.White.copy(alpha = 0.94f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color.White.copy(alpha = 0.13f))
-                            .clickable { onBackToWorkspace() }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "⋮",
+                            color = Color.White,
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.16f))
+                                .clickable { settingsPanel = LauncherSettingsPanel.WALLPAPER }
+                                .padding(horizontal = 12.dp, vertical = 1.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "‹  WORKING SPACE",
+                            color = Color.White.copy(alpha = 0.94f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color.White.copy(alpha = 0.13f))
+                                .clickable { onBackToWorkspace() }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
                     Text(currentDate, color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp, modifier = Modifier.padding(start = 3.dp, top = 4.dp))
                 }
                 Text(currentTime, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Light)
@@ -193,7 +242,7 @@ internal fun IphoneLauncherExperience(
                     Text("Your apps", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
                     Text(visibleApps.size.toString() + " installed apps", color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp)
                 }
-                Text("IPHONE STYLE", color = Color.White.copy(alpha = 0.76f), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                Text(styleTitle, color = Color.White.copy(alpha = 0.76f), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
             }
 
             Row(
@@ -259,17 +308,10 @@ internal fun IphoneLauncherExperience(
                 }
             }
 
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xCC10182A))
-                    .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(22.dp))
-                    .padding(horizontal = 6.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LauncherControlButton("🖼", "Wallpaper", Modifier.weight(1f)) { settingsPanel = LauncherSettingsPanel.WALLPAPER }
-                LauncherControlButton("🎙", "Voice", Modifier.weight(1f)) { settingsPanel = LauncherSettingsPanel.VOICE }
-                LauncherControlButton("⚙", "Layout", Modifier.weight(1f)) { settingsPanel = LauncherSettingsPanel.LAYOUT }
+            if (pageIndicatorsEnabled) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    Text("●  ○  ○", color = Color.White.copy(alpha = 0.72f), fontSize = 9.sp)
+                }
             }
         }
     }
@@ -291,17 +333,44 @@ internal fun IphoneLauncherExperience(
                         Column(Modifier.weight(1f)) {
                             Text(
                                 when (openPanel) {
-                                    LauncherSettingsPanel.WALLPAPER -> "WALLPAPER & APPEARANCE"
-                                    LauncherSettingsPanel.VOICE -> "VOICE & SMART CONTROL"
-                                    LauncherSettingsPanel.LAYOUT -> "LAUNCHER & DISPLAY"
+                                    LauncherSettingsPanel.WALLPAPER -> "WALLPAPER"
+                                    LauncherSettingsPanel.APPEARANCE -> "APPEARANCE & ICONS"
+                                    LauncherSettingsPanel.DISPLAY -> "DISPLAY"
+                                    LauncherSettingsPanel.NAVIGATION -> "NAVIGATION & PANELS"
+                                    LauncherSettingsPanel.VOICE -> "VOICE CONTROL"
+                                    LauncherSettingsPanel.SMART_CONTROL -> "FLOATING SMART CONTROL"
+                                    LauncherSettingsPanel.LAYOUT -> "APP GRID & LAYOUT"
                                 },
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text("iPhone-style launcher settings", color = Color(0xFFABB9CC), fontSize = 10.sp)
+                            Text("$styleTitle settings · saved separately", color = Color(0xFFABB9CC), fontSize = 10.sp)
                         }
                         Text("✕", color = Color.White, fontSize = 22.sp, modifier = Modifier.clickable { settingsPanel = null }.padding(4.dp))
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(
+                            LauncherSettingsPanel.WALLPAPER to "Wall",
+                            LauncherSettingsPanel.APPEARANCE to "Icons",
+                            LauncherSettingsPanel.DISPLAY to "Display",
+                            LauncherSettingsPanel.NAVIGATION to "Nav",
+                            LauncherSettingsPanel.VOICE to "Voice",
+                            LauncherSettingsPanel.SMART_CONTROL to "Assist"
+                        ).forEach { (panel, label) ->
+                            Text(
+                                label,
+                                color = if (openPanel == panel) Color(0xFF102033) else panelText,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                                    .background(if (openPanel == panel) accentColor else Color.White.copy(alpha = 0.08f))
+                                    .clickable { settingsPanel = panel }
+                                    .padding(vertical = 8.dp),
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
 
                     when (openPanel) {
@@ -325,6 +394,65 @@ internal fun IphoneLauncherExperience(
                             )
                         }
 
+                        LauncherSettingsPanel.APPEARANCE -> {
+                            LauncherSettingSwitch("Dark appearance", "Use a dark or light surface for this launcher style's settings.", darkAppearance) { darkAppearance = it }
+                            Text("App icon appearance", color = panelText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                listOf("Default", "Light", "Dark", "Clear", "Tinted").forEach { choice ->
+                                    FilterChip(selected = iconAppearance == choice, onClick = { iconAppearance = choice }, label = { Text(choice, fontSize = 9.sp) })
+                                }
+                            }
+                            Text("Accent colour", color = panelText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("Blue", "Violet", "Green", "Gold").forEach { choice ->
+                                    FilterChip(selected = accentAppearance == choice, onClick = { accentAppearance = choice }, label = { Text(choice, fontSize = 9.sp) })
+                                }
+                            }
+                        }
+
+                        LauncherSettingsPanel.DISPLAY -> {
+                            Text("Display size: ${(scale * 100f).toInt()}%", color = panelText, fontSize = 12.sp)
+                            Slider(value = scale, onValueChange = onLauncherScaleChange, valueRange = 0.82f..1.24f)
+                            LauncherSettingSwitch("Show page indicators", "Show the launcher page position below the app grid.", pageIndicatorsEnabled) { pageIndicatorsEnabled = it }
+                            Text(
+                                when (styleKey) {
+                                    "SAMSUNG" -> "One UI-style display: clear spacing, rounded app tiles and a compact status capsule."
+                                    "PIXEL" -> "Pixel-style display: clean surfaces, Material-inspired accent colours and simple spacing."
+                                    else -> "iPhone-style display: full-screen wallpaper, rounded icons and a Dynamic Island-inspired capsule."
+                                },
+                                color = Color(0xFFB7C5D8), fontSize = 10.sp
+                            )
+                        }
+
+                        LauncherSettingsPanel.NAVIGATION -> {
+                            Text("Navigation behaviour", color = panelText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                FilterChip(selected = navigationMode == "Gestures", onClick = { navigationMode = "Gestures" }, label = { Text("Gestures") })
+                                FilterChip(selected = navigationMode == "Buttons", onClick = { navigationMode = "Buttons" }, label = { Text("Buttons") })
+                            }
+                            LauncherSettingSwitch(
+                                if (isSamsung) "Show Edge Panel handle" else "Show side shortcut handle",
+                                "Displays a launcher-side shortcut handle. It does not replace Android's native system navigation.",
+                                edgePanelEnabled
+                            ) { edgePanelEnabled = it }
+                            Text(
+                                if (navigationMode == "Gestures") "Swipe up from the bottom area to return to Working Space; use Android's own system gestures for Recents and Back."
+                                else "Use the visible Working Space control to leave this launcher. Android Back remains available from the system.",
+                                color = Color(0xFFB7C5D8), fontSize = 10.sp
+                            )
+                        }
+
+                        LauncherSettingsPanel.SMART_CONTROL -> {
+                            LauncherSettingSwitch(
+                                if (styleKey == "IPHONE") "AssistiveTouch-style floating control" else "Floating accessibility shortcut",
+                                "Show a movable-style shortcut bubble on this launcher. It opens quick actions without claiming to control protected Android system panels.",
+                                floatingControlEnabled
+                            ) { floatingControlEnabled = it }
+                            Text("Bubble opacity: ${(floatingControlOpacity * 100f).toInt()}%", color = panelText, fontSize = 12.sp)
+                            Slider(value = floatingControlOpacity, onValueChange = { floatingControlOpacity = it }, valueRange = 0.25f..1f)
+                            Text("Quick actions include returning to Working Space and opening this launcher's settings.", color = Color(0xFFB7C5D8), fontSize = 10.sp)
+                        }
+
                         LauncherSettingsPanel.VOICE -> {
                             LauncherSettingSwitch("Voice commands in launcher", "Enable the microphone button beside app search.", voiceCommandsEnabled, onVoiceCommandsEnabledChange)
                             LauncherSettingSwitch(
@@ -342,7 +470,7 @@ internal fun IphoneLauncherExperience(
                         }
 
                         LauncherSettingsPanel.LAYOUT -> {
-                            Text("Launcher size: " + (scale * 100f).toInt().toString() + "%", color = Color.White, fontSize = 12.sp)
+                            Text("Launcher size: " + (scale * 100f).toInt().toString() + "%", color = panelText, fontSize = 12.sp)
                             Slider(value = scale, onValueChange = onLauncherScaleChange, valueRange = 0.82f..1.24f)
                             Text("App grid columns", color = Color.White, fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -356,7 +484,6 @@ internal fun IphoneLauncherExperience(
                             )
                         }
 
-                        null -> Unit
                     }
 
                     Button(
@@ -364,6 +491,36 @@ internal fun IphoneLauncherExperience(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263C59), contentColor = Color.White)
                     ) { Text("DONE") }
+                }
+            }
+        }
+    }
+
+    if (floatingControlEnabled) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+            Text(
+                "●",
+                color = Color.White.copy(alpha = floatingControlOpacity),
+                fontSize = 24.sp,
+                modifier = Modifier
+                    .padding(end = 7.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xCC17243A).copy(alpha = floatingControlOpacity))
+                    .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape)
+                    .clickable { assistiveMenuOpen = true }
+                    .padding(13.dp)
+            )
+        }
+    }
+
+    if (assistiveMenuOpen) {
+        Dialog(onDismissRequest = { assistiveMenuOpen = false }) {
+            Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF111827)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("QUICK CONTROL", color = Color.White, fontWeight = FontWeight.Bold)
+                    Button(onClick = { assistiveMenuOpen = false; settingsPanel = LauncherSettingsPanel.WALLPAPER }, modifier = Modifier.fillMaxWidth()) { Text("Launcher settings") }
+                    Button(onClick = { assistiveMenuOpen = false; onBackToWorkspace() }, modifier = Modifier.fillMaxWidth()) { Text("Return to Working Space") }
+                    Button(onClick = { assistiveMenuOpen = false }, modifier = Modifier.fillMaxWidth()) { Text("Close") }
                 }
             }
         }
