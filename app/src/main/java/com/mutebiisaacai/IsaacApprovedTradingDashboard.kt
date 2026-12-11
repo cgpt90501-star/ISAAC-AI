@@ -1,6 +1,7 @@
 package com.mutebi.isaacai
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -40,6 +42,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var selectedTab by remember { mutableStateOf("HOME") }
     var timeframe by remember { mutableStateOf("H1") }
     var emergencyLock by remember { mutableStateOf(true) }
+    val apiConnected = false
     val chartCandles: List<IsaacChartCandle> = emptyList()
     val chartFeedError = "Waiting for the phone-native Exness API connection"
 
@@ -63,15 +66,21 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (false) AiGreen else AiGold))
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (apiConnected) AiGreen else AiGold))
                         Spacer(Modifier.width(6.dp))
-                        Text("EXNESS API NOT CONNECTED", color = if (false) AiGreen else AiGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("EXNESS API NOT CONNECTED", color = if (apiConnected) AiGreen else AiGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text("PHONE-NATIVE BROKER CONNECTION REQUIRED", color = AiMuted, fontSize = 8.sp)
+                    Text("PHONE-FIRST · SIGNING SERVICE NOT CONFIGURED", color = AiMuted, fontSize = 8.sp)
                     TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
                         Text("BACK", color = AiBlue, fontSize = 10.sp)
                     }
                 }
+                Image(
+                    painter = painterResource(R.drawable.isaac_trading_avatar),
+                    contentDescription = "ISAAC-AI assistant avatar",
+                    modifier = Modifier.padding(start = 8.dp).size(42.dp)
+                        .clip(CircleShape).border(1.dp, AiBlue, CircleShape)
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("isaac-account-summary")) {
@@ -171,6 +180,21 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             }
 
             if (selectedTab == "HOME" || selectedTab == "STRATEGY") {
+                Panel(Modifier.testTag("isaac-trading-signal")) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("TRADING SIGNAL", color = AiBlue, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text("NO TRADE", color = AiGold, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
+                            Text("Waiting for verified Exness data and complete strategy evidence.", color = AiMuted, fontSize = 9.sp)
+                        }
+                        Text("LOCKED", color = AiRed, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) { InfoLine("ENTRY", "—") }
+                        Column(Modifier.weight(1f)) { InfoLine("STOP LOSS", "—") }
+                        Column(Modifier.weight(1f)) { InfoLine("TAKE PROFIT", "—") }
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Panel(Modifier.testTag("isaac-market-analysis")) {
                         Text("MARKET ANALYSIS", color = AiBlue, fontWeight = FontWeight.Bold, fontSize = 11.sp)
@@ -187,9 +211,19 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         InfoLine("Setup", "Not validated", AiMuted)
                     }
                 }
-                Panel {
-                    Text("ISAAC-AI  ·  MARKET ASSISTANT", color = AiGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Text("I am waiting for verified market and account information. I will not invent a signal or place a trade without the required safety checks.", color = Color.White, fontSize = 11.sp, lineHeight = 16.sp)
+                Panel(Modifier.testTag("isaac-ai-observation")) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Image(
+                            painter = painterResource(R.drawable.isaac_trading_avatar),
+                            contentDescription = "ISAAC-AI market assistant",
+                            modifier = Modifier.size(58.dp).clip(CircleShape)
+                                .border(1.dp, AiGold, CircleShape)
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("ISAAC-AI  ·  MARKET ASSISTANT", color = AiGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("I am waiting for verified market and account information. I will not invent a signal or place a trade without the required safety checks.", color = Color.White, fontSize = 10.sp, lineHeight = 14.sp)
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(AiGold))
                         Spacer(Modifier.width(6.dp))
@@ -240,10 +274,11 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     Text("CONNECTION & SECURITY", color = AiBlue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     InfoLine("Broker", "Exness Trading API", AiBlue)
                     InfoLine("API connection", "Not implemented", AiGold)
-                    InfoLine("Credential vault", "Not yet available", AiGold)
+                    InfoLine("Signing service", "Not configured", AiGold)
+                    InfoLine("Private signing key", "Trusted server-side only", AiGold)
                     InfoLine("Trading mode", "DEMO ONLY during development")
                     InfoLine("Order execution", "Disabled", AiRed)
-                    Text("The phone-native Exness connector and secure on-device credential vault are not installed yet. This screen will not accept external bridge addresses, access tokens, or broker secrets. Trading remains locked until the official API connection and safety checks are implemented.", color = AiMuted, fontSize = 10.sp, lineHeight = 14.sp)
+                    Text("Exness's current developer guidance requires private signing keys to remain in a trusted server-side environment. This app will not store or expose the private key. The compliant signing service and broker connection are not configured, so trading remains locked. No external MT5 bridge is used.", color = AiMuted, fontSize = 10.sp, lineHeight = 14.sp)
                 }
             }
 

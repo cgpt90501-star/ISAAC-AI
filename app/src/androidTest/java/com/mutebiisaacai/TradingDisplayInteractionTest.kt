@@ -46,7 +46,7 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
         composeRule.onNodeWithText("Exness Trading API").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Not implemented").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("secure on-device credential vault", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("trusted server-side environment", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test
