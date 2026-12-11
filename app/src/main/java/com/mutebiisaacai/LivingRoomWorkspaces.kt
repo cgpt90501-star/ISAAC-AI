@@ -165,6 +165,17 @@ internal fun ResearchRoomWorkspace(
                                     val url = "https://www.google.com/search?q=" + Uri.encode(researchQuery)
                                     if (view.tag != url) { view.tag = url; view.loadUrl(url) }
                                 })
+                                Text(
+                                    "SOURCE CHECK · publisher · author · date · original evidence",
+                                    color = Color.White,
+                                    fontSize = 7.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.align(Alignment.TopStart)
+                                        .padding(5.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xDD0A1420))
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
                             }
                         }
                         "LESSON" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp)) {
