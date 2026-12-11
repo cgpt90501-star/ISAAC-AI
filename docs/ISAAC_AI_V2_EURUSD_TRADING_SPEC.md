@@ -113,17 +113,17 @@ If a position exists without required SL protection, stop new orders and run a d
 
 Continuously observe EURUSD bid/ask, spread, M5/M15/H1/H4 candles, completed versus forming candles, EMA50/200, RSI14, ATR14, ADX14, Bollinger when selected, confirmed structure, support/resistance, breakout/retest, market regime, session/news and data freshness.
 
-Native MT5 market data and indicator calculations are the source of truth. OCR/screen recognition may supplement but must not be authoritative for price, volume or risk. Detect disconnection, stale prices, missing candles, wrong symbol/timeframe and invalid indicator values. Any critical data-quality failure means NO TRADE.
+Verified broker market data and indicator calculations are the source of truth. OCR/screen recognition may supplement but must not be authoritative for price, volume or risk. Detect disconnection, stale prices, missing candles, wrong symbol/timeframe and invalid indicator values. Any critical data-quality failure means NO TRADE.
 
 ## 10. Hands — order lifecycle
 
 Prepare order only from a validated signal; independently recompute risk and volume; validate SL/TP, margin and broker constraints; run broker pre-check; confirm permissions; execute only after all gates pass. Afterwards verify broker response, fill, price, volume, SL/TP, partial close and modifications; monitor open positions; journal results.
 
-MT5 OrderCheck is a pre-trade check, not an execution guarantee. Verify actual trade transactions and reconcile account state. On execution failure or uncertainty, stop new orders, reconcile, protect existing positions, notify the operator and resume only after verification.
+Broker pre-trade validation is a pre-trade check, not an execution guarantee. Verify actual trade transactions and reconcile account state. On execution failure or uncertainty, stop new orders, reconcile, protect existing positions, notify the operator and resume only after verification.
 
 ## 11. Backtesting and forward testing
 
-Platforms: Python and MetaTrader 5. Use Every Tick Based on Real Ticks where available; synchronized M1/M5/M15/H1/H4 data with bid/ask, spread, commission and slippage. Test all five strategies separately.
+Platforms: Python strategy reference engine and Android phone-native broker API. Use Every Tick Based on Real Ticks where available; synchronized M1/M5/M15/H1/H4 data with bid/ask, spread, commission and slippage. Test all five strategies separately.
 
 Measure win rate, profit factor, expectancy, max drawdown, average R, recovery factor, losing streak, net results after costs, frequency, monthly stability, false breakouts, missed setups, late entries, rejected orders and execution errors.
 
@@ -149,8 +149,8 @@ The repository now contains `bridge/strategy_engine.py`, a deterministic, fail-c
 
 The read-only bridge validates the incoming snapshot and derives its signal field from this engine; it does not trust a publisher-supplied BUY/SELL label. It also rejects future-dated snapshots, malformed OHLC candles, invalid indicator values and malformed observation payloads. The bridge remains loopback-bound and requires separate publish/read tokens.
 
-**Important integration boundary:** the current MQL5 publisher still sends indicator values and M15 candles, but does not yet publish every required, independently verified strategy-context field. In particular, an authenticated economic-calendar/news-clearance source and objectively confirmed H1 structure, support/resistance, retest and pattern evidence are not yet wired end to end. Therefore the live publisher feed must continue to return NO TRADE until those fields are implemented and verified. The engine's passing synthetic unit tests do not constitute historical backtesting or live forward-test evidence.
+**Important integration boundary:** the current MQL5 publisher still sends indicator values and M15 candles, but does not yet publish every required, independently verified strategy-context field. In particular, an authenticated economic-calendar/news-clearance source and objectively confirmed H1 structure, support/resistance, retest and pattern evidence are not yet wired end to end. Therefore the broker market-data feed must continue to return NO TRADE until those fields are implemented and verified. The engine's passing synthetic unit tests do not constitute historical backtesting or live forward-test evidence.
 
-The five-strategy portfolio is not yet fully implemented: strategies 2–5 remain research/test candidates. The engine does not place, modify or close orders. The Android Trading Display and MT5 publisher remain read-only. No broker execution adapter, order idempotency journal, broker-confirmed fill/position reconciliation or autonomous emergency recovery is currently enabled. DEMO-only execution remains blocked until a separately reviewed execution path passes the release gates in this document.
+The five-strategy portfolio is not yet fully implemented: strategies 2–5 remain research/test candidates. The engine does not place, modify or close orders. The Android Trading Display remains read-only. No broker execution adapter, order idempotency journal, broker-confirmed fill/position reconciliation or autonomous emergency recovery is currently enabled. DEMO-only execution remains blocked until a separately reviewed execution path passes the release gates in this document.
 
 No performance, profitability, win-rate or 24/7 uptime claim is made. Live trading remains prohibited by the project safety policy.

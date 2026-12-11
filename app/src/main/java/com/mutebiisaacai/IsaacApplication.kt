@@ -1345,9 +1345,6 @@ fun IsaacApp() {
     fun openGoogleKeep(): Boolean =
         openExternalApp("com.google.android.keep", "GOOGLE KEEP")
 
-    fun openMetaTrader(): Boolean =
-        openExternalApp("net.metaquotes.metatrader5", "METATRADER 5")
-
     fun openTradingView() {
         openWebsite(
             "TRADING CHARTS",
@@ -1643,11 +1640,6 @@ fun IsaacApp() {
 
                 appName.contains("whatsapp", true) ->
                     return openWhatsApp()
-
-                appName.contains("metatrader", true) ||
-                    appName.contains("meta trader", true) ||
-                    appName.equals("mt5", true) ->
-                    return openMetaTrader()
 
                 appName.contains("camera", true) ->
                     return openCamera()
@@ -2207,7 +2199,6 @@ fun IsaacApp() {
             lowerApp.contains("whatsapp business") || lowerApp.contains("business whatsapp") || lowerApp == "business wa" -> "com.whatsapp.w4b"
             lowerApp.contains("whatsapp") -> "com.whatsapp"
             lowerApp.contains("google keep") || lowerApp.contains("google notes") || lowerApp == "keep" -> "com.google.android.keep"
-            lowerApp.contains("metatrader") || lowerApp.contains("meta trader") || lowerApp == "mt5" -> "net.metaquotes.metatrader5"
             else -> null
         }
         // Resolve all other installed apps from their actual launcher label/package.
@@ -2354,7 +2345,7 @@ fun IsaacApp() {
                                     Do not emit tool_calls or function-call payloads. Put the requested JSON directly in the assistant message content.
                                     Never return GREETING, QUESTION, OPEN_APP by itself, or any other Brain intent as an action. Actions must use the exact supported formats below.
                                     Do not repeat OPEN_APP when the target package is already visible in the CURRENT SCREEN. If the requested app is already open, move to the next task step using its visible controls.
-                                    Do not produce a multi-step list. For an in-app search, open the app only if it is not already visible, inspect it, click its visible search field, enter the user's exact search words with TYPE_TEXT, submit using the visible Search control, and inspect the results. If the user asks to play the first result, click the first visible matching result only after the results are displayed, then verify that the player is actually playing before reporting completion. If the user names YouTube or another installed app as the destination, use that app's own search interface instead of replacing it with a Google search. For research requests that explicitly say to use Isaac's Working Space, prefer SEARCH_WEB or OPEN_URL so pages open inside Isaac's embedded browser; do not launch external Chrome for that request. For note-taking tasks, use the requested notes app, create a new note, enter a clear title and the requested researched content, then verify the saved note is visible. For MetaTrader requests, open MetaTrader and navigate using the labels actually visible on its screen. After that action
+                                    Do not produce a multi-step list. For an in-app search, open the app only if it is not already visible, inspect it, click its visible search field, enter the user's exact search words with TYPE_TEXT, submit using the visible Search control, and inspect the results. If the user asks to play the first result, click the first visible matching result only after the results are displayed, then verify that the player is actually playing before reporting completion. If the user names YouTube or another installed app as the destination, use that app's own search interface instead of replacing it with a Google search. For research requests that explicitly say to use Isaac's Working Space, prefer SEARCH_WEB or OPEN_URL so pages open inside Isaac's embedded browser; do not launch external Chrome for that request. For note-taking tasks, use the requested notes app, create a new note, enter a clear title and the requested researched content, then verify the saved note is visible. 
                                     is executed, the phone screen will be observed again
                                     and you will receive another planning turn.
 
@@ -3022,7 +3013,7 @@ fun IsaacApp() {
             "open google keep", "google keep", "open google notes", "google notes",
             "open camera", "camera", "open chrome", "chrome",
             "open google", "google", "open settings", "settings",
-            "open metatrader 5", "open meta trader 5", "mt5", "open tradingview"
+            "open tradingview"
         )
         if (value in directCommands) return false
 
@@ -3493,11 +3484,6 @@ fun IsaacApp() {
                 lower == "go back" ||
                 lower == "press back" ->
                 performPhoneGesture("BACK")
-
-            lower.contains("metatrader") ||
-                lower.contains("meta trader") ||
-                lower == "mt5" ->
-                openMetaTrader()
 
             lower in listOf("open whatsapp business", "whatsapp business", "open business wa", "business wa") ->
                 openWhatsAppBusiness()
@@ -3975,7 +3961,6 @@ fun IsaacApp() {
         val dockPackageNames = setOf(
             "com.whatsapp",
             "com.android.chrome",
-            "net.metaquotes.metatrader5"
         )
         allLauncherApps.filterNot { app ->
             app.packageName in dockPackageNames ||
@@ -4620,7 +4605,6 @@ fun IsaacApp() {
                             onWorkingSpaceSettings = { showWorkspaceSettings = true },
                             onMakeHome = { requestIsaacHome() },
                             onClearHistory = { clearChatHistory() },
-                            onOpenMetaTrader = { openMetaTrader() },
                             onOpenAccessibility = { openAccessibilitySettings() },
                             onTestEyes = { readPhoneScreen() },
                             onTestScroll = { performPhoneGesture("SCROLL_DOWN") }
@@ -4934,7 +4918,6 @@ fun IsaacApp() {
                 DockShortcut("whatsapp", "💬", "WhatsApp") { openWhatsApp() },
                 DockShortcut("marketing", "📢", "Marketing") { openMarketing() },
                 DockShortcut("tradingview", "📈", "TradingView") { openTradingView() },
-                DockShortcut("mt5", "MT5", "MetaTrader") { openMetaTrader() },
                 DockShortcut("chrome", "🌐", "Chrome") { openChrome() },
                 DockShortcut("google", "G", "Google") { openGoogle() }
             )

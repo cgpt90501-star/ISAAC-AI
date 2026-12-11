@@ -20,7 +20,7 @@ This is a cleaned native Android/Kotlin + Jetpack Compose starter based on the c
 - No accessibility UI automation service.
 - No screen capture / screen reading.
 - No WhatsApp message sending.
-- Trading Display, secure read-only MT5 bridge client, DEMO-only MQL5 publisher and bridge server code are now included; VPS deployment and end-to-end connection are still pending. No order execution is enabled.
+- Approved Trading Display and broker-neutral EURUSD strategy/risk analysis engine are included. The phone-native Exness API adapter, secure credential vault, and automated order execution are not yet implemented; no orders are submitted.
 - No autonomous background task engine.
 
 Do not treat this starter as a completed autonomous assistant or a trading system. It cannot place trades.

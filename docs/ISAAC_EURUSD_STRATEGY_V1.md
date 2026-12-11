@@ -1,6 +1,6 @@
 # ISAAC EURUSD Strategy V1 — Research and Demo Acceptance Specification
 
-Status: strategy specification approved for implementation; existing Python decision engine is analysis-only and the MT5 publisher does not yet provide all required evidence. Until integration tests pass, the expected signal remains NO TRADE. This document does not enable broker execution.
+Status: strategy specification approved for implementation; existing Python decision engine is analysis-only and the broker market-data adapter does not yet provide all required evidence. Until integration tests pass, the expected signal remains NO TRADE. This document does not enable broker execution.
 
 ## Objective
 
@@ -10,12 +10,12 @@ No strategy can guarantee that it will detect every profitable move or never mis
 
 ## Market and data scope
 
-- First instrument: EURUSD, including a broker suffix only at the MT5 publisher boundary; normalize to EURUSD in the bridge.
+- First instrument: EURUSD, including a broker-specific symbol mapping only at the API adapter boundary; normalize to EURUSD in the strategy engine.
 - First account mode: DEMO only.
 - Directional context: H4 and H1.
 - Setup and entry confirmation: closed M15 candles only.
 - Evaluate on each newly closed M15 candle, and refresh quote/data-health checks between closes. Do not create duplicate signals from the same candle.
-- Required source: MT5 quote and OHLC/indicator data with source timestamps. Do not infer candles from screen pixels or accessibility text.
+- Required source: verified broker quote and OHLC/indicator data with source timestamps. Do not infer candles from screen pixels or accessibility text.
 - All candle calculations use completed bars; never use the still-forming candle to confirm a signal.
 
 ## BUY and SELL model
@@ -112,6 +112,6 @@ These are test defaults, not a promise of safety or profitability. Validate brok
 
 ## Current implementation gap
 
-The existing `bridge/strategy_engine.py` contains a preliminary deterministic H1/H4 + M15 breakout/retest evaluator and account-risk/volume primitives. Its tests use synthetic `strategy_context`. The current `mt5/ISAAC_MT5_DEMO_PUBLISHER.mq5` sends quotes, closed M15 candles and selected indicators, but does not yet publish complete independently verified H1/H4 structure, retest/pattern context, session/news clearance, or executable stop/target evidence. The bridge therefore correctly returns NO TRADE for the current publisher feed.
+The existing `strategy/strategy_engine.py` contains a preliminary deterministic H1/H4 + M15 breakout/retest evaluator and account-risk/volume primitives. Its tests use synthetic `strategy_context`. The future Exness API adapter must provide quotes, closed M15/H1/H4 candles and independently validated indicator/structure evidence, plus session/news clearance and executable stop/target evidence. Until those inputs are independently verified, the strategy engine must return NO TRADE.
 
 The next implementation stage is to calculate and publish the missing market evidence, derive WATCH/SETUP/BLOCKED states in the bridge, add the test matrix above, and validate the publisher in MetaEditor and on a DEMO terminal. This stage must remain read-only. No order submission is authorized by this specification.

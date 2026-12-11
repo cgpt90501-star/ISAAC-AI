@@ -56,14 +56,14 @@ Do not delete or disable working components merely to make the new screen look s
 - Message Reader / ISAAC Eyes integrations only where they remain read-only and do not become an authority for broker prices or account state.
 - Existing app navigation and non-trading ISAAC-AI features.
 
-The MT5 WebView and MT5 publisher/bridge are legacy/manual or research integrations, not the phone-native Exness API execution path. Keep them isolated and clearly labelled until a migration plan proves they can be retired safely. Do not let them feed fake API-connected status.
+The phone-native Exness API is the only approved broker connection. No external terminal, publisher, or bridge is part of this application.
 
 ## 5. Phone-native Exness integration boundary
 
 The intended production architecture is Android app -> secure Android-side API adapter -> Exness Trading API. No desktop, Windows terminal, VPS, external server, or cloud secret store is a dependency for the core robot.
 
 Before implementing the connector:
-1. Confirm the user's Exness account is an eligible Exness-platform account in their region. A Standard MT5 account is not API-compatible; do not change or fund accounts without explicit approval.
+1. Confirm the user's Exness account is an eligible Exness-platform account in their region. Verify account eligibility and API access directly with Exness before implementation; do not change or fund accounts without explicit approval.
 2. Revoke any API private signing key previously exposed in chat. Do not request or accept replacement secrets in chat.
 3. Store API credentials only in a reviewed Android Keystore-backed vault. Never commit secrets, log them, put them in screenshots, or place them in ordinary preferences.
 4. Verify Ed25519 signing support on Android 11 and implement request signing against current official Exness specifications.
@@ -97,8 +97,8 @@ Before implementing the connector:
 ## 8. Current baseline observed before this contract
 
 At branch head `82d9c913ade4b4b49a3454c9c750747e26cadd20`:
-- `TradingWorkspace.kt` contains a vertically scrolling dark trading desk, an MT5 WebView path, read-only bridge polling, screen observation and signal/risk panels.
-- The existing Android monitor/bridge is read-only; it does not submit Exness API orders.
+- The retired trading desk and external-connection implementation are being removed; the approved dashboard is the sole trading presentation.
+- The phone-native broker adapter and secure credential vault are not yet implemented.
 - `bridge/strategy_engine.py` and tests exist, but strategy evidence is incomplete for production signals and strategies 2–5 remain research candidates.
 - `PHONE_ONLY_TRADING_ARCHITECTURE.md` explicitly requires a phone-native architecture and staged release gates.
 - Exness Android API adapter, secure Exness credential vault, native order execution and broker reconciliation are not yet implemented.

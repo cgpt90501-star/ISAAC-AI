@@ -51,7 +51,7 @@ def evaluate_eurusd(snapshot: dict, *, now_ms: int | None = None, max_spread_pip
 
     ctx = snapshot.get("strategy_context")
     if not isinstance(ctx, dict):
-        return _no_trade("Strategy context is not yet published by the MT5 data source.")
+        return _no_trade("Strategy context is not yet published by the verified broker market-data adapter.")
     required = (
         "h1_close", "h4_close", "ema50_h1", "ema200_h1", "ema50_h4", "ema200_h4",
         "h1_structure", "h1_resistance", "h1_support", "m15_breakout_close",
@@ -198,7 +198,7 @@ def calculate_volume(*, equity: float, risk_percent: float, entry_price: float,
 
     raw = min(volume_max, risk_amount / loss_per_lot)
 
-    # MT5 requires deal volume to be a multiple of SYMBOL_VOLUME_STEP.
+    # Broker volume must be a multiple of the instrument volume step.
     # If the broker minimum is between step values, round UP to the first
     # valid step; never create a volume_min + n*step value that is off-step.
     minimum_steps = math.ceil(volume_min / volume_step - 1e-12)
@@ -265,7 +265,7 @@ def _m15_pattern(previous: dict, current: dict) -> str:
 
 
 def derive_strategy_context(snapshot: dict) -> dict:
-    """Derive technical context from closed native MT5 candles; external gates fail closed."""
+    """Derive technical context from verified closed broker candles; external gates fail closed."""
     m15, h1, h4 = snapshot.get("candles"), snapshot.get("candles_h1"), snapshot.get("candles_h4")
     indicators = snapshot.get("indicators")
     if not all(isinstance(x, list) and len(x) >= 10 for x in (m15, h1, h4)):

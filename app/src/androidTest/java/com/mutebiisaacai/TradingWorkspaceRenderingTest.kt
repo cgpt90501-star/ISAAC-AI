@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import org.junit.Rule
@@ -66,28 +67,21 @@ class TradingWorkspaceRenderingTest {
     }
 
     @Test
-    fun verifiedDemoCandlesRenderAndTimeframeUsesMatchingSeries() {
+    fun cachedLegacySnapshotsAreIgnoredUntilExnessApiFeedExists() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val now = System.currentTimeMillis()
         val payload = """{"symbol":"EURUSD","account_mode":"DEMO","timestamp_ms":$now,"candles_h1":[{"time":1000,"open":1.10000,"high":1.10100,"low":1.09900,"close":1.10080},{"time":2000,"open":1.10080,"high":1.10200,"low":1.10000,"close":1.10150}]}"""
         context.getSharedPreferences("isaac_trading_display", android.content.Context.MODE_PRIVATE)
             .edit().putString("snapshot_json", payload).commit()
-
         composeRule.setContent {
             androidx.compose.material3.MaterialTheme {
                 IsaacApprovedTradingDashboard(onBack = {})
             }
         }
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("H1 · 2 CLOSED CANDLES").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText("VERIFIED DEMO FEED").assertIsDisplayed()
-        composeRule.onNodeWithText("LAST VERIFIED CLOSE").assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-timeframe-M15").performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("isaac-chart-status").fetchSemanticsNodes().isNotEmpty()
-        }
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("isaac-chart-status").assertIsDisplayed()
+        composeRule.onNodeWithText("EXNESS API NOT CONNECTED").assertIsDisplayed()
+        composeRule.onNodeWithText("VERIFIED DEMO FEED").assertDoesNotExist()
         context.getSharedPreferences("isaac_trading_display", android.content.Context.MODE_PRIVATE)
             .edit().clear().commit()
     }

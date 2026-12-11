@@ -18,10 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import org.json.JSONObject
 import androidx.compose.ui.unit.sp
 
 private val AiBg = Color(0xFF050A14)
@@ -42,79 +39,9 @@ private val AiMuted = Color(0xFF9DB0C5)
 fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var selectedTab by remember { mutableStateOf("HOME") }
     var timeframe by remember { mutableStateOf("H1") }
-    var monitorEnabled by remember { mutableStateOf(false) }
-    var paused by remember { mutableStateOf(false) }
     var emergencyLock by remember { mutableStateOf(true) }
-    val appContext = LocalContext.current.applicationContext
-    val connection = remember { runCatching { IsaacTradingConnectionVault.load(appContext) }.getOrNull() }
-    var bridgeUrl by remember { mutableStateOf(connection?.first.orEmpty()) }
-    var bridgeToken by remember { mutableStateOf("") }
-    var connectionSaved by remember { mutableStateOf(connection != null) }
-    var connectionMessage by remember { mutableStateOf(if (connection != null) "Encrypted DEMO bridge credentials are saved. Re-enter token only to replace it." else "Configure a read-only HTTPS DEMO bridge.") }
-    var feedStatus by remember { mutableStateOf(appContext.getSharedPreferences("isaac_trading_display", android.content.Context.MODE_PRIVATE).getString("status", "STOPPED") ?: "STOPPED") }
-    fun stopMonitor() {
-        appContext.startService(android.content.Intent(appContext, IsaacTradingMonitorService::class.java).setAction(IsaacTradingMonitorService.ACTION_STOP))
-        monitorEnabled = false
-        paused = false
-    }
-    var chartCandles by remember { mutableStateOf<List<IsaacChartCandle>>(emptyList()) }
-    var chartFeedError by remember { mutableStateOf("Waiting for verified DEMO feed") }
-
-    LaunchedEffect(appContext, timeframe) {
-        while (true) {
-            try {
-                val prefs = appContext.getSharedPreferences("isaac_trading_display", android.content.Context.MODE_PRIVATE)
-                val raw = prefs.getString("snapshot_json", null)
-                if (raw.isNullOrBlank()) {
-                    chartCandles = emptyList()
-                    chartFeedError = "No verified DEMO candles received"
-                } else {
-                    val snapshot = JSONObject(raw)
-                    val stamp = snapshot.optLong("timestamp_ms", 0L)
-                    val now = System.currentTimeMillis()
-                    val fresh = stamp > 0L && stamp <= now && now - stamp <= 10_000L &&
-                        snapshot.optString("symbol") == "EURUSD" &&
-                        snapshot.optString("account_mode") == "DEMO"
-                    val key = when (timeframe) {
-                        "M5" -> "candles_m5"
-                        "M15" -> "candles"
-                        "H1" -> "candles_h1"
-                        "H4" -> "candles_h4"
-                        else -> ""
-                    }
-                    val parsed = mutableListOf<IsaacChartCandle>()
-                    if (fresh && key.isNotEmpty()) {
-                        val array = snapshot.optJSONArray(key)
-                        if (array != null) {
-                            for (i in 0 until array.length()) {
-                                val item = array.optJSONObject(i) ?: continue
-                                val candle = IsaacChartCandle(
-                                    time = item.optLong("time", 0L),
-                                    open = item.optDouble("open", Double.NaN),
-                                    high = item.optDouble("high", Double.NaN),
-                                    low = item.optDouble("low", Double.NaN),
-                                    close = item.optDouble("close", Double.NaN)
-                                )
-                                if (candle.isValid()) parsed.add(candle)
-                            }
-                        }
-                    }
-                    chartCandles = if (fresh && parsed.size >= 2) parsed.takeLast(60) else emptyList()
-                    chartFeedError = when {
-                        !fresh -> "DEMO feed is stale or unavailable"
-                        parsed.size < 2 -> "Waiting for enough verified $timeframe candles"
-                        else -> ""
-                    }
-                }
-            } catch (_: Exception) {
-                chartCandles = emptyList()
-                chartFeedError = "Candle data could not be validated"
-            }
-            feedStatus = appContext.getSharedPreferences("isaac_trading_display", android.content.Context.MODE_PRIVATE)
-                .getString("status", "STOPPED") ?: "STOPPED"
-            delay(2_000L)
-        }
-    }
+    val chartCandles: List<IsaacChartCandle> = emptyList()
+    val chartFeedError = "Waiting for the phone-native Exness API connection"
 
     Column(
         Modifier.fillMaxSize().background(AiBg).testTag("isaac-approved-trading-screen")
@@ -131,16 +58,16 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         Modifier.clip(RoundedCornerShape(20.dp))
-                            .background(if (feedStatus == "LIVE_DEMO") AiGreen.copy(alpha = .12f) else AiGold.copy(alpha = .10f))
-                            .border(1.dp, if (feedStatus == "LIVE_DEMO") AiGreen.copy(alpha = .55f) else AiGold.copy(alpha = .45f), RoundedCornerShape(20.dp))
+                            .background(if (false) AiGreen.copy(alpha = .12f) else AiGold.copy(alpha = .10f))
+                            .border(1.dp, if (false) AiGreen.copy(alpha = .55f) else AiGold.copy(alpha = .45f), RoundedCornerShape(20.dp))
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (feedStatus == "LIVE_DEMO") AiGreen else AiGold))
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (false) AiGreen else AiGold))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (feedStatus == "LIVE_DEMO") "DEMO FEED CONNECTED" else "API NOT CONNECTED", color = if (feedStatus == "LIVE_DEMO") AiGreen else AiGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(if (false) "DEMO FEED CONNECTED" else "API NOT CONNECTED", color = if (false) AiGreen else AiGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text("DEMO CONNECTION REQUIRED", color = AiMuted, fontSize = 8.sp)
+                    Text("PHONE-NATIVE BROKER CONNECTION REQUIRED", color = AiMuted, fontSize = 8.sp)
                     TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
                         Text("BACK", color = AiBlue, fontSize = 10.sp)
                     }
@@ -311,76 +238,25 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             if (selectedTab == "SETTINGS") {
                 Panel {
                     Text("CONNECTION & SECURITY", color = AiBlue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    InfoLine("Exness API", "Not connected", AiGold)
-                    InfoLine("Credential vault", if (connectionSaved) "Encrypted credentials saved" else "Not configured", if (connectionSaved) AiGreen else AiGold)
-                    InfoLine("Trading mode", "Demo-only during development")
-                    InfoLine("Live order execution", "Disabled", AiRed)
-                    Text("Bridge credentials are encrypted with Android Keystore. Use a read-only DEMO token only. Never use a trading-enabled token here.", color = AiMuted, fontSize = 10.sp)
-                    OutlinedTextField(value = bridgeUrl, onValueChange = { bridgeUrl = it }, label = { Text("HTTPS bridge address") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("isaac-bridge-url"))
-                    OutlinedTextField(value = bridgeToken, onValueChange = { bridgeToken = it }, label = { Text("Read-only DEMO access token") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("isaac-bridge-token"))
-                    Button(onClick = {
-                        val saved = runCatching { IsaacTradingConnectionVault.save(appContext, bridgeUrl, bridgeToken) }.getOrDefault(false)
-                        connectionSaved = saved
-                        connectionMessage = if (saved) { bridgeToken = ""; "Encrypted DEMO connection details saved on this device." } else "Invalid HTTPS address or token. Token must be 32–256 characters without spaces."
-                    }, modifier = Modifier.fillMaxWidth().testTag("isaac-bridge-save"), enabled = bridgeToken.isNotBlank()) { Text("SAVE ENCRYPTED DEMO CONNECTION") }
-                    Text(connectionMessage, color = if (connectionSaved) AiGreen else AiGold, fontSize = 9.sp)
-                    Text("Feed status: $feedStatus", color = AiMuted, fontSize = 9.sp)
-                    OutlinedButton(onClick = {
-                        runCatching { IsaacTradingConnectionVault.clear(appContext) }
-                        stopMonitor()
-                        bridgeToken = ""
-                        bridgeUrl = ""
-                        connectionSaved = false
-                        connectionMessage = "Encrypted connection credentials cleared."
-                    }, modifier = Modifier.fillMaxWidth().testTag("isaac-bridge-clear")) { Text("CLEAR SAVED CONNECTION") }
+                    InfoLine("Broker", "Exness Trading API", AiBlue)
+                    InfoLine("API connection", "Not implemented", AiGold)
+                    InfoLine("Credential vault", "Not yet available", AiGold)
+                    InfoLine("Trading mode", "DEMO ONLY during development")
+                    InfoLine("Order execution", "Disabled", AiRed)
+                    Text("The phone-native Exness connector and secure on-device credential vault are not installed yet. This screen will not accept external bridge addresses, access tokens, or broker secrets. Trading remains locked until the official API connection and safety checks are implemented.", color = AiMuted, fontSize = 10.sp, lineHeight = 14.sp)
                 }
             }
 
             Panel {
                 Text("ROBOT CONTROL", color = AiGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Text(if (emergencyLock) "EMERGENCY LOCK ACTIVE" else if (paused) "MONITOR PAUSED" else if (monitorEnabled) "MONITORING REQUESTED · EXECUTION DISABLED" else "ROBOT STOPPED", color = if (emergencyLock) AiRed else AiGreen, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                Text(if (emergencyLock) "EMERGENCY LOCK ACTIVE" else "ENGINE NOT CONNECTED", color = if (emergencyLock) AiRed else AiGold, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(
-                        onClick = {
-                            val saved = runCatching { IsaacTradingConnectionVault.load(appContext) }.getOrNull()
-                            if (saved == null) {
-                                connectionMessage = "Save a valid read-only DEMO bridge connection in SETTINGS first."
-                                selectedTab = "SETTINGS"
-                            } else {
-                                val intent = android.content.Intent(appContext, IsaacTradingMonitorService::class.java)
-                                    .setAction(IsaacTradingMonitorService.ACTION_START)
-                                    .putExtra(IsaacTradingMonitorService.EXTRA_URL, saved.first)
-                                    .putExtra(IsaacTradingMonitorService.EXTRA_TOKEN, saved.second)
-                                if (android.os.Build.VERSION.SDK_INT >= 26) appContext.startForegroundService(intent) else appContext.startService(intent)
-                                monitorEnabled = true
-                                paused = false
-                            }
-                        },
-                        enabled = !emergencyLock && connectionSaved,
-                        modifier = Modifier.weight(1f).testTag("isaac-monitor-start"),
-                        colors = ButtonDefaults.buttonColors(containerColor = AiGreen, contentColor = Color.Black),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 9.dp)
-                    ) { Text("START", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                    Button(
-                        onClick = { stopMonitor(); paused = true },
-                        enabled = monitorEnabled && !paused,
-                        modifier = Modifier.weight(1f).testTag("isaac-monitor-pause"),
-                        colors = ButtonDefaults.buttonColors(containerColor = AiBlue, contentColor = Color.Black),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 9.dp)
-                    ) { Text("PAUSE", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                    Button(
-                        onClick = { stopMonitor() },
-                        modifier = Modifier.weight(1f).testTag("isaac-monitor-stop"),
-                        colors = ButtonDefaults.buttonColors(containerColor = AiRed, contentColor = Color.White),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 9.dp)
-                    ) { Text("STOP", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                    Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f).testTag("isaac-monitor-start"), colors = ButtonDefaults.buttonColors(containerColor = AiGreen, contentColor = Color.Black), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 9.dp)) { Text("START", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                    Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f).testTag("isaac-monitor-pause"), colors = ButtonDefaults.buttonColors(containerColor = AiBlue, contentColor = Color.Black), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 9.dp)) { Text("PAUSE", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                    Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f).testTag("isaac-monitor-stop"), colors = ButtonDefaults.buttonColors(containerColor = AiRed, contentColor = Color.White), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 9.dp)) { Text("STOP", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                 }
-                OutlinedButton(
-                    onClick = { emergencyLock = !emergencyLock; if (emergencyLock) stopMonitor() },
-                    modifier = Modifier.fillMaxWidth().testTag("isaac-emergency-lock"),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = if (emergencyLock) AiGreen else AiRed)
-                ) { Text(if (emergencyLock) "UNLOCK MONITOR CONTROLS" else "EMERGENCY LOCK") }
-                Text("START connects the read-only EURUSD DEMO feed. PAUSE and STOP disconnect monitoring. No broker orders can be placed; execution remains disabled.", color = AiMuted, fontSize = 9.sp, lineHeight = 13.sp)
+                OutlinedButton(onClick = { emergencyLock = !emergencyLock }, modifier = Modifier.fillMaxWidth().testTag("isaac-emergency-lock"), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (emergencyLock) AiGreen else AiRed)) { Text(if (emergencyLock) "UNLOCK CONTROLS" else "EMERGENCY LOCK") }
+                Text("Automated trading is unavailable until the Exness API adapter, strategy-to-risk pipeline, broker-confirmed execution, and recovery tests are complete. No orders can be submitted from this build.", color = AiMuted, fontSize = 9.sp, lineHeight = 13.sp)
             }
         }
 

@@ -270,7 +270,7 @@ fun LabeledDockButton(
             Text(
                 text = icon,
                 color = Gold,
-                fontSize = if (icon == "MT5" || icon == "G") 12.sp else 18.sp,
+                fontSize = if (icon == "G") 12.sp else 18.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
@@ -306,7 +306,7 @@ fun ToolBtn(
         Text(
             text = icon,
             color = Gold,
-            fontSize = if (icon == "MT5") 11.sp else 19.sp,
+            fontSize = 19.sp,
             fontWeight = FontWeight.Bold
         )
     }

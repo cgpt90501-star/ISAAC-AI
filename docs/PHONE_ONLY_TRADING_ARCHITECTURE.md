@@ -10,17 +10,11 @@
 
 The existing ISAAC-AI Trading Display and trading system must be developed to operate from the user's Android phone without requiring a laptop, desktop computer, paid VPS, or user-managed remote server.
 
-This is a hard product requirement. The phone hosts the strategy engine, risk engine, execution coordinator, broker connection, monitoring, and user interface. The app must not silently depend on a desktop MT5 terminal or a cloud process to keep trading.
+This is a hard product requirement. The phone hosts the strategy engine, risk engine, execution coordinator, broker connection, monitoring, and user interface. The app must not silently depend on a external trading terminal or a cloud process to keep trading.
 
 Target device for initial optimization: Samsung Galaxy A10s, Android 11, 4 GB RAM. The app must degrade safely on low memory, weak connectivity, thermal pressure, battery saver, process death, or loss of network.
 
 ## 2. Important platform facts
-
-### 2.1 MT5 Android is not an EA host
-
-The MetaTrader 5 Android app supports manual trading and built-in chart tools, but does not run desktop Expert Advisors. The MT5 Android app cannot be treated as a place to install and run our `.mq5` robot.
-
-Official reference: https://www.metatrader5.com/en/mobile-trading/android/help/getting_started
 
 ### 2.2 Exness now documents a direct Trading API
 
@@ -32,16 +26,9 @@ Official references:
 
 This is a promising route for a phone-native robot because the Android app can connect directly to a supported broker API without a user-operated VPS.
 
-### 2.3 Existing Exness MT5 account compatibility is a blocking check
+### 2.3 Exness account and API eligibility is a blocking check
 
-Exness states that **Standard MetaTrader accounts cannot connect to the Exness API**. The Trading API getting-started guide specifies an Exness platform-based account and full KYC. API key creation and access are subject to account eligibility and account standing.
-
-Therefore:
-- Do not assume the user's existing Exness Standard MT5 account can be used by the API.
-- Do not tell the user to change, close, or fund an account as a shortcut.
-- Before implementation depends on this route, verify from current official Exness documentation and the user's own Personal Area whether an eligible Exness-platform account and API access are available in their region.
-- An Exness-platform account is not the same as an MT5 account. A move to that account type may change which terminal is used. Explain the trade-off and obtain the user's explicit approval before asking them to change accounts.
-- API keys and private signing keys must never be requested in chat or committed to GitHub.
+API access depends on account eligibility, account standing, region, and current onboarding rules. Verify eligibility directly through current official Exness documentation and the user Personal Area before implementation depends on it. Do not ask the user to change, close, or fund an account as a shortcut. API identifiers and private signing keys must never be requested in chat or committed to GitHub.
 
 Official eligibility and key-scope references:
 - https://get.exness.help/hc/en-us/articles/27866287512476-Exness-API
@@ -71,9 +58,9 @@ Define a narrow broker interface for:
 - order submission, modification and cancellation;
 - broker execution confirmations and error states.
 
-Implement only an officially supported API adapter. Do not pretend that MT5 mobile UI automation, chart OCR, or a WebTerminal button tap is a reliable broker API.
+Implement only an officially supported API adapter. Do not pretend that screen automation, chart OCR, or button tapping is a reliable broker API.
 
-Keep the existing MT5 bridge as an optional development/research route, but it must not be required for the phone-only production path. Do not remove existing bridge functionality without a separate verified migration.
+Only the phone-native Exness API adapter is an approved broker connection for this trading system. No external bridge or terminal connection is part of the production design.
 
 ### 3.3 No unattended screen-coordinate execution
 
@@ -180,12 +167,12 @@ Local UI state is never proof that a trade exists. Broker-confirmed state is aut
 
 - Existing Android Trading Display and read-only monitor: present.
 - Existing Python EURUSD analysis/risk primitives: present; analysis only.
-- Existing MT5 publisher/bridge: present; not a phone-only execution route.
+- Legacy terminal and external-bridge code: removed from the active app and branch.
 - Existing latest GitHub Actions build: successful for commit `d26cab26f58aafa4f770d9fb963c92e599905016`.
 - Android broker API adapter: not implemented.
 - Local secure broker credential vault: not implemented for Exness API credentials.
 - Android-native order execution and broker reconciliation: not implemented.
-- MQL5 publisher MetaEditor compilation: not verified.
+- Broker API adapter implementation and authentication: not yet completed.
 - Physical Galaxy A10s runtime validation: not completed.
 - Strategy profitability: not established.
 

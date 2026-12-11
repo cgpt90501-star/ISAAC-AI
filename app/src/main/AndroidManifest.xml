@@ -35,7 +35,6 @@
     <uses-permission
         android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -44,7 +43,6 @@
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <package android:name="com.google.android.keep" />
-        <package android:name="net.metaquotes.metatrader5" />
         <package android:name="com.openai.chatgpt" />
 
         <intent>
@@ -87,8 +85,6 @@
             </intent-filter>
 
         </activity>
-
-        <service android:name=".IsaacTradingMonitorService" android:exported="false" android:foregroundServiceType="dataSync" />
 
         <service
             android:name=".IsaacHandsFreeService"

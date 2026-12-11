@@ -50,7 +50,6 @@ fun IsaacProfessionalSettingsScreen(
     onWorkingSpaceSettings: () -> Unit,
     onMakeHome: () -> Unit,
     onClearHistory: () -> Unit,
-    onOpenMetaTrader: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onTestEyes: () -> Unit,
     onTestScroll: () -> Unit
@@ -106,7 +105,6 @@ fun IsaacProfessionalSettingsScreen(
                     Text("QUICK ACCESS", color = Color(0xFFFFD700), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Button(onClick = onMakeHome, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF332A13), contentColor = Color(0xFFFFD700))) { Text("HOME APP", fontSize = 10.sp) }
-                        Button(onClick = onOpenMetaTrader, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF332A13), contentColor = Color(0xFFFFD700))) { Text("MT5", fontSize = 10.sp) }
                     }
                     Button(onClick = onOpenAccessibility, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF332A13), contentColor = Color(0xFFFFD700))) { Text("EYES + HANDS ACCESSIBILITY") }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
