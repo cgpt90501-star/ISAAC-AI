@@ -86,7 +86,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             }
 
             // Main split: chart left, assistant and actionable signal right.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Stretch) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 NeonPanel(Modifier.weight(2.15f).testTag("isaac-market-chart")) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("🇪🇺 🇺🇸", fontSize = 12.sp)
@@ -357,6 +357,7 @@ private fun RobotButton(label: String, color: Color, tag: String, onClick: () ->
     }
 }
 
+@Composable
 private fun InfoLine(label: String, value: String, valueColor: Color = Color.White) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = AiMuted, fontSize = 9.sp)
