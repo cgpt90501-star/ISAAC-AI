@@ -1,0 +1,134 @@
+import unittest
+from strategy_engine import evaluate_eurusd, evaluate_account_risk, calculate_volume
+
+
+class StrategyEngineTests(unittest.TestCase):
+    def snapshot(self):
+        return {"symbol": "EURUSD", "account_mode": "DEMO", "timestamp_ms": 1000000,
+                "strategy_context": {
+                    "h1_close": 1.1000, "h4_close": 1.1000,
+                    "ema50_h1": 1.0900, "ema200_h1": 1.0800,
+                    "ema50_h4": 1.0900, "ema200_h4": 1.0800,
+                    "h1_structure": "BULLISH", "h1_resistance": 1.0950,
+                    "h1_support": 1.0800, "m15_breakout_close": 1.0956,
+                    "m15_retest_holds": True, "m15_pattern": "BULLISH_ENGULFING",
+                    "rsi14_m15": 55.0, "distance_from_ema50_pips": 20.0,
+                    "spread_pips": 1.2, "session_allowed": True, "news_clear": True,
+                    "data_quality_ok": True, "execution_price_valid": True}}
+
+    def test_complete_buy_setup_is_analysis_only(self):
+        result = evaluate_eurusd(self.snapshot(), now_ms=1000500)
+        self.assertEqual(result["label"], "BUY SETUP")
+        self.assertEqual(result["buy_score"], 100)
+        self.assertIn("no order was sent", result["reason"])
+
+    def test_sell_setup(self):
+        data = self.snapshot()
+        c = data["strategy_context"]
+        c.update({"h1_close": 1.0700, "h4_close": 1.0700,
+                  "ema50_h1": 1.0800, "ema200_h1": 1.0900,
+                  "ema50_h4": 1.0800, "ema200_h4": 1.0900,
+                  "h1_structure": "BEARISH", "m15_breakout_close": 1.0744,
+                  "m15_pattern": "BEARISH_PIN_BAR", "rsi14_m15": 45.0})
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "SELL SETUP")
+
+    def test_missing_context_fails_closed(self):
+        data = self.snapshot()
+        del data["strategy_context"]["news_clear"]
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
+
+    def test_future_and_stale_data_rejected(self):
+        data = self.snapshot()
+        self.assertEqual(evaluate_eurusd(data, now_ms=999999)["label"], "NO TRADE")
+        self.assertEqual(evaluate_eurusd(data, now_ms=1010001)["label"], "NO TRADE")
+
+    def test_live_account_rejected(self):
+        data = self.snapshot()
+        data["account_mode"] = "REAL"
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
+
+    def test_wrong_symbol_rejected(self):
+        data = self.snapshot()
+        data["symbol"] = "XAUUSD"
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
+
+    def test_news_unknown_or_blocked_rejects(self):
+        data = self.snapshot()
+        data["strategy_context"]["news_clear"] = False
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
+
+    def test_spread_gate(self):
+        data = self.snapshot()
+        data["strategy_context"]["spread_pips"] = 2.1
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
+
+    def test_retest_gate(self):
+        data = self.snapshot()
+        data["strategy_context"]["m15_retest_holds"] = False
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
+
+    def test_rsi_gate(self):
+        data = self.snapshot()
+        data["strategy_context"]["rsi14_m15"] = 70
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
+
+    def test_structure_conflict_rejected(self):
+        data = self.snapshot()
+        data["strategy_context"]["h1_structure"] = "BEARISH"
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
+
+    def test_daily_weekly_and_drawdown_stops(self):
+        d = evaluate_account_risk(balance=1000, equity=960, day_start_equity=1000,
+            week_start_equity=1000, peak_equity=1000, open_positions=0,
+            trades_today=0, daily_losses=0, consecutive_losses=0)
+        self.assertFalse(d.allowed)
+        self.assertIn("Daily equity loss limit reached.", d.reasons)
+        self.assertIn("Maximum equity drawdown reached.", d.reasons)
+
+    def test_position_trade_and_loss_count_stops(self):
+        d = evaluate_account_risk(balance=1000, equity=1000, day_start_equity=1000,
+            week_start_equity=1000, peak_equity=1000, open_positions=2,
+            trades_today=3, daily_losses=2, consecutive_losses=4)
+        self.assertFalse(d.allowed)
+        self.assertEqual(len(d.reasons), 4)
+
+    def test_valid_account_risk_passes(self):
+        d = evaluate_account_risk(balance=1000, equity=995, day_start_equity=1000,
+            week_start_equity=1000, peak_equity=1000, open_positions=0,
+            trades_today=1, daily_losses=0, consecutive_losses=0)
+        self.assertTrue(d.allowed)
+
+    def test_minimum_volume_that_breaches_risk_is_rejected(self):
+        d = calculate_volume(equity=100, risk_percent=0.5, entry_price=1.1,
+            stop_price=1.098, tick_size=0.0001, tick_value_per_lot=10,
+            volume_min=0.01, volume_max=100, volume_step=0.01,
+            free_margin=100, margin_per_lot=100, max_margin_fraction=0.25)
+        self.assertFalse(d.allowed)
+        self.assertEqual(d.volume, 0.0)
+
+    def test_volume_rounds_down_to_broker_step(self):
+        d = calculate_volume(equity=10000, risk_percent=0.5, entry_price=1.1,
+            stop_price=1.099, tick_size=0.0001, tick_value_per_lot=10,
+            volume_min=0.01, volume_max=100, volume_step=0.01,
+            free_margin=10000, margin_per_lot=1000)
+        self.assertTrue(d.allowed)
+        self.assertLessEqual(d.estimated_loss, d.risk_amount)
+        self.assertAlmostEqual(d.volume * 100, round(d.volume * 100))
+
+    def test_missing_stop_loss_rejected(self):
+        d = calculate_volume(equity=10000, risk_percent=0.5, entry_price=1.1,
+            stop_price=1.1, tick_size=0.0001, tick_value_per_lot=10,
+            volume_min=0.01, volume_max=100, volume_step=0.01,
+            free_margin=10000, margin_per_lot=1000)
+        self.assertFalse(d.allowed)
+
+    def test_unknown_broker_specification_rejected(self):
+        d = calculate_volume(equity=10000, risk_percent=0.5, entry_price=1.1,
+            stop_price=1.099, tick_size=0, tick_value_per_lot=10,
+            volume_min=0.01, volume_max=100, volume_step=0.01,
+            free_margin=10000, margin_per_lot=1000)
+        self.assertFalse(d.allowed)
+
+
+if __name__ == "__main__":
+    unittest.main()
