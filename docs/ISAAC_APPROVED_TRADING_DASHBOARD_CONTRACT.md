@@ -65,7 +65,7 @@ The intended production architecture is Android app -> secure Android-side API a
 Before implementing the connector:
 1. Confirm the user's Exness account is an eligible Exness-platform account in their region. Verify account eligibility and API access directly with Exness before implementation; do not change or fund accounts without explicit approval.
 2. Revoke any API private signing key previously exposed in chat. Do not request or accept replacement secrets in chat.
-3. Store API credentials only in a reviewed Android Keystore-backed vault. Never commit secrets, log them, put them in screenshots, or place them in ordinary preferences.
+3. Exness's current developer portal says the private signing key must remain in a trusted server-side environment and must not be exposed in mobile apps. Do not store it in Android Keystore or app code. This conflicts with the no-external-server requirement and blocks direct mobile signing until a compliant architecture is approved.
 4. Verify Ed25519 signing support on Android 11 and implement request signing against current official Exness specifications.
 5. Begin read-only: resolve account Access Point, query API limits, account details and instruments, then validate live market data and WebSocket reconnect behaviour.
 6. Keep all order execution disabled until read-only, strategy, risk, broker-specification, duplicate-prevention and reconciliation gates have passed.
@@ -101,7 +101,7 @@ At branch head `82d9c913ade4b4b49a3454c9c750747e26cadd20`:
 - The phone-native broker adapter and secure credential vault are not yet implemented.
 - `bridge/strategy_engine.py` and tests exist, but strategy evidence is incomplete for production signals and strategies 2–5 remain research candidates.
 - `PHONE_ONLY_TRADING_ARCHITECTURE.md` explicitly requires a phone-native architecture and staged release gates.
-- Exness Android API adapter, secure Exness credential vault, native order execution and broker reconciliation are not yet implemented.
+- Exness API adapter, compliant private-key signing architecture, authenticated account/market data, native order execution and broker reconciliation are not yet implemented. Exness currently documents private signing keys as server-side secrets; the original no-external-server requirement must be reconciled before coding authentication.
 - Physical Galaxy A10s validation and profitability evidence are not established.
 
 This contract records the approved destination and safeguards. It is not a claim that the new dashboard or API trading system has already been implemented.
