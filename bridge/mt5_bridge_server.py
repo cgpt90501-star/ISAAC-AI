@@ -1,70 +1,138 @@
 #!/usr/bin/env python3
 """Read-only ISAAC MT5 demo snapshot bridge. Run behind an HTTPS reverse proxy."""
 from __future__ import annotations
-import hmac, json, math, os, threading, time
+
+import hmac
+import json
+import math
+import os
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import parse_qs, urlparse
+
+from strategy_engine import evaluate_eurusd
 
 PUBLISH_TOKEN = os.environ.get("ISAAC_PUBLISH_TOKEN", "")
 READ_TOKEN = os.environ.get("ISAAC_READ_TOKEN", "")
 BIND_HOST = os.environ.get("ISAAC_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("ISAAC_PORT", "8765"))
 MAX_BODY = 256_000
+MAX_CANDLES = 60
+MAX_CLOCK_SKEW_MS = 10_000
 _lock = threading.Lock()
 _latest: dict | None = None
 
+
 def _authorized(header: str, expected: str) -> bool:
-    if not expected:
+    if not expected or not header.startswith("Bearer "):
         return False
-    supplied = header.removeprefix("Bearer ").strip() if header.startswith("Bearer ") else ""
+    supplied = header[7:].strip()
     return hmac.compare_digest(supplied, expected)
+
+
+def _finite_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
 
 def validate_snapshot(data: dict, now_ms: int | None = None) -> dict:
     now = int(time.time() * 1000) if now_ms is None else now_ms
+    if not isinstance(data, dict):
+        raise ValueError("Snapshot must be a JSON object")
     if data.get("symbol") != "EURUSD":
         raise ValueError("Only EURUSD is accepted")
     if data.get("account_mode") != "DEMO":
         raise ValueError("DEMO account data only")
+
     bid, ask, stamp = data.get("bid"), data.get("ask"), data.get("timestamp_ms")
-    if not all(isinstance(x, (int, float)) and math.isfinite(x) for x in (bid, ask)):
+    if not _finite_number(bid) or not _finite_number(ask) or bid <= 0 or ask <= 0:
         raise ValueError("Invalid bid/ask")
     if ask < bid:
         raise ValueError("Ask is below bid")
-    if not isinstance(stamp, int) or abs(now - stamp) > 10_000:
-        raise ValueError("Snapshot is stale or timestamp is invalid")
+    if not isinstance(stamp, int) or isinstance(stamp, bool) or stamp <= 0:
+        raise ValueError("Invalid source timestamp")
+    if stamp > now or now - stamp > MAX_CLOCK_SKEW_MS:
+        raise ValueError("Snapshot is future-dated or stale")
+
     candles = data.get("candles", [])
-    if not isinstance(candles, list) or len(candles) > 60:
-        raise ValueError("At most 60 candles are accepted")
-    clean = dict(data)
-    clean["bid"], clean["ask"] = float(bid), float(ask)
-    base_observations = [str(x)[:240] for x in data.get("observations", [])[:8]]
+    if not isinstance(candles, list) or len(candles) > MAX_CANDLES:
+        raise ValueError(f"At most {MAX_CANDLES} candles are accepted")
+    clean_candles = []
+    for candle in candles:
+        if not isinstance(candle, dict):
+            raise ValueError("Candle must be an object")
+        values = [candle.get(key) for key in ("open", "high", "low", "close")]
+        if not all(_finite_number(value) and value > 0 for value in values):
+            raise ValueError("Candle contains invalid OHLC values")
+        open_price, high, low, close = map(float, values)
+        if high < max(open_price, close, low) or low > min(open_price, close, high):
+            raise ValueError("Candle OHLC relationship is invalid")
+        candle_time = candle.get("time")
+        if candle_time is not None and (not isinstance(candle_time, int) or isinstance(candle_time, bool) or candle_time <= 0):
+            raise ValueError("Candle timestamp is invalid")
+        clean_candles.append(dict(candle))
+
+    observations_input = data.get("observations", [])
+    if not isinstance(observations_input, list):
+        raise ValueError("Observations must be a list")
+    base_observations = [str(value)[:240] for value in observations_input[:8] if str(value).strip()]
+
     indicators = data.get("indicators", {})
     if not isinstance(indicators, dict):
-        indicators = {}
-    observations = [f"EURUSD bid {float(bid):.5f}, ask {float(ask):.5f}, spread {(float(ask)-float(bid))/0.0001:.1f} pips."]
+        raise ValueError("Indicators must be an object")
+    clean_indicators = {}
+    for key, value in indicators.items():
+        if not isinstance(key, str) or not _finite_number(value):
+            raise ValueError("Indicator values must be finite numbers")
+        clean_indicators[key] = float(value)
+    if "rsi14_m15" in clean_indicators and not 0 <= clean_indicators["rsi14_m15"] <= 100:
+        raise ValueError("RSI must be between 0 and 100")
+    if "adx14_h1" in clean_indicators and clean_indicators["adx14_h1"] < 0:
+        raise ValueError("ADX cannot be negative")
+    if "atr14_h1" in clean_indicators and clean_indicators["atr14_h1"] <= 0:
+        raise ValueError("ATR must be positive")
+
+    strategy_context = data.get("strategy_context")
+    if strategy_context is not None and not isinstance(strategy_context, dict):
+        raise ValueError("Strategy context must be an object")
+
+    clean = dict(data)
+    clean["bid"], clean["ask"] = float(bid), float(ask)
+    clean["candles"] = clean_candles
+    clean["indicators"] = clean_indicators
+    observations = [
+        f"EURUSD bid {float(bid):.5f}, ask {float(ask):.5f}, spread {(float(ask) - float(bid)) / 0.0001:.1f} pips."
+    ]
+
     def indicator(name):
-        value = indicators.get(name)
-        return float(value) if isinstance(value, (int, float)) and math.isfinite(value) else None
-    for label, ema50_key, ema200_key in (("H1", "ema50_h1", "ema200_h1"), ("H4", "ema50_h4", "ema200_h4")):
+        return clean_indicators.get(name)
+
+    for label, ema50_key, ema200_key in (
+        ("H1", "ema50_h1", "ema200_h1"),
+        ("H4", "ema50_h4", "ema200_h4"),
+    ):
         fast, slow = indicator(ema50_key), indicator(ema200_key)
         if fast is not None and slow is not None:
             state = "bullish alignment" if fast > slow else "bearish alignment" if fast < slow else "flat alignment"
             observations.append(f"{label} EMA50/EMA200: {state}.")
-    rsi = indicator("rsi14_m15")
-    adx = indicator("adx14_h1")
-    atr = indicator("atr14_h1")
+    rsi, adx, atr = indicator("rsi14_m15"), indicator("adx14_h1"), indicator("atr14_h1")
     if rsi is not None:
         observations.append(f"M15 RSI14: {rsi:.1f}.")
     if adx is not None:
         observations.append(f"H1 ADX14: {adx:.1f}.")
     if atr is not None:
         observations.append(f"H1 ATR14: {atr / 0.0001:.1f} pips.")
+
     clean["observations"] = (observations + base_observations)[:12]
-    clean["candles"] = candles
+    # Ignore any publisher-supplied signal. The deterministic engine is the
+    # only source of this analysis field, and it cannot submit an order.
+    clean["signal"] = evaluate_eurusd(clean, now_ms=now)
     return clean
 
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "ISAAC-MT5-Bridge/1.0"
+    server_version = "ISAAC-MT5-Bridge/1.1"
+
     def _send(self, status: int, payload: dict):
         body = json.dumps(payload, separators=(",", ":")).encode()
         self.send_response(status)
@@ -73,6 +141,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path == "/health":
@@ -85,9 +154,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": "EURUSD_only"})
         with _lock:
             snapshot = dict(_latest) if _latest else None
-        if snapshot is None or int(time.time() * 1000) - snapshot["timestamp_ms"] > 10_000:
+        now = int(time.time() * 1000)
+        if snapshot is None or snapshot["timestamp_ms"] > now or now - snapshot["timestamp_ms"] > MAX_CLOCK_SKEW_MS:
             return self._send(503, {"error": "no_fresh_demo_snapshot"})
         return self._send(200, snapshot)
+
     def do_POST(self):
         global _latest
         if urlparse(self.path).path != "/api/mt5/publish":
@@ -105,17 +176,22 @@ class Handler(BaseHTTPRequestHandler):
         with _lock:
             _latest = snapshot
         return self._send(202, {"accepted": True, "timestamp_ms": snapshot["timestamp_ms"]})
-    def log_message(self, fmt, *args):
-        # Avoid logging authorization headers or payloads.
+
+    def log_message(self, fmt: str, *args):
+        # Never log authorization headers, tokens, or request payloads.
         print("%s - %s" % (self.address_string(), fmt % args))
+
 
 def main():
     if not PUBLISH_TOKEN or not READ_TOKEN:
         raise SystemExit("Set ISAAC_PUBLISH_TOKEN and ISAAC_READ_TOKEN before starting.")
     if PUBLISH_TOKEN == READ_TOKEN:
         raise SystemExit("Use two different tokens for publishing and read-only access.")
-    print(f"ISAAC MT5 bridge listening on {BIND_HOST}:{PORT}; place HTTPS reverse proxy in front.")
+    if BIND_HOST not in ("127.0.0.1", "::1", "localhost"):
+        raise SystemExit("Bind the bridge to loopback; expose it only through an authenticated HTTPS reverse proxy.")
+    print(f"ISAAC MT5 read-only bridge listening on {BIND_HOST}:{PORT}; place HTTPS reverse proxy in front.")
     ThreadingHTTPServer((BIND_HOST, PORT), Handler).serve_forever()
+
 
 if __name__ == "__main__":
     main()
