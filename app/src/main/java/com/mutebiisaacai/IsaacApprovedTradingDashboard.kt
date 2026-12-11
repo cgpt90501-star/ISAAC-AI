@@ -87,7 +87,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
 
             // Main split: chart left, assistant and actionable signal right.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                NeonPanel(Modifier.weight(2.15f).testTag("isaac-market-chart")) {
+                NeonPanel(Modifier.weight(2.15f).clickable { selectedTab = "MARKETS" }.testTag("isaac-market-chart")) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("🇪🇺 🇺🇸", fontSize = 12.sp)
                         Column(Modifier.weight(1f)) {
@@ -150,7 +150,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 }
 
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    NeonPanel(Modifier.weight(1.35f).testTag("isaac-ai-observation"), contentPadding = 5.dp) {
+                    NeonPanel(Modifier.weight(1.35f).clickable { selectedTab = "STRATEGY" }.testTag("isaac-ai-observation"), contentPadding = 5.dp) {
                         Image(
                             painter = painterResource(R.drawable.isaac_trading_avatar),
                             contentDescription = "ISAAC-AI assistant avatar",
@@ -160,7 +160,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         Text("Your Trading Partner", color = Color.White, fontSize = 7.sp)
                         Text("Waiting for verified market data. I will explain the setup when evidence is available.", color = AiMuted, fontSize = 7.sp, lineHeight = 9.sp)
                     }
-                    NeonPanel(Modifier.weight(.75f).testTag("isaac-trading-signal"), contentPadding = 6.dp) {
+                    NeonPanel(Modifier.weight(.75f).clickable { selectedTab = "STRATEGY" }.testTag("isaac-trading-signal"), contentPadding = 6.dp) {
                         Text("TRADING SIGNAL", color = AiGold, fontSize = 8.sp, fontWeight = FontWeight.Bold)
                         Text("NO TRADE", color = AiGold, fontSize = 16.sp, fontWeight = FontWeight.Black)
                         Text("Confidence: —", color = AiMuted, fontSize = 7.sp)
@@ -173,7 +173,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
 
             // Four compact operational panels in one row.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                NeonPanel(Modifier.weight(1f).testTag("isaac-market-analysis"), contentPadding = 6.dp) {
+                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "MARKETS" }.testTag("isaac-market-analysis"), contentPadding = 6.dp) {
                     PanelTitle("MARKET ANALYSIS", AiCyan)
                     TinyLine("Trend", "Awaiting")
                     TinyLine("RSI", "—")
@@ -181,14 +181,14 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     TinyLine("ATR", "—")
                     TinyLine("Spread", "—")
                 }
-                NeonPanel(Modifier.weight(1f).testTag("isaac-trade-levels"), contentPadding = 6.dp) {
+                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "STRATEGY" }.testTag("isaac-trade-levels"), contentPadding = 6.dp) {
                     PanelTitle("TRADE LEVELS", AiGold)
                     TinyLine("Entry", "—")
                     TinyLine("Stop Loss", "—")
                     TinyLine("Take Profit", "—")
                     TinyLine("Setup", "Not valid")
                 }
-                NeonPanel(Modifier.weight(1f).testTag("isaac-risk-control"), contentPadding = 6.dp) {
+                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "SETTINGS" }.testTag("isaac-risk-control"), contentPadding = 6.dp) {
                     PanelTitle("RISK CONTROL", AiGold)
                     TinyLine("Risk/trade", "—")
                     TinyLine("Daily loss", "—")
@@ -219,24 +219,24 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
 
             // Four compact account/operations panels.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                NeonPanel(Modifier.weight(1f).testTag("isaac-performance"), contentPadding = 6.dp) {
+                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "HISTORY" }.testTag("isaac-performance"), contentPadding = 6.dp) {
                     PanelTitle("PERFORMANCE", AiGold)
                     TinyLine("Trades", "—")
                     TinyLine("Win rate", "—")
                     TinyLine("Profit", "—", AiGreen)
                 }
-                NeonPanel(Modifier.weight(1f).testTag("isaac-open-positions"), contentPadding = 6.dp) {
+                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "HISTORY" }.testTag("isaac-open-positions"), contentPadding = 6.dp) {
                     PanelTitle("OPEN POSITIONS", AiCyan)
                     Text("0", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
                     Text("No verified positions", color = AiMuted, fontSize = 7.sp)
                 }
-                NeonPanel(Modifier.weight(1f).testTag("isaac-account-protection"), contentPadding = 6.dp) {
+                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "SETTINGS" }.testTag("isaac-account-protection"), contentPadding = 6.dp) {
                     PanelTitle("ACCOUNT PROTECTION", AiGold)
                     TinyLine("Daily limit", "—")
                     TinyLine("Drawdown", "—")
                     Text("Feed unavailable", color = AiMuted, fontSize = 7.sp)
                 }
-                NeonPanel(Modifier.weight(1f).testTag("isaac-market-news"), contentPadding = 6.dp) {
+                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "MARKETS" }.testTag("isaac-market-news"), contentPadding = 6.dp) {
                     PanelTitle("MARKET NEWS", AiCyan)
                     Text("News feed not connected", color = AiMuted, fontSize = 8.sp, lineHeight = 10.sp)
                     Text("Event updates will appear here after a trusted source is configured.", color = AiMuted, fontSize = 7.sp, lineHeight = 9.sp)
