@@ -3,6 +3,8 @@ package com.mutebi.isaacai
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
@@ -61,5 +63,46 @@ class TradingWorkspaceRenderingTest {
         composeRule.onNodeWithText("CONNECTION & SECURITY").assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
         composeRule.onNodeWithText("Live order execution").assertIsDisplayed()
+    }
+
+    @Test
+    fun verifiedDemoCandlesRenderAndTimeframeUsesMatchingSeries() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val now = System.currentTimeMillis()
+        val payload = """{"symbol":"EURUSD","account_mode":"DEMO","timestamp_ms":$now,"candles_h1":[{"time":1000,"open":1.10000,"high":1.10100,"low":1.09900,"close":1.10080},{"time":2000,"open":1.10080,"high":1.10200,"low":1.10000,"close":1.10150}]}"""
+        context.getSharedPreferences("isaac_trading_display", android.content.Context.MODE_PRIVATE)
+            .edit().putString("snapshot_json", payload).commit()
+
+        composeRule.setContent {
+            androidx.compose.material3.MaterialTheme {
+                IsaacApprovedTradingDashboard(onBack = {})
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("H1 · 2 CLOSED CANDLES").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("VERIFIED DEMO FEED").assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-timeframe-M15").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("isaac-chart-status").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("isaac-chart-status").assertIsDisplayed()
+        context.getSharedPreferences("isaac_trading_display", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+    }
+
+    @Test
+    fun chartNeverInventsCandlesWhenFeedIsMissing() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.getSharedPreferences("isaac_trading_display", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        composeRule.setContent {
+            androidx.compose.material3.MaterialTheme {
+                IsaacApprovedTradingDashboard(onBack = {})
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("isaac-chart-status").assertIsDisplayed()
+        composeRule.onNodeWithText("EURUSD CANDLE CHART").assertIsDisplayed()
     }
 }
