@@ -3,6 +3,7 @@ package com.mutebi.isaacai
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,6 +31,9 @@ class TradingWorkspaceRenderingTest {
         composeRule.onNodeWithText("SMART TRADING PARTNER").assertIsDisplayed()
         composeRule.onNodeWithText("API NOT CONNECTED").assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-account-summary").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("ISAAC-AI assistant avatar").assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-trading-signal").assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-ai-observation").assertIsDisplayed()
         composeRule.onNodeWithText("Euro / US Dollar", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("MARKET ANALYSIS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("TRADE LEVELS").performScrollTo().assertIsDisplayed()

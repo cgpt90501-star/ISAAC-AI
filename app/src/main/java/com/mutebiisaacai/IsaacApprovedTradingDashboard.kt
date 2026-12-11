@@ -61,8 +61,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         Modifier.clip(RoundedCornerShape(20.dp))
-                            .background(if (false) AiGreen.copy(alpha = .12f) else AiGold.copy(alpha = .10f))
-                            .border(1.dp, if (false) AiGreen.copy(alpha = .55f) else AiGold.copy(alpha = .45f), RoundedCornerShape(20.dp))
+                            .background(if (apiConnected) AiGreen.copy(alpha = .12f) else AiGold.copy(alpha = .10f))
+                            .border(1.dp, if (apiConnected) AiGreen.copy(alpha = .55f) else AiGold.copy(alpha = .45f), RoundedCornerShape(20.dp))
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
