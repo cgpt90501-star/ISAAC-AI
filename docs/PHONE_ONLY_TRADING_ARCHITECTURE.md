@@ -176,4 +176,4 @@ Local UI state is never proof that a trade exists. Broker-confirmed state is aut
 - Physical Galaxy A10s runtime validation: not completed.
 - Strategy profitability: not established.
 
-This document changes the governing target to phone-only development. It does not claim that the phone-only robot is already built or that Exness API access is available to this user's current account.
+This document records the phone-first product goal, but the Exness private-key requirement is a blocking security constraint: a direct Android-only signing implementation is not approved. It does not claim that the robot is already built or that this user's current account is eligible for API trading.
