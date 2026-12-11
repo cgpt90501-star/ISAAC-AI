@@ -110,6 +110,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 chartCandles = emptyList()
                 chartFeedError = "Candle data could not be validated"
             }
+            feedStatus = appContext.getSharedPreferences("isaac_trading_display", android.content.Context.MODE_PRIVATE)
+                .getString("status", "STOPPED") ?: "STOPPED"
             delay(2_000L)
         }
     }
