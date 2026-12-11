@@ -25,7 +25,7 @@ class TradingWorkspaceRenderingTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("isaac-approved-trading-screen").assertIsDisplayed()
-        composeRule.onNodeWithText("ISAAC-AI", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("SMART TRADING PARTNER").assertIsDisplayed()
         composeRule.onNodeWithText("API NOT CONNECTED").assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-account-summary").assertIsDisplayed()
         composeRule.onNodeWithText("EURUSD", substring = true).performScrollTo().assertIsDisplayed()
@@ -59,6 +59,7 @@ class TradingWorkspaceRenderingTest {
 
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
         composeRule.onNodeWithText("CONNECTION & SECURITY").assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
         composeRule.onNodeWithText("Live order execution").assertIsDisplayed()
     }
 }
