@@ -16,6 +16,14 @@ class StrategyEngineTests(unittest.TestCase):
                     "spread_pips": 1.2, "session_allowed": True, "news_clear": True,
                     "data_quality_ok": True, "execution_price_valid": True}}
 
+    def test_invalid_numeric_strategy_evidence_is_rejected(self):
+        data = self.snapshot()
+        data["strategy_context"]["rsi14_m15"] = 150
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
+        data = self.snapshot()
+        data["strategy_context"]["h1_resistance"] = -1
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
+
     def test_complete_buy_setup_is_analysis_only(self):
         result = evaluate_eurusd(self.snapshot(), now_ms=1000500)
         self.assertEqual(result["label"], "BUY SETUP")

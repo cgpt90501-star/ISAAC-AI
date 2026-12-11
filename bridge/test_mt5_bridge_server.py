@@ -31,6 +31,19 @@ class SnapshotValidationTests(unittest.TestCase):
         self.assertIn("M15 RSI14: 56.0", joined)
         self.assertIn("H1 ADX14: 28.0", joined)
 
+    def test_higher_timeframe_candles_require_valid_timestamps(self):
+        data = self.sample()
+        data["candles_h1"] = [{"open": 1.1, "high": 1.2, "low": 1.0, "close": 1.1}]
+        with self.assertRaises(ValueError):
+            validate_snapshot(data, now_ms=1_000_500)
+
+    def test_publisher_strategy_context_is_not_trusted_without_native_bars(self):
+        data = self.sample()
+        data["strategy_context"] = {"session_allowed": True, "news_clear": True}
+        result = validate_snapshot(data, now_ms=1_000_500)
+        self.assertNotIn("strategy_context", result)
+        self.assertEqual(result["signal"]["label"], "NO TRADE")
+
     def test_rejects_non_demo_account(self):
         data = self.sample()
         data["account_mode"] = "REAL"

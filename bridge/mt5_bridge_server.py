@@ -11,7 +11,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from strategy_engine import evaluate_eurusd
+from strategy_engine import derive_strategy_context, evaluate_eurusd
 
 PUBLISH_TOKEN = os.environ.get("ISAAC_PUBLISH_TOKEN", "")
 READ_TOKEN = os.environ.get("ISAAC_READ_TOKEN", "")
@@ -99,6 +99,25 @@ def validate_snapshot(data: dict, now_ms: int | None = None) -> dict:
     clean = dict(data)
     clean["bid"], clean["ask"] = float(bid), float(ask)
     clean["candles"] = clean_candles
+    for timeframe_key in ("candles_h1", "candles_h4"):
+        raw_timeframe = data.get(timeframe_key, [])
+        if not isinstance(raw_timeframe, list) or len(raw_timeframe) > MAX_CANDLES:
+            raise ValueError(f"{timeframe_key} must contain at most {MAX_CANDLES} candles")
+        clean_timeframe = []
+        for candle in raw_timeframe:
+            if not isinstance(candle, dict):
+                raise ValueError(f"{timeframe_key} candle must be an object")
+            values = [candle.get(key) for key in ("open", "high", "low", "close")]
+            if not all(_finite_number(value) and value > 0 for value in values):
+                raise ValueError(f"{timeframe_key} candle contains invalid OHLC values")
+            op, high, low, close = map(float, values)
+            if high < max(op, close, low) or low > min(op, close, high):
+                raise ValueError(f"{timeframe_key} candle OHLC relationship is invalid")
+            stamp = candle.get("time")
+            if not isinstance(stamp, int) or isinstance(stamp, bool) or stamp <= 0:
+                raise ValueError(f"{timeframe_key} candle timestamp is required")
+            clean_timeframe.append(dict(candle))
+        clean[timeframe_key] = clean_timeframe
     clean["indicators"] = clean_indicators
     observations = [
         f"EURUSD bid {float(bid):.5f}, ask {float(ask):.5f}, spread {(float(ask) - float(bid)) / 0.0001:.1f} pips."
@@ -126,6 +145,14 @@ def validate_snapshot(data: dict, now_ms: int | None = None) -> dict:
     clean["observations"] = (observations + base_observations)[:12]
     # Ignore any publisher-supplied signal. The deterministic engine is the
     # only source of this analysis field, and it cannot submit an order.
+    # Publisher-supplied signal/context is untrusted. Derive from closed MT5 bars.
+    clean.pop("strategy_context", None)
+    context = derive_strategy_context(clean)
+    if context:
+        clean["strategy_context"] = context
+        clean["observations"].append("H1 structure: " + context["h1_structure"] +
+            " · M15 retest: " + ("confirmed" if context["m15_retest_holds"] else "not confirmed"))
+        clean["observations"].append("Session, news and broker preflight gates remain closed pending verified integrations.")
     clean["signal"] = evaluate_eurusd(clean, now_ms=now)
     return clean
 

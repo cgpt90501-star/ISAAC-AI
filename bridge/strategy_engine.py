@@ -69,6 +69,15 @@ def evaluate_eurusd(snapshot: dict, *, now_ms: int | None = None, max_spread_pip
     )
     if any(not _finite_number(ctx.get(key)) for key in numeric):
         return _no_trade("Invalid or non-finite strategy evidence.")
+    positive_prices = ("h1_close", "h4_close", "ema50_h1", "ema200_h1", "ema50_h4", "ema200_h4", "h1_resistance", "h1_support", "m15_breakout_close")
+    if any(ctx[key] <= 0 for key in positive_prices):
+        return _no_trade("Price and moving-average evidence must be positive.")
+    if not 0 <= ctx["rsi14_m15"] <= 100:
+        return _no_trade("RSI evidence is outside its valid 0–100 range.")
+    if ctx["h1_support"] >= ctx["h1_resistance"]:
+        return _no_trade("Support/resistance levels are inverted or equal.")
+    if not isinstance(ctx["h1_structure"], str) or not isinstance(ctx["m15_pattern"], str):
+        return _no_trade("Structure and candle-pattern evidence must be explicit text.")
     if not all(isinstance(ctx.get(key), bool) for key in (
         "m15_retest_holds", "session_allowed", "news_clear", "data_quality_ok", "execution_price_valid"
     )):
@@ -210,3 +219,93 @@ def calculate_volume(*, equity: float, risk_percent: float, entry_price: float,
         return VolumeDecision(False, 0.0, risk_amount, estimated_loss,
                               "Rounded volume exceeds the approved risk.")
     return VolumeDecision(True, volume, risk_amount, estimated_loss, "Risk-compliant volume calculated; no order was sent.")
+
+
+def _swing_points(candles: list[dict], field: str) -> list[tuple[int, float]]:
+    points = []
+    for index in range(2, len(candles) - 2):
+        value = float(candles[index][field])
+        older = [float(candles[index - 1][field]), float(candles[index - 2][field])]
+        newer = [float(candles[index + 1][field]), float(candles[index + 2][field])]
+        if field == "high":
+            confirmed = value > max(older) and value >= max(newer)
+        else:
+            confirmed = value < min(older) and value <= min(newer)
+        if confirmed:
+            points.append((index, value))
+    return points
+
+
+def _m15_pattern(previous: dict, current: dict) -> str:
+    po, pc = float(previous["open"]), float(previous["close"])
+    op, hi, lo, cl = (float(current[k]) for k in ("open", "high", "low", "close"))
+    body, span = abs(cl - op), max(hi - lo, 1e-9)
+    upper, lower = hi - max(op, cl), min(op, cl) - lo
+    if cl > op and pc < po and op <= pc and cl >= po:
+        return "BULLISH_ENGULFING"
+    if cl < op and pc > po and op >= pc and cl <= po:
+        return "BEARISH_ENGULFING"
+    if cl > op and lower >= max(body * 2.0, span * 0.45) and upper <= max(body, span * 0.25):
+        return "BULLISH_PIN_BAR"
+    if cl < op and upper >= max(body * 2.0, span * 0.45) and lower <= max(body, span * 0.25):
+        return "BEARISH_PIN_BAR"
+    return "NONE"
+
+
+def derive_strategy_context(snapshot: dict) -> dict:
+    """Derive technical context from closed native MT5 candles; external gates fail closed."""
+    m15, h1, h4 = snapshot.get("candles"), snapshot.get("candles_h1"), snapshot.get("candles_h4")
+    indicators = snapshot.get("indicators")
+    if not all(isinstance(x, list) and len(x) >= 10 for x in (m15, h1, h4)):
+        return {}
+    if not isinstance(indicators, dict):
+        return {}
+    keys = ("ema50_h1", "ema200_h1", "ema50_h4", "ema200_h4", "rsi14_m15")
+    if any(not _finite_number(indicators.get(k)) for k in keys):
+        return {}
+    if not 0 <= float(indicators["rsi14_m15"]) <= 100:
+        return {}
+    for candles in (m15, h1, h4):
+        times = [c.get("time") for c in candles]
+        if any(not isinstance(t, int) or isinstance(t, bool) or t <= 0 for t in times):
+            return {}
+        if any(b <= a for a, b in zip(times, times[1:])):
+            return {}
+
+    highs, lows = _swing_points(h1, "high"), _swing_points(h1, "low")
+    structure = "UNKNOWN"
+    if len(highs) >= 2 and len(lows) >= 2:
+        hh, hl = highs[-1][1] > highs[-2][1], lows[-1][1] > lows[-2][1]
+        lh, ll = highs[-1][1] < highs[-2][1], lows[-1][1] < lows[-2][1]
+        if hh and hl: structure = "BULLISH"
+        elif lh and ll: structure = "BEARISH"
+
+    resistance = highs[-1][1] if highs else max(float(c["high"]) for c in h1[-20:])
+    support = lows[-1][1] if lows else min(float(c["low"]) for c in h1[-20:])
+    breakout = float(m15[-4]["close"])
+    retest_a, retest_b = m15[-3], m15[-2]
+    pattern = _m15_pattern(m15[-2], m15[-1])
+    buy_retest = (breakout >= resistance + 5 * PIP and
+                  float(retest_a["low"]) >= resistance - 2 * PIP and
+                  float(retest_b["low"]) >= resistance - 2 * PIP and
+                  float(retest_a["close"]) > resistance and float(retest_b["close"]) > resistance)
+    sell_retest = (breakout <= support - 5 * PIP and
+                   float(retest_a["high"]) <= support + 2 * PIP and
+                   float(retest_b["high"]) <= support + 2 * PIP and
+                   float(retest_a["close"]) < support and float(retest_b["close"]) < support)
+    retest = buy_retest or sell_retest
+    if not retest: pattern = "NONE"
+    ema50 = float(indicators["ema50_h1"])
+    return {
+        "h1_close": float(h1[-1]["close"]), "h4_close": float(h4[-1]["close"]),
+        "ema50_h1": ema50, "ema200_h1": float(indicators["ema200_h1"]),
+        "ema50_h4": float(indicators["ema50_h4"]), "ema200_h4": float(indicators["ema200_h4"]),
+        "h1_structure": structure, "h1_resistance": resistance, "h1_support": support,
+        "m15_breakout_close": breakout, "m15_retest_holds": retest, "m15_pattern": pattern,
+        "rsi14_m15": float(indicators["rsi14_m15"]),
+        "distance_from_ema50_pips": abs(float(m15[-1]["close"]) - ema50) / PIP,
+        "spread_pips": (float(snapshot["ask"]) - float(snapshot["bid"])) / PIP,
+        # No DST-aware session feed, authenticated economic calendar, or broker preflight yet.
+        "session_allowed": False, "news_clear": False, "data_quality_ok": True,
+        "execution_price_valid": False,
+    }
