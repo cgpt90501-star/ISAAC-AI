@@ -302,7 +302,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 Panel {
                     Text("CONNECTION & SECURITY", color = AiBlue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     InfoLine("Exness API", "Not connected", AiGold)
-                    InfoLine("Credential vault", "Not configured")
+                    InfoLine("Credential vault", if (connectionSaved) "Encrypted credentials saved" else "Not configured", if (connectionSaved) AiGreen else AiGold)
                     InfoLine("Trading mode", "Demo-only during development")
                     InfoLine("Live order execution", "Disabled", AiRed)
                     Text("Bridge credentials are encrypted with Android Keystore. Use a read-only DEMO token only. Never use a trading-enabled token here.", color = AiMuted, fontSize = 10.sp)
