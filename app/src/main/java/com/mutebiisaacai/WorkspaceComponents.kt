@@ -384,7 +384,7 @@ fun WorkingSpaceSettingsDialog(
     advancedSettings: Map<String, Boolean>,
     onAdvancedSettingChange: (String, Boolean) -> Unit,
     onOpenDeviceCare: () -> Unit,
-    onOpenIphoneLauncher: () -> Unit,
+    onOpenLauncherStyle: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -414,18 +414,32 @@ fun WorkingSpaceSettingsDialog(
                 }
 
                 HorizontalDivider(color = GoldDark)
-                Text("IPHONE-STYLE LAUNCHER", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("LAUNCHER STYLES", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Text(
-                    "Open a separate full-screen wallpaper with your installed apps and three controls for Wallpaper, Voice and Layout. Your normal chat and Trading workspace stay separate.",
+                    "Choose a full-screen launcher style. Each style keeps its own top-left three-dot settings menu and remembers its own display choices. Your normal Working Space and Trading workspace stay separate.",
                     color = Color(0xFFD5DEEC),
                     fontSize = 11.sp
                 )
-                Button(
-                    onClick = onOpenIphoneLauncher,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(13.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF294B79), contentColor = Color.White)
-                ) { Text("OPEN IPHONE-STYLE LAUNCHER", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Button(
+                        onClick = { onOpenLauncherStyle("IPHONE") },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF294B79), contentColor = Color.White)
+                    ) { Text("iPhone", fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+                    Button(
+                        onClick = { onOpenLauncherStyle("SAMSUNG") },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF245B55), contentColor = Color.White)
+                    ) { Text("Samsung", fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+                    Button(
+                        onClick = { onOpenLauncherStyle("PIXEL") },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A5265), contentColor = Color.White)
+                    ) { Text("Pixel", fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+                }
 
                 HorizontalDivider(color = GoldDark)
                 Text("WORKSPACE SIZE", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
