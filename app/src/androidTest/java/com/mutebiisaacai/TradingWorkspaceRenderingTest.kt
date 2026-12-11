@@ -82,6 +82,7 @@ class TradingWorkspaceRenderingTest {
             composeRule.onAllNodesWithText("H1 · 2 CLOSED CANDLES").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("VERIFIED DEMO FEED").assertIsDisplayed()
+        composeRule.onNodeWithText("LAST VERIFIED CLOSE").assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-timeframe-M15").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("isaac-chart-status").fetchSemanticsNodes().isNotEmpty()
