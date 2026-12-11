@@ -103,7 +103,7 @@ def validate_snapshot(data: dict, now_ms: int | None = None) -> dict:
     clean = dict(data)
     clean["bid"], clean["ask"] = float(bid), float(ask)
     clean["candles"] = clean_candles
-    for timeframe_key in ("candles_h1", "candles_h4"):
+    for timeframe_key in ("candles_m5", "candles_h1", "candles_h4"):
         raw_timeframe = data.get(timeframe_key, [])
         if not isinstance(raw_timeframe, list) or len(raw_timeframe) > MAX_CANDLES:
             raise ValueError(f"{timeframe_key} must contain at most {MAX_CANDLES} candles")

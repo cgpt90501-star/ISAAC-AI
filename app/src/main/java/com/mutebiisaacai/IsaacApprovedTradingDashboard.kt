@@ -76,9 +76,10 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         snapshot.optString("symbol") == "EURUSD" &&
                         snapshot.optString("account_mode") == "DEMO"
                     val key = when (timeframe) {
+                        "M5" -> "candles_m5"
+                        "M15" -> "candles"
                         "H1" -> "candles_h1"
                         "H4" -> "candles_h4"
-                        "M15" -> "candles"
                         else -> ""
                     }
                     val parsed = mutableListOf<IsaacChartCandle>()
@@ -101,7 +102,6 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     chartCandles = if (fresh && parsed.size >= 2) parsed.takeLast(60) else emptyList()
                     chartFeedError = when {
                         !fresh -> "DEMO feed is stale or unavailable"
-                        key.isEmpty() -> "M5 candles are not supplied by the current publisher"
                         parsed.size < 2 -> "Waiting for enough verified $timeframe candles"
                         else -> ""
                     }

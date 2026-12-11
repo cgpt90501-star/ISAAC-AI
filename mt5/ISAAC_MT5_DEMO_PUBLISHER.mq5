@@ -106,12 +106,14 @@ void PublishSnapshot()
    int wanted = (int)MathMax(10, MathMin(60, CandleCount));
    int copied = CopyRates(_Symbol, PERIOD_M15, 1, wanted, rates);
    if(copied < 10) return;
-   MqlRates h1Rates[], h4Rates[];
+   MqlRates m5Rates[], h1Rates[], h4Rates[];
+   ArraySetAsSeries(m5Rates, true);
    ArraySetAsSeries(h1Rates, true);
    ArraySetAsSeries(h4Rates, true);
+   int m5Copied = CopyRates(_Symbol, PERIOD_M5, 1, wanted, m5Rates);
    int h1Copied = CopyRates(_Symbol, PERIOD_H1, 1, wanted, h1Rates);
    int h4Copied = CopyRates(_Symbol, PERIOD_H4, 1, wanted, h4Rates);
-   if(h1Copied < 10 || h4Copied < 10) return;
+   if(m5Copied < 10 || h1Copied < 10 || h4Copied < 10) return;
    double ema50h1, ema200h1, ema50h4, ema200h4, rsi, atr, adx;
    if(!ReadIndicator(hEma50H1, 0, ema50h1) || !ReadIndicator(hEma200H1, 0, ema200h1) ||
       !ReadIndicator(hEma50H4, 0, ema50h4) || !ReadIndicator(hEma200H4, 0, ema200h4) ||
@@ -127,17 +129,18 @@ void PublishSnapshot()
          DoubleToString(rates[i].close, _Digits));
    }
    candles += "]";
+   string candlesM5 = SerializeRates(m5Rates, m5Copied);
    string candlesH1 = SerializeRates(h1Rates, h1Copied);
    string candlesH4 = SerializeRates(h4Rates, h4Copied);
 
    long timestampMs = (long)TimeGMT() * 1000;
    string payload = StringFormat(
-      "{\"symbol\":\"EURUSD\",\"account_mode\":\"DEMO\",\"timestamp_ms\":%I64d,\"bid\":%s,\"ask\":%s,\"balance\":%s,\"equity\":%s,\"floating_profit\":%s,\"account_currency\":\"%s\",\"candles\":%s,\"candles_h1\":%s,\"candles_h4\":%s,\"indicators\":{\"ema50_h1\":%s,\"ema200_h1\":%s,\"ema50_h4\":%s,\"ema200_h4\":%s,\"rsi14_m15\":%s,\"atr14_h1\":%s,\"adx14_h1\":%s},\"signal\":{\"label\":\"NO TRADE\",\"reason\":\"Read-only publisher: strategy signal engine not yet validated\"},\"observations\":[\"MT5 DEMO publisher heartbeat received\",\"Closed M15 candles and indicator values published\"]}",
+      "{\"symbol\":\"EURUSD\",\"account_mode\":\"DEMO\",\"timestamp_ms\":%I64d,\"bid\":%s,\"ask\":%s,\"balance\":%s,\"equity\":%s,\"floating_profit\":%s,\"account_currency\":\"%s\",\"candles\":%s,\"candles_m5\":%s,\"candles_h1\":%s,\"candles_h4\":%s,\"indicators\":{\"ema50_h1\":%s,\"ema200_h1\":%s,\"ema50_h4\":%s,\"ema200_h4\":%s,\"rsi14_m15\":%s,\"atr14_h1\":%s,\"adx14_h1\":%s},\"signal\":{\"label\":\"NO TRADE\",\"reason\":\"Read-only publisher: strategy signal engine not yet validated\"},\"observations\":[\"MT5 DEMO publisher heartbeat received\",\"Closed M15 candles and indicator values published\"]}",
       timestampMs, DoubleToString(tick.bid, _Digits), DoubleToString(tick.ask, _Digits),
       DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
       DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2),
       DoubleToString(AccountInfoDouble(ACCOUNT_PROFIT), 2),
-      AccountInfoString(ACCOUNT_CURRENCY), candles, candlesH1, candlesH4,
+      AccountInfoString(ACCOUNT_CURRENCY), candles, candlesM5, candlesH1, candlesH4,
       DoubleToString(ema50h1, _Digits), DoubleToString(ema200h1, _Digits),
       DoubleToString(ema50h4, _Digits), DoubleToString(ema200h4, _Digits),
       DoubleToString(rsi, 2), DoubleToString(atr, _Digits), DoubleToString(adx, 2));

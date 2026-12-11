@@ -31,6 +31,21 @@ class SnapshotValidationTests(unittest.TestCase):
         self.assertIn("M15 RSI14: 56.0", joined)
         self.assertIn("H1 ADX14: 28.0", joined)
 
+    def test_m5_candles_are_validated_and_preserved(self):
+        data = self.sample()
+        candle = {"time": 999900, "open": 1.085, "high": 1.086,
+                  "low": 1.084, "close": 1.085}
+        data["candles_m5"] = [candle, dict(candle, time=1_000_000)]
+        result = validate_snapshot(data, now_ms=1_000_500)
+        self.assertEqual(result["candles_m5"], data["candles_m5"])
+
+    def test_m5_candles_reject_missing_timestamps(self):
+        data = self.sample()
+        data["candles_m5"] = [{"open": 1.085, "high": 1.086,
+                               "low": 1.084, "close": 1.085}]
+        with self.assertRaisesRegex(ValueError, "timestamp is required"):
+            validate_snapshot(data, now_ms=1_000_500)
+
     def test_higher_timeframe_candles_require_valid_timestamps(self):
         data = self.sample()
         data["candles_h1"] = [{"open": 1.1, "high": 1.2, "low": 1.0, "close": 1.1}]
