@@ -258,7 +258,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
     var feedState by remember { mutableStateOf<TradingFeedState>(TradingFeedState.NotConfigured) }
     var lastUpdate by remember { mutableStateOf("No broker data received") }
     val activity = remember {
-        mutableStateListOf("Trading display ready.", "Waiting for the MT5 demo bridge.")
+        mutableStateListOf("Trading display ready.", "Waiting for verified EURUSD demo market data.")
     }
     fun addActivity(line: String) {
         if (activity.lastOrNull() != line) {
@@ -315,8 +315,10 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
 
     val snapshot = (feedState as? TradingFeedState.Connected)?.snapshot
     val feedLabel = when {
-        terminalObservationActive && monitoring -> "LIVE · TERMINAL + DEMO BRIDGE"
-        terminalObservationActive -> "OBSERVING MT5 TERMINAL"
+        terminalObservationActive && monitoring && feedState is TradingFeedState.Connected -> "DEMO FEED CONNECTED · SCREEN OBSERVER ACTIVE"
+        terminalObservationActive && monitoring && feedState is TradingFeedState.Error -> "SCREEN OBSERVER ACTIVE · DEMO FEED ERROR"
+        terminalObservationActive && monitoring -> "SCREEN OBSERVER ACTIVE · NO VERIFIED FEED"
+        terminalObservationActive -> "SCREEN OBSERVATION ONLY · NO MARKET FEED"
         !monitoring -> "STOPPED"
         feedState is TradingFeedState.NotConfigured -> "WAITING FOR MT5 BRIDGE"
         feedState is TradingFeedState.Connecting -> "CONNECTING"
@@ -324,7 +326,8 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         else -> "FEED ERROR · SIGNALS DISABLED"
     }
     val feedColor = when {
-        terminalObservationActive -> TradingGreen
+        terminalObservationActive && feedState is TradingFeedState.Connected -> TradingGreen
+        terminalObservationActive -> TradingGold
         !monitoring -> TradingMuted
         feedState is TradingFeedState.Connected -> TradingGreen
         feedState is TradingFeedState.Error -> TradingRed
@@ -401,7 +404,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         // BOX 1 — the live terminal occupies the upper chart workspace.
         TradingPanelCard(
             title = if (terminalOpened) "01  ·  MT5 EURUSD WORKING SPACE" else "01  ·  MT5 EURUSD CHART",
-            subtitle = if (terminalOpened) "Live embedded terminal · responsive workspace · demo first" else "Verified broker candles · M15 · DEMO ONLY"
+            subtitle = if (terminalOpened) "Embedded Exness terminal · same login session · demo first" else "Broker candles appear only after verified demo data arrives"
         ) {
             if (terminalOpened) {
                 ExnessWebTerminalSurface(
@@ -450,7 +453,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         }
 
         // BOX 2 — live observation and reasoning stream.
-        TradingPanelCard(title = "02  ·  ISAAC EYES — LIVE OBSERVATION", subtitle = "Market reading and safety events · newest first") {
+        TradingPanelCard(title = "02  ·  ISAAC EYES — SCREEN & MARKET OBSERVATION", subtitle = "Screen reading is separate from verified market data · newest first") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(feedColor))
                 Spacer(Modifier.width(6.dp))
@@ -485,7 +488,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                         } else {
                             if (terminalOpened) {
                                 terminalObservationActive = true
-                                addActivity("ISAAC Eyes started read-only observation of the open MT5 terminal through Android Accessibility.")
+                                addActivity("ISAAC Eyes started screen-only observation. This does not verify account mode, provide live prices, or place orders.")
                             }
                             if (bridgeUrl.isNotBlank() && bridgeToken.isNotBlank()) {
                                 val serviceIntent = Intent(context, IsaacTradingMonitorService::class.java).apply {
@@ -553,7 +556,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                 fontSize = 10.sp,
                 lineHeight = 14.sp
             )
-            Text("No orders can be placed from this screen. Strategy and risk gates must be validated before execution is enabled.", color = TradingGold, fontSize = 9.sp)
+            Text("Current capability: observe the terminal and analyse verified demo-feed data. This screen does not submit BUY or SELL orders.", color = TradingGold, fontSize = 9.sp)
         }
         Spacer(Modifier.height(4.dp))
     }
