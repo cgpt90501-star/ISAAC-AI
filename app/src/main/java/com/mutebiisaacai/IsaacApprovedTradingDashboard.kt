@@ -36,7 +36,7 @@ private val AiMuted = Color(0xFF9DB0C5)
  * Live account/API integration is a separate gated implementation.
  */
 @Composable
-fun IsaacTradingWorkspace(onBack: () -> Unit) {
+fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var selectedTab by remember { mutableStateOf("HOME") }
     var timeframe by remember { mutableStateOf("H1") }
     var monitorEnabled by remember { mutableStateOf(false) }
