@@ -327,8 +327,6 @@ internal fun IphoneLauncherExperience(
                 }
             }
         }
-    }
-
         if (edgePanelEnabled) {
             Box(
                 Modifier.align(Alignment.CenterEnd).padding(end = 1.dp)
