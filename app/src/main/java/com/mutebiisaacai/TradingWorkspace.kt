@@ -398,7 +398,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                     )
                 }
             }
-            TextButton(onClick = onBack) { Text("BACK", color = TradingGold, fontSize = 10.sp) }
+            TextButton(onClick = onBack, modifier = Modifier.testTag("trading-back")) { Text("BACK", color = TradingGold, fontSize = 10.sp) }
         }
 
         // BOX 1 — the live terminal occupies the upper chart workspace.
@@ -436,13 +436,13 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                 color = TradingMuted, fontSize = 10.sp, lineHeight = 14.sp
             )
             if (!terminalOpened) {
-                Button(onClick = { terminalOpened = true }, modifier = Modifier.fillMaxWidth().height(44.dp),
+                Button(onClick = { terminalOpened = true }, modifier = Modifier.fillMaxWidth().height(44.dp).testTag("trading-open-mt5"),
                     colors = ButtonDefaults.buttonColors(containerColor = TradingBlue, contentColor = Color(0xFF06111D))) {
                     Text("OPEN MT5 LOGIN IN THE WORKING SPACE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(onClick = { terminalWorkspaceMode = true }, enabled = !terminalWorkspaceMode,
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp).testTag("trading-load-terminal"),
                     colors = ButtonDefaults.buttonColors(containerColor = TradingBlue, contentColor = Color(0xFF06111D))) {
                     Text(if (terminalWorkspaceMode) "MT5 IS IN THE WORKING SPACE" else "LOAD TERMINAL TO WORKING SPACE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
@@ -457,7 +457,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(feedColor))
                 Spacer(Modifier.width(6.dp))
-                Text(feedLabel, color = feedColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(feedLabel, modifier = Modifier.testTag("trading-feed-status"), color = feedColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Text(lastUpdate, color = TradingMuted, fontSize = 9.sp)
             }
@@ -506,7 +506,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                             }
                         }
                     },
-                    modifier = Modifier.weight(1f).height(43.dp),
+                    modifier = Modifier.weight(1f).height(43.dp).testTag("trading-start-stop"),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (monitoring || terminalObservationActive) TradingRed else TradingGreen,
                         contentColor = Color(0xFF06111D)
@@ -515,7 +515,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                 ) {
                     Text(if (monitoring || terminalObservationActive) "■  STOP OBSERVING" else "▶  START OBSERVING", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                 }
-                OutlinedButton(onClick = { showSettings = true }, modifier = Modifier.height(43.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = TradingBlue)) {
+                OutlinedButton(onClick = { showSettings = true }, modifier = Modifier.height(43.dp).testTag("trading-bridge-settings"), colors = ButtonDefaults.outlinedButtonColors(contentColor = TradingBlue)) {
                     Text("BRIDGE", fontSize = 10.sp)
                 }
             }
@@ -552,6 +552,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             Spacer(Modifier.height(5.dp))
             Text("RULESET · EURUSD · DEMO ONLY · Breakout + Retest baseline · Risk tests 0.5% / 1% · SL 15 / TP1 30 / TP2 60 pips · Daily stop 3% · Weekly stop 6%", color = TradingGold, fontSize = 8.sp, lineHeight = 11.sp)
             Text(snapshot?.let { "${it.signalLabel}: ${it.signalReason}" } ?: "NO VERIFIED SIGNAL — waiting for fresh EURUSD demo data.",
+                modifier = Modifier.testTag("trading-signal-reason"),
                 color = TradingMuted,
                 fontSize = 10.sp,
                 lineHeight = 14.sp
@@ -728,56 +729,126 @@ private fun TradingSettingsDialog(
     }
 }
 
-private fun parseTradingSnapshot(jsonText: String): TradingFeedState {
+private fun JSONObject.requireFiniteNumber(key: String): Double {
+    val raw = opt(key) as? Number
+        ?: throw IllegalStateException("Missing numeric $key")
+    val value = raw.toDouble()
+    if (!value.isFinite()) throw IllegalStateException("Invalid numeric $key")
+    return value
+}
+
+private fun JSONObject.optionalFiniteNumber(key: String): Double? {
+    if (!has(key) || isNull(key)) return null
+    return requireFiniteNumber(key)
+}
+
+private fun JSONObject.requireIntegerLong(key: String): Long {
+    val raw = opt(key) as? Number
+        ?: throw IllegalStateException("Missing numeric $key")
+    val value = raw.toDouble()
+    if (!value.isFinite() || value <= 0.0 || value != value.toLong().toDouble()) {
+        throw IllegalStateException("Invalid integer $key")
+    }
+    return value.toLong()
+}
+
+private fun JSONObject.optionalScore(key: String): Int? {
+    if (!has(key) || isNull(key)) return null
+    val raw = opt(key) as? Number
+        ?: throw IllegalStateException("Invalid numeric $key")
+    val value = raw.toDouble()
+    if (!value.isFinite() || value != value.toInt().toDouble() || value !in 0.0..100.0) {
+        throw IllegalStateException("Score $key must be an integer from 0 to 100")
+    }
+    return value.toInt()
+}
+
+private fun parseTradingSnapshot(
+    jsonText: String,
+    nowMs: Long = System.currentTimeMillis()
+): TradingFeedState {
     return try {
         val json = JSONObject(jsonText)
         val symbol = json.optString("symbol", "")
         val accountMode = json.optString("account_mode", "")
-        val bid = json.optDouble("bid", Double.NaN)
-        val ask = json.optDouble("ask", Double.NaN)
-        val balance = json.optDouble("balance", Double.NaN).takeIf { it.isFinite() }
-        val equity = json.optDouble("equity", Double.NaN).takeIf { it.isFinite() }
-        val floatingProfit = json.optDouble("floating_profit", Double.NaN).takeIf { it.isFinite() }
-        val accountCurrency = json.optString("account_currency", "USD").ifBlank { "USD" }
-        val timestamp = json.optLong("timestamp_ms", 0L)
-        if (symbol != "EURUSD" || accountMode != "DEMO" || !bid.isFinite() || !ask.isFinite() || ask < bid || timestamp <= 0L) {
-            throw IllegalStateException("Invalid EURUSD DEMO snapshot fields")
+        val bid = json.requireFiniteNumber("bid")
+        val ask = json.requireFiniteNumber("ask")
+        val timestamp = json.requireIntegerLong("timestamp_ms")
+        if (!TradingFeedValidation.isFreshDemoSnapshot(
+                symbol = symbol,
+                accountMode = accountMode,
+                bid = bid,
+                ask = ask,
+                timestampMs = timestamp,
+                nowMs = nowMs
+            )
+        ) {
+            throw IllegalStateException("Invalid, future-dated or stale EURUSD DEMO snapshot")
         }
-        val signal = json.optJSONObject("signal")
+
+        val balance = json.optionalFiniteNumber("balance")
+        val equity = json.optionalFiniteNumber("equity")
+        val floatingProfit = json.optionalFiniteNumber("floating_profit")
+        val accountCurrency = json.optString("account_currency", "USD").ifBlank { "USD" }
+
+        val rawSignal = json.opt("signal")
+        if (rawSignal != null && rawSignal !is JSONObject) {
+            throw IllegalStateException("Signal must be a JSON object")
+        }
+        val signal = rawSignal as? JSONObject
+        val signalLabel = signal?.optString("label", "NO TRADE") ?: "NO TRADE"
+        val buyScore = signal?.optionalScore("buy_score")
+        val sellScore = signal?.optionalScore("sell_score")
+        if (!TradingFeedValidation.isValidSignal(signalLabel, buyScore, sellScore)) {
+            throw IllegalStateException("Signal label and directional scores are inconsistent")
+        }
+        val signalReason = signal?.optString("reason", "")?.trim()
+            ?.takeIf { it.isNotBlank() }?.take(500)
+            ?: "No complete strategy evidence supplied by the market feed."
+
         val observationsJson = json.optJSONArray("observations")
-        val candlesJson = json.optJSONArray("candles")
         val observations = buildList {
             if (observationsJson != null) {
                 for (index in 0 until minOf(observationsJson.length(), 12)) {
-                    val value = observationsJson.optString(index).trim()
-                    if (value.isNotBlank()) add(value.take(240))
+                    val value = observationsJson.opt(index) as? String
+                        ?: throw IllegalStateException("Observation entries must be text")
+                    if (value.isNotBlank()) add(value.trim().take(240))
                 }
             }
+        }
+
+        val candlesJson = json.optJSONArray("candles")
+        if (candlesJson != null && candlesJson.length() > 60) {
+            throw IllegalStateException("At most 60 chart candles are accepted")
         }
         val candles = buildList {
             if (candlesJson != null) {
-                val first = (candlesJson.length() - 60).coerceAtLeast(0)
-                for (index in first until candlesJson.length()) {
-                    val candle = candlesJson.optJSONObject(index) ?: continue
-                    val open = candle.optDouble("open", Double.NaN)
-                    val high = candle.optDouble("high", Double.NaN)
-                    val low = candle.optDouble("low", Double.NaN)
-                    val close = candle.optDouble("close", Double.NaN)
-                    if (listOf(open, high, low, close).all { it.isFinite() } && high >= low && high >= maxOf(open, close) && low <= minOf(open, close)) {
-                        add(TradingCandle(open, high, low, close))
+                for (index in 0 until candlesJson.length()) {
+                    val candle = candlesJson.optJSONObject(index)
+                        ?: throw IllegalStateException("Candle entry $index is not an object")
+                    val open = candle.requireFiniteNumber("open")
+                    val high = candle.requireFiniteNumber("high")
+                    val low = candle.requireFiniteNumber("low")
+                    val close = candle.requireFiniteNumber("close")
+                    if (minOf(open, high, low, close) <= 0.0 ||
+                        high < maxOf(open, close, low) ||
+                        low > minOf(open, close, high)
+                    ) {
+                        throw IllegalStateException("Candle $index has invalid OHLC relationships")
                     }
+                    add(TradingCandle(open, high, low, close))
                 }
             }
         }
+
         TradingFeedState.Connected(
             TradingSnapshot(
                 symbol = symbol, bid = bid, ask = ask,
                 balance = balance, equity = equity, floatingProfit = floatingProfit,
                 accountCurrency = accountCurrency, serverTimeMs = timestamp,
-                buyScore = signal?.let { if (it.has("buy_score")) it.optInt("buy_score").coerceIn(0, 100) else null },
-                sellScore = signal?.let { if (it.has("sell_score")) it.optInt("sell_score").coerceIn(0, 100) else null },
-                signalLabel = signal?.optString("label", "NO TRADE") ?: "NO TRADE",
-                signalReason = signal?.optString("reason", "No complete setup") ?: "No complete setup",
+                buyScore = buyScore, sellScore = sellScore,
+                signalLabel = signalLabel,
+                signalReason = signalReason,
                 observations = observations, candles = candles
             )
         )

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
@@ -53,13 +54,13 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("LOAD TERMINAL TO WORKING SPACE").performClick()
         waitForText("MT5 IS IN THE WORKING SPACE")
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
-        composeRule.onNodeWithText("02  ·  ISAAC EYES — LIVE OBSERVATION").fetchSemanticsNode()
+        composeRule.onNodeWithText("02  ·  ISAAC EYES — SCREEN & MARKET OBSERVATION").performScrollTo().fetchSemanticsNode()
 
         // Starting Eyes with the terminal open must start terminal observation
         // without requiring a separate MT5 bridge configuration.
-        composeRule.onNodeWithText("START OBSERVING", substring = true).performClick()
-        waitForText("OBSERVING MT5 TERMINAL")
-        composeRule.onNodeWithText("STOP OBSERVING", substring = true).performClick()
+        composeRule.onNodeWithTag("trading-start-stop").performScrollTo().performClick()
+        waitForText("SCREEN OBSERVATION ONLY · NO MARKET FEED")
+        composeRule.onNodeWithTag("trading-start-stop").performScrollTo().performClick()
 
         // Back changes the presentation only; the terminal stays open in the
         // same chart area and the setup controls become available again.
@@ -67,7 +68,7 @@ class TradingDisplayInteractionTest {
             composeRule.activity.onBackPressedDispatcher.onBackPressed()
         }
         waitForText("LOAD TERMINAL TO WORKING SPACE")
-        composeRule.onNodeWithText("BACK").performClick()
+        composeRule.onNodeWithTag("trading-back").performScrollTo().performClick()
     }
 
     @Test
@@ -83,7 +84,7 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("CANCEL", useUnmergedTree = true).performClick()
 
         // Start without a bridge must open settings, not pretend to monitor.
-        composeRule.onNodeWithText("START OBSERVING", substring = true).performClick()
+        composeRule.onNodeWithTag("trading-start-stop").performScrollTo().performClick()
         waitForText("CANCEL")
         composeRule.onNodeWithText("CANCEL", useUnmergedTree = true).performClick()
 
@@ -97,7 +98,7 @@ class TradingDisplayInteractionTest {
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("STOP OBSERVING", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("STOP OBSERVING", substring = true).performClick()
+        composeRule.onNodeWithTag("trading-start-stop").performScrollTo().performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("START OBSERVING", substring = true).fetchSemanticsNodes().isNotEmpty()
         }

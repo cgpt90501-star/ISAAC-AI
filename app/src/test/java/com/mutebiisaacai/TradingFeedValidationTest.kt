@@ -55,4 +55,19 @@ class TradingFeedValidationTest {
             )
         )
     }
+    @Test fun acceptsOnlyConsistentDirectionalSignals() {
+        assertTrue(TradingFeedValidation.isValidSignal("BUY SETUP", 100, 0))
+        assertTrue(TradingFeedValidation.isValidSignal("SELL SETUP", 0, 100))
+        assertTrue(TradingFeedValidation.isValidSignal("NO TRADE", null, null))
+    }
+
+    @Test fun rejectsContradictoryOrUnscoredDirectionalSignals() {
+        assertFalse(TradingFeedValidation.isValidSignal("BUY SETUP", 0, 100))
+        assertFalse(TradingFeedValidation.isValidSignal("SELL SETUP", 70, 70))
+        assertFalse(TradingFeedValidation.isValidSignal("BUY SETUP", null, null))
+        assertFalse(TradingFeedValidation.isValidSignal("NO TRADE", 0, 0))
+        assertFalse(TradingFeedValidation.isValidSignal("UNKNOWN", 50, 0))
+        assertFalse(TradingFeedValidation.isValidSignal("BUY SETUP", 101, 0))
+    }
+
 }

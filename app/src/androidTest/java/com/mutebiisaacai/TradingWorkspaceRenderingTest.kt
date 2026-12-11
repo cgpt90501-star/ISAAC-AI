@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -35,8 +36,8 @@ class TradingWorkspaceRenderingTest {
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertIsDisplayed()
         composeRule.onNodeWithText("EURUSD ONLY  ·  DEMO MODE").assertIsDisplayed()
         composeRule.onNodeWithText("SIGNAL & RISK PANEL", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("NO VERIFIED SIGNAL", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("No orders can be placed from this screen.", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("OPEN MT5 LOGIN IN THE WORKING SPACE").assertIsDisplayed()
+        composeRule.onNodeWithTag("trading-signal-reason").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Current capability: observe the terminal and analyse verified demo-feed data.", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("trading-open-mt5").performScrollTo().assertIsDisplayed()
     }
 }
