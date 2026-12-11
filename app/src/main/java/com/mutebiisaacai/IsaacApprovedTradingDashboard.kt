@@ -128,11 +128,17 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     Text("♛  ISAAC-AI", color = AiGold, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
                     Text("SMART TRADING PARTNER", color = AiMuted, fontSize = 9.sp, letterSpacing = 1.sp)
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(AiGold))
-                        Spacer(Modifier.width(5.dp))
-                        Text(if (feedStatus == "LIVE_DEMO") "DEMO FEED CONNECTED" else "API NOT CONNECTED", color = if (feedStatus == "LIVE_DEMO") AiGreen else AiGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        Modifier.clip(RoundedCornerShape(20.dp))
+                            .background(if (feedStatus == "LIVE_DEMO") AiGreen.copy(alpha = .12f) else AiGold.copy(alpha = .10f))
+                            .border(1.dp, if (feedStatus == "LIVE_DEMO") AiGreen.copy(alpha = .55f) else AiGold.copy(alpha = .45f), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (feedStatus == "LIVE_DEMO") AiGreen else AiGold))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (feedStatus == "LIVE_DEMO") "DEMO FEED CONNECTED" else "API NOT CONNECTED", color = if (feedStatus == "LIVE_DEMO") AiGreen else AiGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     Text("DEMO CONNECTION REQUIRED", color = AiMuted, fontSize = 8.sp)
                     TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
@@ -142,6 +148,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("isaac-account-summary")) {
+                Text("ACCOUNT OVERVIEW", color = AiBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SummaryTile("ACCOUNT", "—", "Not connected", Modifier.weight(1f))
                     SummaryTile("BALANCE", "—", "Broker data needed", Modifier.weight(1f))
@@ -160,8 +167,11 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             Text("Euro / US Dollar · Waiting for verified quote", color = AiMuted, fontSize = 9.sp)
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("—", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                            Text("LIVE PRICE UNAVAILABLE", color = AiGold, fontSize = 8.sp)
+                            Text(
+                                chartCandles.lastOrNull()?.let { String.format("%.5f", it.close) } ?: "—",
+                                color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold
+                            )
+                            Text(if (chartCandles.isNotEmpty()) "LAST VERIFIED CLOSE" else "LIVE PRICE UNAVAILABLE", color = AiGold, fontSize = 8.sp)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -380,14 +390,22 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         ) {
             listOf("HOME", "MARKETS", "STRATEGY", "HISTORY", "SETTINGS").forEach { tab ->
                 Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { selectedTab = tab }.testTag("isaac-tab-$tab").padding(vertical = 7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                        .background(if (selectedTab == tab) AiBlue.copy(alpha = .10f) else Color.Transparent)
+                        .clickable { selectedTab = tab }.testTag("isaac-tab-$tab")
+                        .padding(vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         when (tab) { "HOME" -> "⌂"; "MARKETS" -> "⌁"; "STRATEGY" -> "◎"; "HISTORY" -> "◷"; else -> "⚙" },
                         color = if (selectedTab == tab) AiGold else AiMuted, fontSize = 17.sp
                     )
                     Text(tab, color = if (selectedTab == tab) AiGold else AiMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                    Box(
+                        Modifier.width(15.dp).height(2.dp).clip(RoundedCornerShape(2.dp))
+                            .background(if (selectedTab == tab) AiGold else Color.Transparent)
+                    )
                 }
             }
         }
@@ -410,9 +428,9 @@ private data class IsaacChartCandle(
 @Composable
 private fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(AiPanel).border(1.dp, AiBlue.copy(alpha = .22f), RoundedCornerShape(12.dp))
-            .padding(10.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(AiPanel).border(1.dp, AiBlue.copy(alpha = .28f), RoundedCornerShape(14.dp))
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp),
         content = content
     )
@@ -420,8 +438,13 @@ private fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScop
 
 @Composable
 private fun SummaryTile(title: String, value: String, detail: String, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(8.dp)).background(AiPanel).padding(7.dp)) {
-        Text(title, color = AiMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+    Column(
+        modifier.clip(RoundedCornerShape(10.dp))
+            .background(AiPanelAlt)
+            .border(1.dp, AiBlue.copy(alpha = .16f), RoundedCornerShape(10.dp))
+            .padding(9.dp)
+    ) {
+        Text(title, color = AiMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
         Text(value, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         Text(detail, color = AiMuted, fontSize = 9.sp, lineHeight = 11.sp)
     }
