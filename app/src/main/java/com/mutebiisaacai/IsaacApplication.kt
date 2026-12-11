@@ -224,6 +224,9 @@ fun IsaacApp() {
 
     // Optional full-screen launcher mode within the existing Working Space.
     var showIphoneLauncher by remember { mutableStateOf(false) }
+    var launcherStyle by remember {
+        mutableStateOf(preferences.getString("working_space_launcher_style", "IPHONE") ?: "IPHONE")
+    }
     var launcherWallpaperUri by remember {
         mutableStateOf(preferences.getString("iphone_launcher_wallpaper_uri", "") ?: "")
     }
@@ -249,9 +252,11 @@ fun IsaacApp() {
         launcherScale,
         launcherColumns,
         launcherVoiceCommandsEnabled,
-        launcherVoiceCanOpenApps
+        launcherVoiceCanOpenApps,
+        launcherStyle
     ) {
         preferences.edit()
+            .putString("working_space_launcher_style", launcherStyle)
             .putString("iphone_launcher_wallpaper_uri", launcherWallpaperUri)
             .putString("iphone_launcher_wallpaper_preset", launcherWallpaperPreset)
             .putFloat("iphone_launcher_scale", launcherScale)
@@ -3972,6 +3977,7 @@ fun IsaacApp() {
     if (showIphoneLauncher) {
         IphoneLauncherExperience(
             apps = allLauncherApps,
+            launcherStyle = launcherStyle,
             wallpaperUri = launcherWallpaperUri,
             wallpaperPreset = launcherWallpaperPreset,
             onWallpaperPresetChange = { preset ->
@@ -5145,7 +5151,8 @@ fun IsaacApp() {
                 showWorkspaceSettings = false
                 showDeviceCare = true
             },
-            onOpenIphoneLauncher = {
+            onOpenLauncherStyle = { style ->
+                launcherStyle = style
                 showWorkspaceSettings = false
                 showIphoneLauncher = true
             },
