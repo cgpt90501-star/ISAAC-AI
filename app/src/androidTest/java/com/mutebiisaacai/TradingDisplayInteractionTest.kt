@@ -55,7 +55,8 @@ class TradingDisplayInteractionTest {
 
         composeRule.onNodeWithTag("isaac-emergency-lock").performScrollTo().performClick()
         composeRule.onNodeWithTag("isaac-monitor-start").assertIsNotEnabled()
-        composeRule.onNodeWithText("Live order execution").performScrollTo()
+        composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
+        composeRule.onNodeWithText("Live order execution").assertIsDisplayed()
     }
 
     @Test
