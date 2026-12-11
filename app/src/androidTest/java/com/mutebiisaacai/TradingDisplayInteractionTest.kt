@@ -49,6 +49,18 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("Cannot start: verified feed unavailable").assertIsDisplayed()
     }
 
+
+    @Test
+    fun informationPanelsOpenTheirRelatedSections() {
+        renderDashboard()
+        composeRule.onNodeWithTag("isaac-market-analysis").performClick()
+        composeRule.onNodeWithText("MARKETS · EURUSD").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-trade-levels").performClick()
+        composeRule.onNodeWithText("STRATEGY · SIGNAL EVIDENCE").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-performance").performClick()
+        composeRule.onNodeWithText("HISTORY · CLOSED TRADES").performScrollTo().assertIsDisplayed()
+    }
+
     @Test
     fun settingsAndBottomNavigationRemainAvailable() {
         renderDashboard()
