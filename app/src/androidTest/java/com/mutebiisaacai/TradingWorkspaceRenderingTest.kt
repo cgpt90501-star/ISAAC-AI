@@ -5,44 +5,60 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
-import org.junit.Before
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * Render the trading desk in a clean Compose host. MainActivity owns its
- * content in onCreate, so replacing that content from an AndroidComposeRule
- * is invalid and was causing a false-negative instrumentation failure.
- */
+/** Rendering checks for the approved portrait-first dashboard, not the retired trading desk. */
 class TradingWorkspaceRenderingTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
-    @Before
-    fun clearTradingDisplayPreferences() {
-        composeRule.activity.getSharedPreferences("isaac_trading_display", 0).edit()
-            .clear().commit()
-    }
-
     @Test
-    fun tradingWorkspaceShowsReadOnlyPanelsWhenNoBridgeIsConfigured() {
+    fun approvedDashboardRendersItsCorePanelsAndUnavailableStates() {
         composeRule.setContent {
             androidx.compose.material3.MaterialTheme {
-                IsaacTradingWorkspace(onBack = {})
+                IsaacApprovedTradingDashboard(onBack = {})
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertIsDisplayed()
-        composeRule.onNodeWithText("EURUSD ONLY  ·  DEMO MODE").assertIsDisplayed()
-        composeRule.onNodeWithTag("mt5-candle-chart").assertIsDisplayed()
-        // Exercise the real phone swipe on the workspace's vertical scroller.
-        composeRule.onNodeWithTag("trading-workspace-scroll").performTouchInput { swipeUp() }
-        composeRule.onNodeWithTag("trading-workspace-scroll").performTouchInput { swipeUp() }
-        composeRule.onNodeWithText("SIGNAL & RISK PANEL", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("trading-workspace-scroll").performTouchInput { swipeUp() }
-        composeRule.onNodeWithTag("trading-open-mt5").assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-approved-trading-screen").assertIsDisplayed()
+        composeRule.onNodeWithText("ISAAC-AI").assertIsDisplayed()
+        composeRule.onNodeWithText("API NOT CONNECTED").assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-account-summary").assertIsDisplayed()
+        composeRule.onNodeWithText("EURUSD").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("MARKET ANALYSIS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("TRADE LEVELS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("RISK CONTROL").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("ACCOUNT PROTECTION").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("MARKET NEWS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("NO TRADE").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun bottomNavigationOpensEveryDashboardSection() {
+        composeRule.setContent {
+            androidx.compose.material3.MaterialTheme {
+                IsaacApprovedTradingDashboard(onBack = {})
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("isaac-tab-MARKETS").performClick()
+        composeRule.onNodeWithText("EURUSD").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("isaac-tab-STRATEGY").performClick()
+        composeRule.onNodeWithText("MARKET ANALYSIS").assertIsDisplayed()
+        composeRule.onNodeWithText("TRADE LEVELS").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("isaac-tab-HISTORY").performClick()
+        composeRule.onNodeWithText("PERFORMANCE").assertIsDisplayed()
+        composeRule.onNodeWithText("OPEN POSITIONS").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
+        composeRule.onNodeWithText("CONNECTION & SECURITY").assertIsDisplayed()
+        composeRule.onNodeWithText("Live order execution").assertIsDisplayed()
     }
 }
