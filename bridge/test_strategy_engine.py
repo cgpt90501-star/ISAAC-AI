@@ -137,6 +137,18 @@ class StrategyEngineTests(unittest.TestCase):
         self.assertLessEqual(d.estimated_loss, d.risk_amount)
         self.assertAlmostEqual(d.volume * 100, round(d.volume * 100))
 
+    def test_volume_steps_are_anchored_at_broker_minimum(self):
+        d = calculate_volume(equity=10000, risk_percent=0.5, entry_price=1.1,
+            stop_price=1.099, tick_size=0.0001, tick_value_per_lot=10,
+            volume_min=0.015, volume_max=0.505, volume_step=0.01,
+            free_margin=10000, margin_per_lot=1000)
+        self.assertTrue(d.allowed)
+        self.assertGreaterEqual(d.volume, 0.015)
+        self.assertLessEqual(d.volume, 0.505)
+        self.assertAlmostEqual((d.volume - 0.015) / 0.01,
+                               round((d.volume - 0.015) / 0.01))
+        self.assertLessEqual(d.estimated_loss, d.risk_amount)
+
     def test_missing_stop_loss_rejected(self):
         d = calculate_volume(equity=10000, risk_percent=0.5, entry_price=1.1,
             stop_price=1.1, tick_size=0.0001, tick_value_per_lot=10,

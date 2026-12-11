@@ -58,6 +58,7 @@ def validate_snapshot(data: dict, now_ms: int | None = None) -> dict:
     if not isinstance(candles, list) or len(candles) > MAX_CANDLES:
         raise ValueError(f"At most {MAX_CANDLES} candles are accepted")
     clean_candles = []
+    previous_candle_time = None
     for candle in candles:
         if not isinstance(candle, dict):
             raise ValueError("Candle must be an object")
@@ -68,8 +69,11 @@ def validate_snapshot(data: dict, now_ms: int | None = None) -> dict:
         if high < max(open_price, close, low) or low > min(open_price, close, high):
             raise ValueError("Candle OHLC relationship is invalid")
         candle_time = candle.get("time")
-        if candle_time is not None and (not isinstance(candle_time, int) or isinstance(candle_time, bool) or candle_time <= 0):
-            raise ValueError("Candle timestamp is invalid")
+        if not isinstance(candle_time, int) or isinstance(candle_time, bool) or candle_time <= 0:
+            raise ValueError("Candle timestamp is required and must be positive")
+        if previous_candle_time is not None and candle_time <= previous_candle_time:
+            raise ValueError("Candle timestamps must be strictly increasing")
+        previous_candle_time = candle_time
         clean_candles.append(dict(candle))
 
     observations_input = data.get("observations", [])
@@ -104,6 +108,7 @@ def validate_snapshot(data: dict, now_ms: int | None = None) -> dict:
         if not isinstance(raw_timeframe, list) or len(raw_timeframe) > MAX_CANDLES:
             raise ValueError(f"{timeframe_key} must contain at most {MAX_CANDLES} candles")
         clean_timeframe = []
+        previous_timeframe_stamp = None
         for candle in raw_timeframe:
             if not isinstance(candle, dict):
                 raise ValueError(f"{timeframe_key} candle must be an object")
@@ -116,6 +121,9 @@ def validate_snapshot(data: dict, now_ms: int | None = None) -> dict:
             stamp = candle.get("time")
             if not isinstance(stamp, int) or isinstance(stamp, bool) or stamp <= 0:
                 raise ValueError(f"{timeframe_key} candle timestamp is required")
+            if previous_timeframe_stamp is not None and stamp <= previous_timeframe_stamp:
+                raise ValueError(f"{timeframe_key} candle timestamps must be strictly increasing")
+            previous_timeframe_stamp = stamp
             clean_timeframe.append(dict(candle))
         clean[timeframe_key] = clean_timeframe
     clean["indicators"] = clean_indicators

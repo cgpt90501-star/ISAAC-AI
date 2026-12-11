@@ -8,7 +8,7 @@
 
 input string BridgeUrl = "https://YOUR-SECURE-BRIDGE-DOMAIN";
 input string PublishToken = "SET_A_LONG_RANDOM_PUBLISH_TOKEN";
-input int PublishEverySeconds = 1;
+input int PublishEverySeconds = 2;
 input int CandleCount = 60;
 
 int hEma50H1 = INVALID_HANDLE;
@@ -75,7 +75,8 @@ int OnInit()
       Print("Could not initialize one or more indicator handles.");
       return INIT_FAILED;
    }
-   EventSetTimer((int)MathMax(1, PublishEverySeconds));
+   // Keep the publisher from flooding the bridge or blocking the EA thread too frequently.
+   EventSetTimer((int)MathMax(2, PublishEverySeconds));
    Print("ISAAC read-only DEMO publisher started for ", _Symbol);
    PublishSnapshot();
    return INIT_SUCCEEDED;
@@ -148,7 +149,7 @@ void PublishSnapshot()
    char response[];
    string responseHeaders;
    string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + PublishToken + "\r\n";
-   int status = WebRequest("POST", BridgeUrl + "/api/mt5/publish", headers, 5000,
+   int status = WebRequest("POST", BridgeUrl + "/api/mt5/publish", headers, 2000,
                            requestData, ArraySize(requestData), response, responseHeaders);
    if(status != 202 && TimeCurrent() - lastWarning >= 30)
    {

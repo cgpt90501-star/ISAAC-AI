@@ -82,6 +82,28 @@ class SnapshotValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_snapshot(data, now_ms=1_000_500)
 
+    def test_rejects_out_of_order_primary_candles(self):
+        data = self.sample()
+        data["candles"] = [
+            {"time": 999900, "open": 1.085, "high": 1.086, "low": 1.084, "close": 1.085},
+            {"time": 999800, "open": 1.085, "high": 1.086, "low": 1.084, "close": 1.085},
+        ]
+        with self.assertRaisesRegex(ValueError, "strictly increasing"):
+            validate_snapshot(data, now_ms=1_000_500)
+
+    def test_rejects_duplicate_higher_timeframe_candle_times(self):
+        data = self.sample()
+        candle = {"time": 999000, "open": 1.085, "high": 1.086, "low": 1.084, "close": 1.085}
+        data["candles_h1"] = [candle, dict(candle)]
+        with self.assertRaisesRegex(ValueError, "strictly increasing"):
+            validate_snapshot(data, now_ms=1_000_500)
+
+    def test_requires_timestamps_on_primary_candles(self):
+        data = self.sample()
+        data["candles"] = [{"open": 1.085, "high": 1.086, "low": 1.084, "close": 1.085}]
+        with self.assertRaisesRegex(ValueError, "timestamp is required"):
+            validate_snapshot(data, now_ms=1_000_500)
+
     def test_rejects_invalid_candle_ohlc(self):
         data = self.sample()
         data["candles"] = [{"time": 999900, "open": 1.085, "high": 1.084,

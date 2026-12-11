@@ -197,21 +197,27 @@ def calculate_volume(*, equity: float, risk_percent: float, entry_price: float,
         return VolumeDecision(False, 0.0, 0.0, 0.0, "Cannot calculate monetary stop-loss risk.")
 
     raw = min(volume_max, risk_amount / loss_per_lot)
-    steps = math.floor(raw / volume_step)
-    volume = round(steps * volume_step, 8)
+    if raw < volume_min:
+        min_loss = volume_min * loss_per_lot
+        return VolumeDecision(False, 0.0, risk_amount, min_loss,
+                              "Broker minimum volume would exceed the approved risk.")
+
+    # Broker volume increments start at SYMBOL_VOLUME_MIN, not necessarily
+    # at zero. This supports non-zero minimums that are not step-aligned to 0.
+    steps = math.floor((raw - volume_min) / volume_step + 1e-12)
+    volume = round(volume_min + steps * volume_step, 8)
 
     # Binary floating-point can make an apparently exact step exceed the risk
     # budget by a few ulps. Reduce by a full broker step; never relax the cap.
     estimated_loss = volume * loss_per_lot
     while steps > 0 and estimated_loss > risk_amount:
         steps -= 1
-        volume = round(steps * volume_step, 8)
+        volume = round(volume_min + steps * volume_step, 8)
         estimated_loss = volume * loss_per_lot
 
-    if volume < volume_min:
-        min_loss = volume_min * loss_per_lot
-        return VolumeDecision(False, 0.0, risk_amount, min_loss,
-                              "Broker minimum volume would exceed the approved risk.")
+    if volume < volume_min or volume > volume_max:
+        return VolumeDecision(False, 0.0, risk_amount, estimated_loss,
+                              "Calculated volume is outside broker limits.")
     if volume * margin_per_lot > free_margin * max_margin_fraction:
         return VolumeDecision(False, 0.0, risk_amount, estimated_loss,
                               "Required margin exceeds the permitted free-margin fraction.")
