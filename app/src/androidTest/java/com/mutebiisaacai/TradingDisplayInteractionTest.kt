@@ -2,7 +2,6 @@ package com.mutebi.isaacai
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -11,7 +10,7 @@ import androidx.compose.ui.test.performScrollTo
 import org.junit.Rule
 import org.junit.Test
 
-/** Exercises the controls that actually exist on the approved dashboard. */
+/** Exercises the visible controls on the approved compact trading terminal. */
 class TradingDisplayInteractionTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -36,17 +35,18 @@ class TradingDisplayInteractionTest {
     }
 
     @Test
-    fun robotControlsRemainLockedUntilPhoneNativeApiIsImplemented() {
+    fun robotButtonsRespondButNeverBypassMissingBrokerSafety() {
         renderDashboard()
-        composeRule.onNodeWithTag("isaac-monitor-start").assertIsNotEnabled()
-        composeRule.onNodeWithTag("isaac-monitor-pause").assertIsNotEnabled()
-        composeRule.onNodeWithTag("isaac-monitor-stop").assertIsNotEnabled()
+        composeRule.onNodeWithTag("isaac-monitor-start").performClick()
+        composeRule.onNodeWithTag("isaac-robot-status").performScrollTo()
+        composeRule.onNodeWithText("Emergency lock active").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("isaac-monitor-pause").performClick()
+        composeRule.onNodeWithTag("isaac-monitor-stop").performClick()
         composeRule.onNodeWithTag("isaac-emergency-lock").performScrollTo().performClick()
-        composeRule.onNodeWithTag("isaac-monitor-start").assertIsNotEnabled()
-        composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
-        composeRule.onNodeWithText("Exness Trading API").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Not implemented").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("secure on-device credential vault", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-monitor-start").performClick()
+        composeRule.onNodeWithTag("isaac-robot-status").performScrollTo()
+        composeRule.onNodeWithText("Cannot start: verified feed unavailable").assertIsDisplayed()
     }
 
     @Test
@@ -54,6 +54,7 @@ class TradingDisplayInteractionTest {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
         composeRule.onNodeWithText("CONNECTION & SECURITY").assertIsDisplayed()
+        composeRule.onNodeWithText("Order permission").assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-HOME").performClick()
         composeRule.onNodeWithText("ROBOT CONTROL").performScrollTo().assertIsDisplayed()
     }
