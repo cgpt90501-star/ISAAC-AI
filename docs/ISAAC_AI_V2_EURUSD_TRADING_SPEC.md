@@ -141,3 +141,16 @@ Engineering targets (e.g. zero unauthorized/duplicate orders in a defined test s
 
 **Final guide: SMALL LOSSES. LARGER WINNERS. DISCIPLINE.**  
 **Project status: unified specification awaiting implementation and testing.**
+
+
+## 13. Engineering implementation status — 11 December 2026
+
+The repository now contains `bridge/strategy_engine.py`, a deterministic, fail-closed implementation of the primary H1/H4 trend + M15 breakout/retest decision rules and independent account-risk/volume calculation primitives. Its tests cover BUY/SELL conditions, missing evidence, stale/future data, DEMO-only enforcement, spread/retest/RSI gates, daily/weekly/drawdown stops, trade-count stops, minimum-lot rejection and broker volume-step rounding.
+
+The read-only bridge validates the incoming snapshot and derives its signal field from this engine; it does not trust a publisher-supplied BUY/SELL label. It also rejects future-dated snapshots, malformed OHLC candles, invalid indicator values and malformed observation payloads. The bridge remains loopback-bound and requires separate publish/read tokens.
+
+**Important integration boundary:** the current MQL5 publisher still sends indicator values and M15 candles, but does not yet publish every required, independently verified strategy-context field. In particular, an authenticated economic-calendar/news-clearance source and objectively confirmed H1 structure, support/resistance, retest and pattern evidence are not yet wired end to end. Therefore the live publisher feed must continue to return NO TRADE until those fields are implemented and verified. The engine's passing synthetic unit tests do not constitute historical backtesting or live forward-test evidence.
+
+The five-strategy portfolio is not yet fully implemented: strategies 2–5 remain research/test candidates. The engine does not place, modify or close orders. The Android Trading Display and MT5 publisher remain read-only. No broker execution adapter, order idempotency journal, broker-confirmed fill/position reconciliation or autonomous emergency recovery is currently enabled. DEMO-only execution remains blocked until a separately reviewed execution path passes the release gates in this document.
+
+No performance, profitability, win-rate or 24/7 uptime claim is made. Live trading remains prohibited by the project safety policy.
