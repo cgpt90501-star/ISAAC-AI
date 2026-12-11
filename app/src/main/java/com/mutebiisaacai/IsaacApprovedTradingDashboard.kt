@@ -18,7 +18,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import org.json.JSONObject
 import androidx.compose.ui.unit.sp
 
 private val AiBg = Color(0xFF050A14)
@@ -42,6 +45,63 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var monitorEnabled by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
     var emergencyLock by remember { mutableStateOf(true) }
+    val appContext = LocalContext.current.applicationContext
+    var chartCandles by remember { mutableStateOf<List<IsaacChartCandle>>(emptyList()) }
+    var chartFeedError by remember { mutableStateOf("Waiting for verified DEMO feed") }
+
+    LaunchedEffect(appContext, timeframe) {
+        while (true) {
+            try {
+                val prefs = appContext.getSharedPreferences("isaac_trading_display", android.content.Context.MODE_PRIVATE)
+                val raw = prefs.getString("snapshot_json", null)
+                if (raw.isNullOrBlank()) {
+                    chartCandles = emptyList()
+                    chartFeedError = "No verified DEMO candles received"
+                } else {
+                    val snapshot = JSONObject(raw)
+                    val stamp = snapshot.optLong("timestamp_ms", 0L)
+                    val now = System.currentTimeMillis()
+                    val fresh = stamp > 0L && stamp <= now && now - stamp <= 10_000L &&
+                        snapshot.optString("symbol") == "EURUSD" &&
+                        snapshot.optString("account_mode") == "DEMO"
+                    val key = when (timeframe) {
+                        "H1" -> "candles_h1"
+                        "H4" -> "candles_h4"
+                        "M15" -> "candles"
+                        else -> ""
+                    }
+                    val parsed = mutableListOf<IsaacChartCandle>()
+                    if (fresh && key.isNotEmpty()) {
+                        val array = snapshot.optJSONArray(key)
+                        if (array != null) {
+                            for (i in 0 until array.length()) {
+                                val item = array.optJSONObject(i) ?: continue
+                                val candle = IsaacChartCandle(
+                                    time = item.optLong("time", 0L),
+                                    open = item.optDouble("open", Double.NaN),
+                                    high = item.optDouble("high", Double.NaN),
+                                    low = item.optDouble("low", Double.NaN),
+                                    close = item.optDouble("close", Double.NaN)
+                                )
+                                if (candle.isValid()) parsed.add(candle)
+                            }
+                        }
+                    }
+                    chartCandles = if (fresh && parsed.size >= 2) parsed.takeLast(60) else emptyList()
+                    chartFeedError = when {
+                        !fresh -> "DEMO feed is stale or unavailable"
+                        key.isEmpty() -> "M5 candles are not supplied by the current publisher"
+                        parsed.size < 2 -> "Waiting for enough verified $timeframe candles"
+                        else -> ""
+                    }
+                }
+            } catch (_: Exception) {
+                chartCandles = emptyList()
+                chartFeedError = "Candle data could not be validated"
+            }
+            delay(2_000L)
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().background(AiBg).testTag("isaac-approved-trading-screen")
@@ -103,7 +163,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             ) { Text(frame, color = if (active) AiBlue else AiMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp) }
                         }
                     }
-                    Box(Modifier.fillMaxWidth().height(166.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFF07111E))) {
+                    Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFF07111E))) {
                         Canvas(Modifier.fillMaxSize()) {
                             val stepX = size.width / 7f
                             val stepY = size.height / 5f
@@ -113,10 +173,44 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             for (i in 1..6) {
                                 drawLine(Color(0xFF172A3F), Offset(stepX * i, 0f), Offset(stepX * i, size.height), 1f)
                             }
+                            if (chartCandles.isNotEmpty()) {
+                                val minPrice = chartCandles.minOf { it.low }
+                                val maxPrice = chartCandles.maxOf { it.high }
+                                val range = (maxPrice - minPrice).coerceAtLeast(0.00001)
+                                val slot = size.width / chartCandles.size.toFloat()
+                                val bodyWidth = (slot * 0.58f).coerceIn(2.5f, 10f)
+                                chartCandles.forEachIndexed { index, candle ->
+                                    val x = slot * (index + 0.5f)
+                                    fun y(price: Double): Float =
+                                        (size.height - ((price - minPrice) / range * (size.height * 0.82) + size.height * 0.09)).toFloat()
+                                    val candleColor = if (candle.close >= candle.open) AiGreen else AiRed
+                                    drawLine(candleColor, Offset(x, y(candle.high)), Offset(x, y(candle.low)), 1.5f)
+                                    val top = minOf(y(candle.open), y(candle.close))
+                                    val bottom = maxOf(y(candle.open), y(candle.close))
+                                    drawRect(
+                                        color = candleColor,
+                                        topLeft = Offset(x - bodyWidth / 2f, top),
+                                        size = androidx.compose.ui.geometry.Size(bodyWidth, (bottom - top).coerceAtLeast(2f))
+                                    )
+                                }
+                            }
                         }
-                        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("MARKET CHART", color = AiBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text("Candles appear after a verified feed connects", color = AiMuted, fontSize = 9.sp)
+                        if (chartCandles.isEmpty()) {
+                            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("EURUSD CANDLE CHART", color = AiBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(chartFeedError, color = AiMuted, fontSize = 9.sp)
+                            }
+                        } else {
+                            Column(Modifier.align(Alignment.TopStart).padding(7.dp)) {
+                                Text("$timeframe · ${chartCandles.size} CLOSED CANDLES", color = AiGreen, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                Text("VERIFIED DEMO FEED", color = AiMuted, fontSize = 7.sp)
+                            }
+                            Text(
+                                "O ${String.format("%.5f", chartCandles.last().open)}  H ${String.format("%.5f", chartCandles.last().high)}  L ${String.format("%.5f", chartCandles.last().low)}  C ${String.format("%.5f", chartCandles.last().close)}",
+                                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+                                color = Color.White,
+                                fontSize = 7.sp
+                            )
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -254,6 +348,19 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             }
         }
     }
+}
+
+private data class IsaacChartCandle(
+    val time: Long,
+    val open: Double,
+    val high: Double,
+    val low: Double,
+    val close: Double
+) {
+    fun isValid(): Boolean = time > 0L &&
+        open.isFinite() && high.isFinite() && low.isFinite() && close.isFinite() &&
+        open > 0.0 && high > 0.0 && low > 0.0 && close > 0.0 &&
+        high >= maxOf(open, close, low) && low <= minOf(open, close, high)
 }
 
 @Composable
