@@ -197,27 +197,33 @@ def calculate_volume(*, equity: float, risk_percent: float, entry_price: float,
         return VolumeDecision(False, 0.0, 0.0, 0.0, "Cannot calculate monetary stop-loss risk.")
 
     raw = min(volume_max, risk_amount / loss_per_lot)
-    if raw < volume_min:
-        min_loss = volume_min * loss_per_lot
-        return VolumeDecision(False, 0.0, risk_amount, min_loss,
-                              "Broker minimum volume would exceed the approved risk.")
 
-    # Broker volume increments start at SYMBOL_VOLUME_MIN, not necessarily
-    # at zero. This supports non-zero minimums that are not step-aligned to 0.
-    steps = math.floor((raw - volume_min) / volume_step + 1e-12)
-    volume = round(volume_min + steps * volume_step, 8)
+    # MT5 requires deal volume to be a multiple of SYMBOL_VOLUME_STEP.
+    # If the broker minimum is between step values, round UP to the first
+    # valid step; never create a volume_min + n*step value that is off-step.
+    minimum_steps = math.ceil(volume_min / volume_step - 1e-12)
+    minimum_valid_volume = round(minimum_steps * volume_step, 8)
+    maximum_steps = math.floor(raw / volume_step + 1e-12)
+    if minimum_valid_volume > volume_max or maximum_steps < minimum_steps:
+        min_loss = minimum_valid_volume * loss_per_lot
+        return VolumeDecision(False, 0.0, risk_amount, min_loss,
+                              "Smallest valid broker step would exceed risk or broker limits.")
+
+    steps = maximum_steps
+    volume = round(steps * volume_step, 8)
 
     # Binary floating-point can make an apparently exact step exceed the risk
     # budget by a few ulps. Reduce by a full broker step; never relax the cap.
     estimated_loss = volume * loss_per_lot
-    while steps > 0 and estimated_loss > risk_amount:
+    while steps >= minimum_steps and estimated_loss > risk_amount:
         steps -= 1
-        volume = round(volume_min + steps * volume_step, 8)
+        volume = round(steps * volume_step, 8)
         estimated_loss = volume * loss_per_lot
 
-    if volume < volume_min or volume > volume_max:
-        return VolumeDecision(False, 0.0, risk_amount, estimated_loss,
-                              "Calculated volume is outside broker limits.")
+    if steps < minimum_steps:
+        min_loss = minimum_valid_volume * loss_per_lot
+        return VolumeDecision(False, 0.0, risk_amount, min_loss,
+                              "Broker minimum valid volume would exceed the approved risk.")
     if volume * margin_per_lot > free_margin * max_margin_fraction:
         return VolumeDecision(False, 0.0, risk_amount, estimated_loss,
                               "Required margin exceeds the permitted free-margin fraction.")
