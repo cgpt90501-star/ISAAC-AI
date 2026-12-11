@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -13,6 +14,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Before
 import org.junit.Rule
@@ -55,7 +58,21 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("01  ·  MT5 EURUSD WORKING SPACE").fetchSemanticsNode()
         composeRule.onNodeWithText("LOAD TERMINAL TO WORKING SPACE").performClick()
         waitForText("MT5 IS IN THE WORKING SPACE")
-        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
+
+        // Verify real finger gestures still move the parent desk after the
+        // WebView is loaded. A semantics scrollTo alone would not catch a
+        // WebView that captures every touch and traps the outer workspace.
+        composeRule.onNodeWithTag("trading-workspace-scroll").performTouchInput {
+            swipeUp(startY = height * 0.85f, endY = height * 0.25f, durationMillis = 500)
+        }
+        composeRule.onNodeWithText("02  ·  ISAAC EYES — SCREEN & MARKET OBSERVATION").assertIsDisplayed()
+
+        // The same outer surface must also return to its header with a
+        // downward finger gesture, without closing or recreating the terminal.
+        composeRule.onNodeWithTag("trading-workspace-scroll").performTouchInput {
+            swipeDown(startY = height * 0.25f, endY = height * 0.85f, durationMillis = 500)
+        }
+        composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertIsDisplayed()
         composeRule.onNodeWithText("02  ·  ISAAC EYES — SCREEN & MARKET OBSERVATION").performScrollTo().fetchSemanticsNode()
 
         // Starting Eyes with the terminal open must start terminal observation
