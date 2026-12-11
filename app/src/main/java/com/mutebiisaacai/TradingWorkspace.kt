@@ -38,6 +38,7 @@ import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -759,10 +760,41 @@ private fun TradingSettingsDialog(
             )
             Text("READ-ONLY BRIDGE TOKEN", color = TradingBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             OutlinedTextField(value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth().testTag("trading-bridge-token"), placeholder = { Text("Enter bridge token") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = TradingBlue, unfocusedBorderColor = TradingMuted))
-            Text("Use HTTPS only. The token stays in screen memory and must be entered again after restarting the app. Never enter your MT5 password.", color = TradingMuted, fontSize = 10.sp)
+            Text("Use HTTPS only. The read-only token stays in screen memory and must be entered again after restarting the app. Never enter your MT5 password.", color = TradingMuted, fontSize = 10.sp)
+            val validConfiguration = TradingFeedValidation.isValidBridgeConfiguration(url, token)
+            var connectionCheck by remember { mutableStateOf("Not tested") }
+            var checkingConnection by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            Text("CONNECTION CHECK", color = TradingBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(connectionCheck, color = if (connectionCheck.startsWith("Verified")) TradingGreen else TradingMuted, fontSize = 10.sp, lineHeight = 14.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        checkingConnection = true
+                        connectionCheck = "Checking for a fresh EURUSD DEMO snapshot…"
+                        scope.launch {
+                            val result = fetchTradingSnapshot(url.trim().trimEnd('/'), token.trim())
+                            connectionCheck = when (result) {
+                                is TradingFeedState.Connected -> "Verified: fresh EURUSD DEMO data received. Signals still require complete strategy evidence."
+                                is TradingFeedState.Error -> "Connection failed: ${result.message}"
+                                else -> "No verified snapshot was returned."
+                            }
+                            checkingConnection = false
+                        }
+                    },
+                    enabled = validConfiguration && !checkingConnection,
+                    modifier = Modifier.weight(1f).testTag("trading-test-connection"),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TradingBlue)
+                ) { Text(if (checkingConnection) "CHECKING…" else "TEST CONNECTION", fontSize = 9.sp) }
+                TextButton(onClick = { onSave("", "") }, modifier = Modifier.testTag("trading-bridge-clear")) {
+                    Text("CLEAR", color = TradingRed, fontSize = 10.sp)
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("CANCEL", color = TradingMuted) }
-                TextButton(onClick = { onSave(url, token) }) { Text("SAVE", color = TradingGold, fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { onSave(url, token) }, enabled = validConfiguration, modifier = Modifier.testTag("trading-bridge-save")) {
+                    Text("SAVE", color = if (validConfiguration) TradingGold else TradingMuted, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

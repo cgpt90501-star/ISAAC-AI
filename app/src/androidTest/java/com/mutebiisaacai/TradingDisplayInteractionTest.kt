@@ -3,6 +3,8 @@ package com.mutebi.isaacai
 import android.content.Intent
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -89,8 +91,11 @@ class TradingDisplayInteractionTest {
 
         // Configure a test endpoint and token, then verify Start and Stop.
         composeRule.onNodeWithTag("trading-bridge-settings").performScrollTo().performClick()
+        composeRule.onNodeWithTag("trading-test-connection").assertIsNotEnabled()
         composeRule.onNodeWithTag("trading-bridge-url").performTextInput("https://127.0.0.1:8765")
         composeRule.onNodeWithTag("trading-bridge-token").performTextInput("12345678901234567890123456789012")
+        composeRule.onNodeWithTag("trading-test-connection").assertIsEnabled()
+        composeRule.onNodeWithTag("trading-bridge-save").assertIsEnabled()
         composeRule.onNodeWithText("SAVE").performScrollTo().performClick()
         composeRule.onNodeWithText("START").performScrollTo().performClick()
         composeRule.waitUntil(10_000) {

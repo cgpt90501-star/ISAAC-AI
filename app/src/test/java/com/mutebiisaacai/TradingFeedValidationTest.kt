@@ -70,4 +70,16 @@ class TradingFeedValidationTest {
         assertFalse(TradingFeedValidation.isValidSignal("BUY SETUP", 101, 0))
     }
 
+
+    @Test fun bridgeConfigurationRequiresHttpsHostAndStrongToken() {
+        val token = "12345678901234567890123456789012"
+        assertTrue(TradingFeedValidation.isValidBridgeConfiguration("https://bridge.example.com", token))
+        assertTrue(TradingFeedValidation.isValidBridgeConfiguration("https://127.0.0.1:8765/", token))
+        assertFalse(TradingFeedValidation.isValidBridgeConfiguration("http://bridge.example.com", token))
+        assertFalse(TradingFeedValidation.isValidBridgeConfiguration("https:///missing-host", token))
+        assertFalse(TradingFeedValidation.isValidBridgeConfiguration("https://user:pass@bridge.example.com", token))
+        assertFalse(TradingFeedValidation.isValidBridgeConfiguration("https://bridge.example.com?token=secret", token))
+        assertFalse(TradingFeedValidation.isValidBridgeConfiguration("https://bridge.example.com", "short"))
+        assertFalse(TradingFeedValidation.isValidBridgeConfiguration("https://bridge.example.com", "1234567890123456789012345678901 2"))
+    }
 }
