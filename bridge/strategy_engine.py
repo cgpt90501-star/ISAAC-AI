@@ -6,6 +6,7 @@ A signal is possible only when every required, independently sourced field exist
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -39,13 +40,13 @@ def _missing(context: dict, keys: tuple[str, ...]) -> list[str]:
 
 def evaluate_eurusd(snapshot: dict, *, now_ms: int | None = None, max_spread_pips: float = 2.0) -> dict:
     """Evaluate only the specified H1/H4 trend + M15 breakout/retest baseline."""
-    now = __import__("time").time_ns() // 1_000_000 if now_ms is None else now_ms
+    now = time.time_ns() // 1_000_000 if now_ms is None else now_ms
     if snapshot.get("symbol") != "EURUSD":
         return _no_trade("Only EURUSD is permitted.")
     if snapshot.get("account_mode") != "DEMO":
         return _no_trade("DEMO account data is required.")
     stamp = snapshot.get("timestamp_ms")
-    if not isinstance(stamp, int) or stamp <= 0 or stamp > now or now - stamp > 10_000:
+    if not isinstance(stamp, int) or isinstance(stamp, bool) or stamp <= 0 or stamp > now or now - stamp > 10_000:
         return _no_trade("Market snapshot is missing, future-dated or stale.")
 
     ctx = snapshot.get("strategy_context")
@@ -74,6 +75,8 @@ def evaluate_eurusd(snapshot: dict, *, now_ms: int | None = None, max_spread_pip
         return _no_trade("Strategy gate flags must be explicit true/false values.")
     if ctx["spread_pips"] < 0 or ctx["distance_from_ema50_pips"] < 0:
         return _no_trade("Negative spread or EMA distance is invalid.")
+    if not _finite_number(max_spread_pips) or max_spread_pips <= 0:
+        return _no_trade("Configured spread limit is invalid.")
     if ctx["spread_pips"] > max_spread_pips:
         return _no_trade("Spread exceeds the configured maximum.")
     if not ctx["session_allowed"]:
@@ -85,6 +88,8 @@ def evaluate_eurusd(snapshot: dict, *, now_ms: int | None = None, max_spread_pip
     if not ctx["execution_price_valid"]:
         return _no_trade("Execution price moved outside the permitted range.")
 
+    if ctx["h1_structure"] not in ("BULLISH", "BEARISH"):
+        return _no_trade("H1 structure is not objectively classified.")
     buy_trend = (
         ctx["h1_close"] > ctx["ema50_h1"] and ctx["h1_close"] > ctx["ema200_h1"]
         and ctx["h4_close"] > ctx["ema50_h4"] and ctx["h4_close"] > ctx["ema200_h4"]
@@ -115,8 +120,10 @@ def evaluate_eurusd(snapshot: dict, *, now_ms: int | None = None, max_spread_pip
 
 
 def _no_trade(reason: str) -> dict:
-    return {"label": "NO TRADE", "buy_score": None, "sell_score": None,
-            "reason": reason, "strategy": "H1_H4_TREND_M15_BREAKOUT_RETEST",
+    # Omit scores rather than serialize null; Android must display unavailable,
+    # not coerce a missing score to zero.
+    return {"label": "NO TRADE", "reason": reason,
+            "strategy": "H1_H4_TREND_M15_BREAKOUT_RETEST",
             "engine_version": ENGINE_VERSION}
 
 
@@ -131,9 +138,14 @@ def evaluate_account_risk(*, balance: float, equity: float, day_start_equity: fl
               daily_loss_limit_pct, weekly_loss_limit_pct, max_drawdown_pct)
     if not all(_finite_number(v) for v in values) or min(balance, equity, day_start_equity, week_start_equity, peak_equity) <= 0:
         return RiskDecision(False, ("Invalid account or risk values.",))
+    limits = (max_positions, max_trades_per_day, max_daily_losses, max_consecutive_losses)
+    if any(not isinstance(v, int) or isinstance(v, bool) or v <= 0 for v in limits):
+        return RiskDecision(False, ("Invalid risk limit configuration.",))
     if any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in
            (open_positions, trades_today, daily_losses, consecutive_losses)):
         return RiskDecision(False, ("Invalid trade counters.",))
+    if min(daily_loss_limit_pct, weekly_loss_limit_pct, max_drawdown_pct) <= 0:
+        return RiskDecision(False, ("Loss and drawdown limits must be positive.",))
     reasons = []
     daily_loss = max(0.0, (day_start_equity - equity) / day_start_equity * 100)
     weekly_loss = max(0.0, (week_start_equity - equity) / week_start_equity * 100)
