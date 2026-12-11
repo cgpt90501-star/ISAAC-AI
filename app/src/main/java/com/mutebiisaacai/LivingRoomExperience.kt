@@ -217,6 +217,7 @@ private fun ConversationRoom(
         Spacer(Modifier.height(8.dp))
         Text("“Good to see you, Boss. Take your time. I'm listening.”", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
         Text("Speak naturally. You can interrupt, ask questions, learn, laugh or simply talk.", color = Color.LightGray, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+        Text("Try saying: “Help me practise English”, “Teach me step by step”, or “Let’s plan something together.”", color = LivingBlue, fontSize = 9.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp))
         Button(
             onClick = onVoiceInput,
             colors = ButtonDefaults.buttonColors(containerColor = if (isListening) Color(0xFFB43C54) else LivingGold, contentColor = Color(0xFF101820)),
