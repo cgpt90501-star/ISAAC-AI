@@ -65,7 +65,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     ) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(if (false) AiGreen else AiGold))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (false) "DEMO FEED CONNECTED" else "API NOT CONNECTED", color = if (false) AiGreen else AiGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("EXNESS API NOT CONNECTED", color = if (false) AiGreen else AiGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     Text("PHONE-NATIVE BROKER CONNECTION REQUIRED", color = AiMuted, fontSize = 8.sp)
                     TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
