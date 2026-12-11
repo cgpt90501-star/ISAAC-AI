@@ -98,7 +98,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                                 Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
                                     .background(if (active) AiBlue.copy(alpha = .22f) else AiPanelAlt)
                                     .border(1.dp, if (active) AiBlue else AiMuted.copy(alpha = .25f), RoundedCornerShape(7.dp))
-                                    .clickable { timeframe = frame }.padding(vertical = 8.dp),
+                                    .clickable { timeframe = frame }.testTag("isaac-timeframe-$frame").padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) { Text(frame, color = if (active) AiBlue else AiMuted, fontWeight = FontWeight.Bold, fontSize = 11.sp) }
                         }
@@ -242,7 +242,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         ) {
             listOf("HOME", "MARKETS", "STRATEGY", "HISTORY", "SETTINGS").forEach { tab ->
                 Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { selectedTab = tab }.padding(vertical = 7.dp),
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { selectedTab = tab }.testTag("isaac-tab-$tab").padding(vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
