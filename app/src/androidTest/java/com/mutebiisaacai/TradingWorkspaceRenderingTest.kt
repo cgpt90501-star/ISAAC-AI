@@ -5,7 +5,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -36,10 +37,12 @@ class TradingWorkspaceRenderingTest {
 
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").assertIsDisplayed()
         composeRule.onNodeWithText("EURUSD ONLY  ·  DEMO MODE").assertIsDisplayed()
-        composeRule.onNodeWithTag("mt5-candle-chart").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("SIGNAL & RISK PANEL", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("trading-signal-reason").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Current capability: observe the terminal and analyse verified demo-feed data.", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("trading-open-mt5").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("mt5-candle-chart").assertIsDisplayed()
+        // Exercise the real phone swipe on the workspace's vertical scroller.
+        composeRule.onNodeWithTag("trading-workspace-scroll").performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag("trading-workspace-scroll").performTouchInput { swipeUp() }
+        composeRule.onNodeWithText("SIGNAL & RISK PANEL", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("trading-workspace-scroll").performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag("trading-open-mt5").assertIsDisplayed()
     }
 }

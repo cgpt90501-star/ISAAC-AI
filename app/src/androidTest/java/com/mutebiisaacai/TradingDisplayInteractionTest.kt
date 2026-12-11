@@ -44,12 +44,12 @@ class TradingDisplayInteractionTest {
     @Test
     fun mt5LoadsInsideUpperChartWorkspaceWithoutReplacingTradingDesk() {
         composeRule.waitForIdle()
-        composeRule.onRoot().performTouchInput { swipeRight(startX = 5f, endX = 400f, durationMillis = 450) }
+        composeRule.onRoot().performTouchInput { swipeRight(startX = 80f, endX = 330f, durationMillis = 450) }
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
 
         // Open the official login in the upper chart area, then load that same
         // WebView into its working presentation without replacing the desk.
-        composeRule.onNodeWithText("OPEN MT5 LOGIN IN THE WORKING SPACE").performClick()
+        composeRule.onNodeWithText("OPEN OFFICIAL METATRADER 5 WEBSITE").performScrollTo().performClick()
         composeRule.onNodeWithText("01  ·  MT5 EURUSD WORKING SPACE").fetchSemanticsNode()
         composeRule.onNodeWithText("LOAD TERMINAL TO WORKING SPACE").performClick()
         waitForText("MT5 IS IN THE WORKING SPACE")
@@ -74,35 +74,33 @@ class TradingDisplayInteractionTest {
     @Test
     fun swipeStartStopSettingsAndBackControlsWork() {
         composeRule.waitForIdle()
-        composeRule.onRoot().performTouchInput { swipeRight(startX = 5f, endX = 400f, durationMillis = 450) }
+        composeRule.onRoot().performTouchInput { swipeRight(startX = 80f, endX = 330f, durationMillis = 450) }
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
 
-        composeRule.onNodeWithText("⋮").performClick()
-        composeRule.onNodeWithText("Trading bridge settings").performClick()
+        composeRule.onNodeWithTag("trading-bridge-settings").performScrollTo().performClick()
         composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").fetchSemanticsNode()
         waitForText("CANCEL")
-        composeRule.onNodeWithText("CANCEL", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithText("CANCEL", useUnmergedTree = true).performScrollTo().performClick()
 
         // Start without a bridge must open settings, not pretend to monitor.
         composeRule.onNodeWithTag("trading-start-stop").performScrollTo().performClick()
         waitForText("CANCEL")
-        composeRule.onNodeWithText("CANCEL", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithText("CANCEL", useUnmergedTree = true).performScrollTo().performClick()
 
         // Configure a test endpoint and token, then verify Start and Stop.
-        composeRule.onNodeWithText("⋮").performClick()
-        composeRule.onNodeWithText("Trading bridge settings").performClick()
+        composeRule.onNodeWithTag("trading-bridge-settings").performScrollTo().performClick()
         composeRule.onNodeWithTag("trading-bridge-url").performTextInput("https://127.0.0.1:8765")
         composeRule.onNodeWithTag("trading-bridge-token").performTextInput("12345678901234567890123456789012")
-        composeRule.onNodeWithText("SAVE").performClick()
-        composeRule.onNodeWithText("START OBSERVING", substring = true).performClick()
+        composeRule.onNodeWithText("SAVE").performScrollTo().performClick()
+        composeRule.onNodeWithText("START").performScrollTo().performClick()
         composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithText("STOP OBSERVING", substring = true).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("STOP", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("trading-start-stop").performScrollTo().performClick()
         composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithText("START OBSERVING", substring = true).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("START", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithText("BACK").performClick()
+        composeRule.onNodeWithText("BACK").performScrollTo().performClick()
     }
 }

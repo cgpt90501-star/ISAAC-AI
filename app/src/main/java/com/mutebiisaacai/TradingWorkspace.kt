@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.view.MotionEvent
 import android.net.Uri
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -86,16 +87,16 @@ private val tradingHttpClient = OkHttpClient.Builder()
     .writeTimeout(3, TimeUnit.SECONDS)
     .build()
 
-private const val EXNESS_MT5_WEBTERMINAL_URL = "https://www.exness.com/metatrader-webterminal/"
+private const val METATRADER_5_WEB_TERMINAL_URL = "https://web.metatrader.app/"
 
-private fun configureExnessWebView(view: WebView) {
+private fun configureMetaTraderWebView(view: WebView) {
     view.settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
         allowFileAccess = false
         allowContentAccess = false
         javaScriptCanOpenWindowsAutomatically = false
-        // Exness may open the actual MT5 terminal in a user-triggered window.
+        // The official MetaTrader terminal may open user-triggered terminal windows.
         setSupportMultipleWindows(true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             safeBrowsingEnabled = true
@@ -115,10 +116,36 @@ private fun configureExnessWebView(view: WebView) {
     // Zero lets WebView calculate its initial scale from the wide viewport.
     view.setInitialScale(0)
     view.webViewClient = WebViewClient()
+
+    // Let the terminal consume vertical swipes while it can scroll. At its
+    // top/bottom edge, release the gesture so the outer ISAAC workspace scrolls.
+    var lastTouchY = 0f
+    view.setOnTouchListener { target, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lastTouchY = event.y
+                target.parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val deltaY = event.y - lastTouchY
+                val terminalCanScroll = when {
+                    deltaY > 0f -> target.canScrollVertically(-1)
+                    deltaY < 0f -> target.canScrollVertically(1)
+                    else -> false
+                }
+                target.parent?.requestDisallowInterceptTouchEvent(terminalCanScroll)
+                lastTouchY = event.y
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                target.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+        }
+        false
+    }
 }
 
 @Composable
-private fun ExnessWebTerminalSurface(
+private fun MetaTraderWebTerminalSurface(
     opened: Boolean,
     workspaceMode: Boolean,
     observing: Boolean,
@@ -134,7 +161,7 @@ private fun ExnessWebTerminalSurface(
             val host = webViewHost ?: return false
             val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
             val child = WebView(context)
-            configureExnessWebView(child)
+            configureMetaTraderWebView(child)
             child.webChromeClient = createChromeClient()
             host.addView(child, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             child.bringToFront()
@@ -156,12 +183,12 @@ private fun ExnessWebTerminalSurface(
     // only its presentation and never recreates the login page or session.
     val webView = remember {
         WebView(context).apply {
-            configureExnessWebView(this)
+            configureMetaTraderWebView(this)
             webChromeClient = createChromeClient()
         }
     }
     LaunchedEffect(opened) {
-        if (opened && webView.url.isNullOrBlank()) webView.loadUrl(EXNESS_MT5_WEBTERMINAL_URL)
+        if (opened && webView.url.isNullOrBlank()) webView.loadUrl(METATRADER_5_WEB_TERMINAL_URL)
     }
     BackHandler(enabled = workspaceMode) {
         onReturnToSetup()
@@ -346,6 +373,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
             .fillMaxSize()
             .background(TradingBg)
             .verticalScroll(deskScrollState)
+            .testTag("trading-workspace-scroll")
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -411,10 +439,10 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
         // BOX 1 — the live terminal occupies the upper chart workspace.
         TradingPanelCard(
             title = if (terminalOpened) "01  ·  MT5 EURUSD WORKING SPACE" else "01  ·  MT5 EURUSD CHART",
-            subtitle = if (terminalOpened) "Embedded Exness terminal · same login session · demo first" else "Broker candles appear only after verified demo data arrives"
+            subtitle = if (terminalOpened) "Official MetaTrader Web Terminal · demo first" else "Broker candles appear only after verified demo data arrives"
         ) {
             if (terminalOpened) {
-                ExnessWebTerminalSurface(
+                MetaTraderWebTerminalSurface(
                     opened = true,
                     workspaceMode = terminalWorkspaceMode,
                     observing = terminalObservationActive,
@@ -435,17 +463,17 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
 
         // BOX 01B — controls operate on the same WebView displayed above.
         TradingPanelCard(
-            title = "01B  ·  EXNESS MT5 WEBTERMINAL",
-            subtitle = "One live terminal · same login session · demo account first"
+            title = "01B  ·  OFFICIAL METATRADER 5 WEB TERMINAL",
+            subtitle = "MetaQuotes web terminal · demo account first"
         ) {
             Text(
-                "Open the official MetaTrader WebTerminal in the upper chart workspace. Choose MT5 and complete the broker login yourself. When the live market chart is visible, tap Load Terminal to Working Space. This keeps that same terminal open above; it does not open another login page. ISAAC-AI never asks for or stores your password.",
+                "Open the official MetaTrader 5 website in the upper chart workspace. Sign in there yourself using a supported DEMO account. This keeps the terminal inside the chart area and separate from ISAAC-AI. ISAAC-AI never asks for or stores your password.",
                 color = TradingMuted, fontSize = 10.sp, lineHeight = 14.sp
             )
             if (!terminalOpened) {
                 Button(onClick = { terminalOpened = true }, modifier = Modifier.fillMaxWidth().height(44.dp).testTag("trading-open-mt5"),
                     colors = ButtonDefaults.buttonColors(containerColor = TradingBlue, contentColor = Color(0xFF06111D))) {
-                    Text("OPEN MT5 LOGIN IN THE WORKING SPACE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("OPEN OFFICIAL METATRADER 5 WEBSITE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(onClick = { terminalWorkspaceMode = true }, enabled = !terminalWorkspaceMode,
@@ -481,6 +509,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                     Text("›  $line", color = Color(0xFFDCE8F5), fontSize = 10.sp, lineHeight = 14.sp)
                 }
             }
+            Text("START begins DEMO data monitoring and waits for a verified setup. STOP halts monitoring and prevents new entries. Broker order execution is not enabled in this build.", color = TradingMuted, fontSize = 9.sp, lineHeight = 12.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
@@ -520,7 +549,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
                     ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(if (monitoring || terminalObservationActive) "■  STOP OBSERVING" else "▶  START OBSERVING", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (monitoring || terminalObservationActive) "STOP" else "START", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                 }
                 OutlinedButton(onClick = { showSettings = true }, modifier = Modifier.height(43.dp).testTag("trading-bridge-settings"), colors = ButtonDefaults.outlinedButtonColors(contentColor = TradingBlue)) {
                     Text("BRIDGE", fontSize = 10.sp)
@@ -631,7 +660,7 @@ fun IsaacTradingWorkspace(onBack: () -> Unit) {
 
 @Composable
 private fun Mt5CandleChart(candles: List<TradingCandle>) {
-    Box(Modifier.fillMaxWidth().height(235.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF07111D)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(235.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF07111D)).testTag("mt5-candle-chart"), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize().padding(8.dp)) {
             val grid = Color(0xFF1C3044)
             for (row in 1..4) {
