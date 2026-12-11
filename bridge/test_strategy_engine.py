@@ -138,7 +138,7 @@ class StrategyEngineTests(unittest.TestCase):
         self.assertAlmostEqual(d.volume * 100, round(d.volume * 100))
 
     def test_non_aligned_minimum_rounds_up_to_a_valid_step(self):
-        d = calculate_volume(equity=400, risk_percent=0.5, entry_price=1.1,
+        d = calculate_volume(equity=410, risk_percent=0.5, entry_price=1.1,
             stop_price=1.099, tick_size=0.0001, tick_value_per_lot=10,
             volume_min=0.015, volume_max=0.505, volume_step=0.01,
             free_margin=10000, margin_per_lot=1000)
