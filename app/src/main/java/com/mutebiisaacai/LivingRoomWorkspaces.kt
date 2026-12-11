@@ -67,7 +67,8 @@ private val WorkspacePanel = Color(0xFF10243A)
 private data class StudioEditSnapshot(
     val brightness: Float, val saturation: Float, val rotation: Float, val flipped: Boolean,
     val contrast: Float, val warmth: Float, val zoom: Float, val cropAspect: Float,
-    val overlayText: String, val overlayScale: Float, val tint: Float, val vignette: Float
+    val overlayText: String, val overlayScale: Float, val tint: Float, val vignette: Float,
+    val jpegQuality: Float
 )
 
 @Composable
@@ -339,17 +340,18 @@ internal fun EditingStudioWorkspace(
     var overlayScale by remember { mutableFloatStateOf(0.055f) }
     var tint by remember { mutableFloatStateOf(0f) }
     var vignette by remember { mutableFloatStateOf(0f) }
+    var jpegQuality by remember { mutableFloatStateOf(94f) }
     var undoStack by remember { mutableStateOf(emptyList<StudioEditSnapshot>()) }
     var redoStack by remember { mutableStateOf(emptyList<StudioEditSnapshot>()) }
     var adjustmentGestureActive by remember { mutableStateOf(false) }
     val context = LocalContext.current
     fun captureEdit() = StudioEditSnapshot(brightness, saturation, rotation, flipped, contrast, warmth,
-        zoom, cropAspect, overlayText, overlayScale, tint, vignette)
+        zoom, cropAspect, overlayText, overlayScale, tint, vignette, jpegQuality)
     fun applyEdit(state: StudioEditSnapshot) {
         brightness = state.brightness; saturation = state.saturation; rotation = state.rotation
         flipped = state.flipped; contrast = state.contrast; warmth = state.warmth; zoom = state.zoom
         cropAspect = state.cropAspect; overlayText = state.overlayText; overlayScale = state.overlayScale
-        tint = state.tint; vignette = state.vignette
+        tint = state.tint; vignette = state.vignette; jpegQuality = state.jpegQuality
     }
     fun recordEdit() { undoStack = (undoStack + captureEdit()).takeLast(40); redoStack = emptyList() }
     fun beginAdjustment() { if (!adjustmentGestureActive) { recordEdit(); adjustmentGestureActive = true } }
@@ -440,7 +442,7 @@ internal fun EditingStudioWorkspace(
             val savedUri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("Android could not create the image file.")
             context.contentResolver.openOutputStream(savedUri)?.use { stream ->
-                if (!output.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
+                if (!output.compress(Bitmap.CompressFormat.JPEG, jpegQuality.toInt().coerceIn(70, 100), stream)) {
                     throw IllegalStateException("The edited image could not be encoded.")
                 }
             } ?: throw IllegalStateException("Android could not open the output file.")
@@ -453,8 +455,8 @@ internal fun EditingStudioWorkspace(
             Toast.makeText(context, "Could not save photo: ${error.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
         }
     }
-    val tools = listOf("MEDIA", "CROP", "ADJUST", "FILTER", "TEXT", "LAYERS", "VIDEO", "AUDIO")
-    val symbols = listOf("▣", "⌗", "☼", "✦", "T", "▤", "✂", "♫")
+    val tools = listOf("MEDIA", "CROP", "ADJUST", "FILTER", "TEXT", "LAYERS", "VIDEO", "AUDIO", "EXPORT")
+    val symbols = listOf("▣", "⌗", "☼", "✦", "T", "▤", "✂", "♫", "⇧")
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -470,7 +472,7 @@ internal fun EditingStudioWorkspace(
                 Text("RESET", color = Color(0xFFFFA4A4), fontSize = 8.sp, modifier = Modifier.clickable {
                     recordEdit(); brightness = 0f; saturation = 1f; rotation = 0f; flipped = false
                     contrast = 1f; warmth = 0f; zoom = 1f; cropAspect = 0f; previewOriginal = false
-                    overlayText = ""; overlayScale = 0.055f; tint = 0f; vignette = 0f
+                    overlayText = ""; overlayScale = 0.055f; tint = 0f; vignette = 0f; jpegQuality = 94f
                 }.padding(6.dp))
             }
         }
@@ -613,6 +615,18 @@ internal fun EditingStudioWorkspace(
                     "LAYERS" -> Text("Layer stack for images, text and graphics is planned next.", color = Color.LightGray, fontSize = 9.sp)
                     "VIDEO" -> Text("Video trim, split, speed and timeline editing are next-stage features.", color = Color.LightGray, fontSize = 9.sp)
                     "AUDIO" -> Text("Audio tracks, voiceover and music controls are next-stage features.", color = Color.LightGray, fontSize = 9.sp)
+                    "EXPORT" -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("JPEG EXPORT QUALITY", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("${jpegQuality.toInt()}% · Higher quality usually creates a larger file.", color = Color.LightGray, fontSize = 8.sp)
+                        Slider(value = jpegQuality, onValueChange = { beginAdjustment(); jpegQuality = it },
+                            onValueChangeFinished = { finishAdjustment() }, valueRange = 70f..100f)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            StudioAction("SMALL FILE · 75%", { recordEdit(); jpegQuality = 75f }, Modifier.weight(1f))
+                            StudioAction("BALANCED · 90%", { recordEdit(); jpegQuality = 90f }, Modifier.weight(1f))
+                            StudioAction("HIGH · 98%", { recordEdit(); jpegQuality = 98f }, Modifier.weight(1f))
+                        }
+                        Text("The original photo remains unchanged. Saving creates a separate JPEG copy.", color = Color.LightGray, fontSize = 8.sp)
+                    }
                 }
             }
         }
