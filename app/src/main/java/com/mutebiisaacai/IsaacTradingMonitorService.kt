@@ -74,15 +74,28 @@ class IsaacTradingMonitorService : Service() {
                         response.body?.string() ?: throw IllegalStateException("Empty bridge response")
                     }
                     val json = JSONObject(payload)
-                    val timestamp = json.optLong("timestamp_ms", 0L)
-                    val valid = json.optString("symbol") == "EURUSD" &&
-                        json.optString("account_mode") == "DEMO" &&
-                        json.optDouble("bid", -1.0) > 0.0 &&
-                        json.optDouble("ask", -1.0) >= json.optDouble("bid", -1.0) &&
-                        timestamp > 0L && kotlin.math.abs(System.currentTimeMillis() - timestamp) <= 10_000L
-                    if (!valid) throw IllegalStateException("Invalid or stale EURUSD DEMO snapshot")
+                    // Require actual JSON numbers; do not silently coerce strings or booleans.
+                    val bid = (json.opt("bid") as? Number)?.toDouble()
+                        ?: throw IllegalStateException("Missing numeric bid")
+                    val ask = (json.opt("ask") as? Number)?.toDouble()
+                        ?: throw IllegalStateException("Missing numeric ask")
+                    val rawTimestamp = json.opt("timestamp_ms") as? Number
+                        ?: throw IllegalStateException("Missing numeric source timestamp")
+                    val timestamp = rawTimestamp.toLong()
+                    val now = System.currentTimeMillis()
+                    val timestampIsInteger = rawTimestamp.toDouble().isFinite() &&
+                        rawTimestamp.toDouble() == timestamp.toDouble()
+                    val valid = timestampIsInteger && TradingFeedValidation.isFreshDemoSnapshot(
+                        symbol = json.optString("symbol"),
+                        accountMode = json.optString("account_mode"),
+                        bid = bid,
+                        ask = ask,
+                        timestampMs = timestamp,
+                        nowMs = now
+                    )
+                    if (!valid) throw IllegalStateException("Invalid, future-dated or stale EURUSD DEMO snapshot")
                     prefs.edit().putString("snapshot_json", payload)
-                        .putLong("last_update_ms", timestamp).putLong("monitor_heartbeat_ms", System.currentTimeMillis()).putBoolean("monitoring_active", true).putString("status", "LIVE_DEMO").apply()
+                        .putLong("last_update_ms", timestamp).putLong("monitor_heartbeat_ms", now).putBoolean("monitoring_active", true).putString("status", "LIVE_DEMO").apply()
                     val manager = getSystemService(NotificationManager::class.java)
                     manager.notify(NOTIFICATION_ID, buildNotification("EURUSD DEMO feed is fresh · read-only"))
                 } catch (error: Exception) {
