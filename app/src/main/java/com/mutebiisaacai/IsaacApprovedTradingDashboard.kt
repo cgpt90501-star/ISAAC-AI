@@ -66,7 +66,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     .clip(RoundedCornerShape(10.dp))
                     .background(Brush.horizontalGradient(listOf(Color(0xFF071326), Color(0xFF020711), Color(0xFF071326))))
                     .border(1.dp, AiBlue.copy(alpha = .75f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                    .padding(horizontal = 6.dp, vertical = 5.dp).testTag("isaac-account-summary"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
@@ -74,7 +74,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     Text("♛ ISAAC-AI", color = AiGold, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1)
                     Text("SMART TRADING ROBOT", color = Color.White, fontSize = 7.sp, maxLines = 1)
                 }
-                HeaderMetric("●", if (apiConnected) "Connected" else "Offline", "Exness API", if (apiConnected) AiGreen else AiGold, Modifier.weight(1f))
+                HeaderMetric("●", if (apiConnected) "Connected" else "NOT CONNECTED", "Exness API", if (apiConnected) AiGreen else AiGold, Modifier.weight(1f))
                 HeaderMetric("♟", "DEMO", "Account", AiCyan, Modifier.weight(.75f))
                 HeaderMetric("$", "—", "Balance", Color.White, Modifier.weight(.75f))
                 HeaderMetric("▥", "—", "Equity", Color.White, Modifier.weight(.75f))
@@ -92,7 +92,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         Text("🇪🇺 🇺🇸", fontSize = 12.sp)
                         Column(Modifier.weight(1f)) {
                             Text("EURUSD ▾", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("Euro vs US Dollar", color = AiMuted, fontSize = 7.sp)
+                            Text("Euro / US Dollar", color = AiMuted, fontSize = 7.sp)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("—", color = AiGreen, fontSize = 17.sp, fontWeight = FontWeight.Black)
@@ -136,8 +136,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         }
                         if (chartCandles.isEmpty()) {
                             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("EURUSD LIVE CHART", color = AiCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text("Waiting for verified market feed", color = AiMuted, fontSize = 7.sp)
+                                Text("EURUSD CANDLE CHART", color = AiCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("Waiting for verified market feed", Modifier.testTag("isaac-chart-status"), color = AiMuted, fontSize = 7.sp)
                             }
                         } else {
                             Text("$timeframe · VERIFIED CLOSED CANDLES", Modifier.align(Alignment.TopStart).padding(5.dp), color = AiGreen, fontSize = 7.sp)
@@ -153,7 +153,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     NeonPanel(Modifier.weight(1.35f).testTag("isaac-ai-observation"), contentPadding = 5.dp) {
                         Image(
                             painter = painterResource(R.drawable.isaac_trading_avatar),
-                            contentDescription = "ISAAC-AI trading assistant",
+                            contentDescription = "ISAAC-AI assistant avatar",
                             modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(7.dp))
                         )
                         Text("ISAAC-AI", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
@@ -174,7 +174,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             // Four compact operational panels in one row.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 NeonPanel(Modifier.weight(1f).testTag("isaac-market-analysis"), contentPadding = 6.dp) {
-                    PanelTitle("◉ MARKET ANALYSIS", AiCyan)
+                    PanelTitle("MARKET ANALYSIS", AiCyan)
                     TinyLine("Trend", "Awaiting")
                     TinyLine("RSI", "—")
                     TinyLine("MACD", "—")
@@ -182,14 +182,14 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     TinyLine("Spread", "—")
                 }
                 NeonPanel(Modifier.weight(1f).testTag("isaac-trade-levels"), contentPadding = 6.dp) {
-                    PanelTitle("◎ TRADE LEVELS", AiGold)
+                    PanelTitle("TRADE LEVELS", AiGold)
                     TinyLine("Entry", "—")
                     TinyLine("Stop Loss", "—")
                     TinyLine("Take Profit", "—")
                     TinyLine("Setup", "Not valid")
                 }
                 NeonPanel(Modifier.weight(1f).testTag("isaac-risk-control"), contentPadding = 6.dp) {
-                    PanelTitle("⬡ RISK CONTROL", AiGold)
+                    PanelTitle("RISK CONTROL", AiGold)
                     TinyLine("Risk/trade", "—")
                     TinyLine("Daily loss", "—")
                     TinyLine("Free margin", "—")
@@ -220,24 +220,24 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             // Four compact account/operations panels.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 NeonPanel(Modifier.weight(1f).testTag("isaac-performance"), contentPadding = 6.dp) {
-                    PanelTitle("🏆 PERFORMANCE", AiGold)
+                    PanelTitle("PERFORMANCE", AiGold)
                     TinyLine("Trades", "—")
                     TinyLine("Win rate", "—")
                     TinyLine("Profit", "—", AiGreen)
                 }
                 NeonPanel(Modifier.weight(1f).testTag("isaac-open-positions"), contentPadding = 6.dp) {
-                    PanelTitle("▣ OPEN POSITIONS", AiCyan)
+                    PanelTitle("OPEN POSITIONS", AiCyan)
                     Text("0", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
                     Text("No verified positions", color = AiMuted, fontSize = 7.sp)
                 }
                 NeonPanel(Modifier.weight(1f).testTag("isaac-account-protection"), contentPadding = 6.dp) {
-                    PanelTitle("⬡ ACCOUNT SAFETY", AiGold)
+                    PanelTitle("ACCOUNT PROTECTION", AiGold)
                     TinyLine("Daily limit", "—")
                     TinyLine("Drawdown", "—")
                     Text("Feed unavailable", color = AiMuted, fontSize = 7.sp)
                 }
                 NeonPanel(Modifier.weight(1f).testTag("isaac-market-news"), contentPadding = 6.dp) {
-                    PanelTitle("▤ MARKET NEWS", AiCyan)
+                    PanelTitle("MARKET NEWS", AiCyan)
                     Text("News feed not connected", color = AiMuted, fontSize = 8.sp, lineHeight = 10.sp)
                     Text("Event updates will appear here after a trusted source is configured.", color = AiMuted, fontSize = 7.sp, lineHeight = 9.sp)
                 }
