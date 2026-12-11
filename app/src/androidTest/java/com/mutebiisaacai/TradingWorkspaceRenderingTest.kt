@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import org.junit.Rule
@@ -81,7 +80,10 @@ class TradingWorkspaceRenderingTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("isaac-chart-status").assertIsDisplayed()
         composeRule.onNodeWithText("EXNESS API NOT CONNECTED").assertIsDisplayed()
-        composeRule.onNodeWithText("VERIFIED DEMO FEED").assertDoesNotExist()
+        org.junit.Assert.assertTrue(
+            "A cached legacy snapshot must not be shown as a verified Exness feed",
+            composeRule.onAllNodesWithText("VERIFIED DEMO FEED").fetchSemanticsNodes().isEmpty()
+        )
         context.getSharedPreferences("isaac_trading_display", android.content.Context.MODE_PRIVATE)
             .edit().clear().commit()
     }
