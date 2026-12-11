@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import org.junit.Rule
 import org.junit.Test
 
@@ -37,12 +38,28 @@ class TradingDisplayInteractionTest {
     }
 
     @Test
-    fun monitorStartPauseStopAndEmergencyLockRespectSafetyState() {
+    fun monitorRequiresSavedCredentialsAndEmergencyLockStopsIt() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        // Isolate this test from any credentials left by a previous emulator run.
+        runCatching { IsaacTradingConnectionVault.clear(context) }
         renderDashboard()
+
         composeRule.onNodeWithTag("isaac-monitor-start").assertIsNotEnabled()
         composeRule.onNodeWithTag("isaac-monitor-pause").assertIsNotEnabled()
 
+        // Unlocking controls alone must never bypass the credential requirement.
         composeRule.onNodeWithTag("isaac-emergency-lock").performScrollTo().performClick()
+        composeRule.onNodeWithTag("isaac-monitor-start").assertIsNotEnabled()
+
+        // A syntactically valid DEMO bridge config is required before START is enabled.
+        composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
+        composeRule.onNodeWithTag("isaac-bridge-url").performScrollTo().performTextInput("https://example.com")
+        composeRule.onNodeWithTag("isaac-bridge-token").performScrollTo()
+            .performTextInput("test-read-only-demo-token-0123456789")
+        composeRule.onNodeWithTag("isaac-bridge-save").performScrollTo().performClick()
+        composeRule.onNodeWithText("Encrypted DEMO connection details saved on this device.").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("isaac-tab-HOME").performClick()
         composeRule.onNodeWithTag("isaac-monitor-start").assertIsEnabled()
         composeRule.onNodeWithTag("isaac-monitor-start").performScrollTo().performClick()
         composeRule.onNodeWithText("MONITORING REQUESTED · EXECUTION DISABLED").performScrollTo().assertIsDisplayed()
@@ -57,6 +74,10 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithTag("isaac-monitor-start").assertIsNotEnabled()
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
         composeRule.onNodeWithText("Live order execution").assertIsDisplayed()
+
+        // Do not leave test credentials on the emulator.
+        composeRule.onNodeWithTag("isaac-bridge-clear").performScrollTo().performClick()
+        runCatching { IsaacTradingConnectionVault.clear(context) }
     }
 
     @Test
