@@ -198,7 +198,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         if (chartCandles.isEmpty()) {
                             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("EURUSD CANDLE CHART", color = AiBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                Text(chartFeedError, color = AiMuted, fontSize = 9.sp)
+                                Text(chartFeedError, modifier = Modifier.testTag("isaac-chart-status"), color = AiMuted, fontSize = 9.sp)
                             }
                         } else {
                             Column(Modifier.align(Alignment.TopStart).padding(7.dp)) {
