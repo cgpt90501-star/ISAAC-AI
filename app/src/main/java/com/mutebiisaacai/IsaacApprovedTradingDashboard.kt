@@ -62,14 +62,21 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         Text("API NOT CONNECTED", color = AiGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                     Text("DEMO CONNECTION REQUIRED", color = AiMuted, fontSize = 8.sp)
+                    TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                        Text("BACK", color = AiBlue, fontSize = 10.sp)
+                    }
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SummaryTile("ACCOUNT", "—", "Not connected", Modifier.weight(1f))
-                SummaryTile("BALANCE", "—", "Broker data needed", Modifier.weight(1f))
-                SummaryTile("EQUITY", "—", "Broker data needed", Modifier.weight(1f))
-                SummaryTile("P/L TODAY", "—", "Not available", Modifier.weight(1f))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("isaac-account-summary")) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SummaryTile("ACCOUNT", "—", "Not connected", Modifier.weight(1f))
+                    SummaryTile("BALANCE", "—", "Broker data needed", Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SummaryTile("EQUITY", "—", "Broker data needed", Modifier.weight(1f))
+                    SummaryTile("P/L TODAY", "—", "Not available", Modifier.weight(1f))
+                }
             }
 
             if (selectedTab == "HOME" || selectedTab == "MARKETS") {
@@ -120,15 +127,15 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             }
 
             if (selectedTab == "HOME" || selectedTab == "STRATEGY") {
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Panel(Modifier.weight(1f)) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Panel(Modifier.testTag("isaac-market-analysis")) {
                         Text("MARKET ANALYSIS", color = AiBlue, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         InfoLine("H1 / H4 trend", "Awaiting data")
                         InfoLine("RSI / MACD", "Awaiting data")
                         InfoLine("ATR / Spread", "Awaiting data")
                         InfoLine("Signal", "NO TRADE", AiGold)
                     }
-                    Panel(Modifier.weight(1f)) {
+                    Panel(Modifier.testTag("isaac-trade-levels")) {
                         Text("TRADE LEVELS", color = AiGold, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         InfoLine("Entry", "—")
                         InfoLine("Stop Loss", "—")
@@ -161,22 +168,26 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             }
 
             if (selectedTab == "HOME" || selectedTab == "HISTORY") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Panel(Modifier.weight(1f)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Panel(Modifier.testTag("isaac-performance")) {
                         Text("PERFORMANCE", color = AiGold, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         InfoLine("Trades today", "—")
                         InfoLine("Win rate", "—")
                         InfoLine("Profit / loss", "—")
                     }
-                    Panel(Modifier.weight(1f)) {
+                    Panel(Modifier.testTag("isaac-open-positions")) {
                         Text("OPEN POSITIONS", color = AiBlue, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         Text("No broker connection", color = AiMuted, fontSize = 10.sp)
                         Text("Position data unavailable", color = AiMuted, fontSize = 9.sp)
                     }
                 }
-                Panel {
+                Panel(Modifier.testTag("isaac-account-protection")) {
                     Text("ACCOUNT PROTECTION", color = AiGold, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     Text("Daily limit and drawdown protection will display verified account values after connection.", color = AiMuted, fontSize = 10.sp)
+                }
+                Panel(Modifier.testTag("isaac-market-news")) {
+                    Text("MARKET NEWS", color = AiBlue, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text("News feed is not connected. Headlines and event risk will appear here after a verified source is configured.", color = AiMuted, fontSize = 10.sp)
                 }
             }
 
@@ -259,9 +270,9 @@ private fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScop
 @Composable
 private fun SummaryTile(title: String, value: String, detail: String, modifier: Modifier = Modifier) {
     Column(modifier.clip(RoundedCornerShape(8.dp)).background(AiPanel).padding(7.dp)) {
-        Text(title, color = AiMuted, fontSize = 7.sp, fontWeight = FontWeight.Bold)
-        Text(value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text(detail, color = AiMuted, fontSize = 7.sp, lineHeight = 9.sp)
+        Text(title, color = AiMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(detail, color = AiMuted, fontSize = 9.sp, lineHeight = 11.sp)
     }
 }
 
