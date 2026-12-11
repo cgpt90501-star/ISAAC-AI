@@ -124,6 +124,7 @@ fun IsaacApp() {
     var pendingMessageReplyText by remember { mutableStateOf("") }
     var selectedMessageMediaUri by remember { mutableStateOf("") }
     var pendingAppLaunch by remember { mutableStateOf<InstalledApp?>(null) }
+    var pendingAppLaunchUsesLauncherMode by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         IsaacMessageReaderStore.initialize(context)
         while (true) {
@@ -1123,9 +1124,37 @@ fun IsaacApp() {
         }
     }
 
+    // Launcher taps use Android ordinary activity navigation. This is separate from
+    // launchDiscoveredAppNow(), which retains Working Space adjacent-window behaviour.
+    fun launchLauncherAppNormally(app: InstalledApp): Boolean {
+        return try {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(app.packageName)
+                ?: Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    component = app.componentName
+                }
+            // Start from the host Activity without task/split-screen flags or bounds.
+            context.startActivity(launchIntent)
+            true
+        } catch (e: Exception) {
+            reply("There was a problem opening ${app.label}: ${e.localizedMessage ?: "Unknown error"}")
+            false
+        }
+    }
+
+    fun openLauncherAppNormally(app: InstalledApp): Boolean {
+        if (advancedWorkspaceSettings["ws_confirm_launch"] == true) {
+            pendingAppLaunch = app
+            pendingAppLaunchUsesLauncherMode = true
+            return true
+        }
+        return launchLauncherAppNormally(app)
+    }
+
     fun openDiscoveredApp(app: InstalledApp): Boolean {
         if (advancedWorkspaceSettings["ws_confirm_launch"] == true) {
             pendingAppLaunch = app
+            pendingAppLaunchUsesLauncherMode = false
             return true
         }
         return launchDiscoveredAppNow(app)
@@ -4031,7 +4060,7 @@ fun IsaacApp() {
             onVoiceCommand = {
                 if (launcherVoiceCommandsEnabled) requestIsaacVoiceInput(false)
             },
-            onLaunchApp = { openDiscoveredApp(it) },
+            onLaunchApp = { openLauncherAppNormally(it) },
             onBackToWorkspace = {
                 showIphoneLauncher = false
                 workspace = "HOME"
@@ -5122,17 +5151,20 @@ fun IsaacApp() {
     if (pendingAppLaunch != null) {
         val app = pendingAppLaunch!!
         AlertDialog(
-            onDismissRequest = { pendingAppLaunch = null },
+            onDismissRequest = { pendingAppLaunch = null; pendingAppLaunchUsesLauncherMode = false },
             title = { Text("Open ${app.label}?", color = Gold) },
             text = { Text("Allow MUTEBI ISAAC AI to open this installed application?", color = Color.White) },
             confirmButton = {
                 TextButton(onClick = {
+                    val useLauncherMode = pendingAppLaunchUsesLauncherMode
                     pendingAppLaunch = null
-                    launchDiscoveredAppNow(app)
+                    pendingAppLaunchUsesLauncherMode = false
+                    if (useLauncherMode) launchLauncherAppNormally(app)
+                    else launchDiscoveredAppNow(app)
                 }) { Text("OPEN", color = Gold) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingAppLaunch = null }) { Text("CANCEL", color = Color.LightGray) }
+                TextButton(onClick = { pendingAppLaunch = null; pendingAppLaunchUsesLauncherMode = false }) { Text("CANCEL", color = Color.LightGray) }
             },
             containerColor = Color(0xFF171717)
         )
