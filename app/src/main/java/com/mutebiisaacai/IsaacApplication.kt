@@ -227,42 +227,73 @@ fun IsaacApp() {
     var launcherStyle by remember {
         mutableStateOf(preferences.getString("working_space_launcher_style", "IPHONE") ?: "IPHONE")
     }
-    var launcherWallpaperUri by remember {
-        mutableStateOf(preferences.getString("iphone_launcher_wallpaper_uri", "") ?: "")
+    val launcherPreferencePrefix = launcherStyle.lowercase(Locale.ROOT) + "_launcher_"
+    var launcherWallpaperUri by remember(launcherStyle) {
+        mutableStateOf(
+            preferences.getString(
+                launcherPreferencePrefix + "wallpaper_uri",
+                if (launcherStyle == "IPHONE") preferences.getString("iphone_launcher_wallpaper_uri", "") else ""
+            ) ?: ""
+        )
     }
-    var launcherWallpaperPreset by remember {
-        mutableStateOf(preferences.getString("iphone_launcher_wallpaper_preset", "Aurora") ?: "Aurora")
+    var launcherWallpaperPreset by remember(launcherStyle) {
+        mutableStateOf(
+            preferences.getString(
+                launcherPreferencePrefix + "wallpaper_preset",
+                if (launcherStyle == "IPHONE") preferences.getString("iphone_launcher_wallpaper_preset", "Aurora") else "Aurora"
+            ) ?: "Aurora"
+        )
     }
-    var launcherScale by remember {
-        mutableFloatStateOf(preferences.getFloat("iphone_launcher_scale", 1f).coerceIn(0.82f, 1.24f))
+    var launcherScale by remember(launcherStyle) {
+        mutableFloatStateOf(
+            preferences.getFloat(
+                launcherPreferencePrefix + "scale",
+                if (launcherStyle == "IPHONE") preferences.getFloat("iphone_launcher_scale", 1f) else 1f
+            ).coerceIn(0.82f, 1.24f)
+        )
     }
-    var launcherColumns by remember {
-        mutableIntStateOf(preferences.getInt("iphone_launcher_columns", 4).coerceIn(4, 5))
+    var launcherColumns by remember(launcherStyle) {
+        mutableIntStateOf(
+            preferences.getInt(
+                launcherPreferencePrefix + "columns",
+                if (launcherStyle == "IPHONE") preferences.getInt("iphone_launcher_columns", 4) else 4
+            ).coerceIn(4, 5)
+        )
     }
-    var launcherVoiceCommandsEnabled by remember {
-        mutableStateOf(preferences.getBoolean("iphone_launcher_voice_enabled", true))
+    var launcherVoiceCommandsEnabled by remember(launcherStyle) {
+        mutableStateOf(
+            preferences.getBoolean(
+                launcherPreferencePrefix + "voice_enabled",
+                if (launcherStyle == "IPHONE") preferences.getBoolean("iphone_launcher_voice_enabled", true) else true
+            )
+        )
     }
-    var launcherVoiceCanOpenApps by remember {
-        mutableStateOf(preferences.getBoolean("iphone_launcher_voice_open_apps", true))
+    var launcherVoiceCanOpenApps by remember(launcherStyle) {
+        mutableStateOf(
+            preferences.getBoolean(
+                launcherPreferencePrefix + "voice_open_apps",
+                if (launcherStyle == "IPHONE") preferences.getBoolean("iphone_launcher_voice_open_apps", true) else true
+            )
+        )
     }
 
     LaunchedEffect(
+        launcherStyle,
         launcherWallpaperUri,
         launcherWallpaperPreset,
         launcherScale,
         launcherColumns,
         launcherVoiceCommandsEnabled,
-        launcherVoiceCanOpenApps,
-        launcherStyle
+        launcherVoiceCanOpenApps
     ) {
         preferences.edit()
             .putString("working_space_launcher_style", launcherStyle)
-            .putString("iphone_launcher_wallpaper_uri", launcherWallpaperUri)
-            .putString("iphone_launcher_wallpaper_preset", launcherWallpaperPreset)
-            .putFloat("iphone_launcher_scale", launcherScale)
-            .putInt("iphone_launcher_columns", launcherColumns)
-            .putBoolean("iphone_launcher_voice_enabled", launcherVoiceCommandsEnabled)
-            .putBoolean("iphone_launcher_voice_open_apps", launcherVoiceCanOpenApps)
+            .putString(launcherPreferencePrefix + "wallpaper_uri", launcherWallpaperUri)
+            .putString(launcherPreferencePrefix + "wallpaper_preset", launcherWallpaperPreset)
+            .putFloat(launcherPreferencePrefix + "scale", launcherScale)
+            .putInt(launcherPreferencePrefix + "columns", launcherColumns)
+            .putBoolean(launcherPreferencePrefix + "voice_enabled", launcherVoiceCommandsEnabled)
+            .putBoolean(launcherPreferencePrefix + "voice_open_apps", launcherVoiceCanOpenApps)
             .apply()
     }
 
