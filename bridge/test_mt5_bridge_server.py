@@ -1,22 +1,21 @@
 import unittest
 from mt5_bridge_server import validate_snapshot
 
+
 class SnapshotValidationTests(unittest.TestCase):
     def sample(self):
         return {
-            "symbol": "EURUSD",
-            "account_mode": "DEMO",
-            "timestamp_ms": 1_000_000,
-            "bid": 1.08500,
-            "ask": 1.08510,
-            "candles": [],
-            "observations": ["fresh"],
+            "symbol": "EURUSD", "account_mode": "DEMO",
+            "timestamp_ms": 1_000_000, "bid": 1.08500, "ask": 1.08510,
+            "candles": [], "observations": ["fresh"],
         }
 
-    def test_accepts_fresh_eurusd_demo_snapshot(self):
+    def test_accepts_fresh_eurusd_demo_snapshot_and_fails_closed_without_context(self):
         result = validate_snapshot(self.sample(), now_ms=1_000_500)
         self.assertEqual(result["symbol"], "EURUSD")
         self.assertEqual(result["account_mode"], "DEMO")
+        self.assertEqual(result["signal"]["label"], "NO TRADE")
+        self.assertIn("Strategy context is not yet published", result["signal"]["reason"])
 
     def test_builds_market_observation_lines_from_indicator_snapshot(self):
         data = self.sample()
@@ -48,9 +47,19 @@ class SnapshotValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_snapshot(self.sample(), now_ms=1_020_001)
 
+    def test_rejects_future_snapshot(self):
+        with self.assertRaises(ValueError):
+            validate_snapshot(self.sample(), now_ms=999_999)
+
     def test_rejects_ask_below_bid(self):
         data = self.sample()
         data["ask"] = 1.08490
+        with self.assertRaises(ValueError):
+            validate_snapshot(data, now_ms=1_000_500)
+
+    def test_rejects_boolean_quote(self):
+        data = self.sample()
+        data["bid"] = True
         with self.assertRaises(ValueError):
             validate_snapshot(data, now_ms=1_000_500)
 
@@ -59,6 +68,38 @@ class SnapshotValidationTests(unittest.TestCase):
         data["candles"] = [{}] * 61
         with self.assertRaises(ValueError):
             validate_snapshot(data, now_ms=1_000_500)
+
+    def test_rejects_invalid_candle_ohlc(self):
+        data = self.sample()
+        data["candles"] = [{"time": 999900, "open": 1.085, "high": 1.084,
+                            "low": 1.083, "close": 1.085}]
+        with self.assertRaises(ValueError):
+            validate_snapshot(data, now_ms=1_000_500)
+
+    def test_rejects_invalid_rsi(self):
+        data = self.sample()
+        data["indicators"] = {"rsi14_m15": 120}
+        with self.assertRaises(ValueError):
+            validate_snapshot(data, now_ms=1_000_500)
+
+    def test_rejects_nonfinite_indicator(self):
+        data = self.sample()
+        data["indicators"] = {"ema50_h1": float("nan")}
+        with self.assertRaises(ValueError):
+            validate_snapshot(data, now_ms=1_000_500)
+
+    def test_rejects_non_list_observations(self):
+        data = self.sample()
+        data["observations"] = "not-a-list"
+        with self.assertRaises(ValueError):
+            validate_snapshot(data, now_ms=1_000_500)
+
+    def test_publisher_signal_cannot_override_engine_no_trade(self):
+        data = self.sample()
+        data["signal"] = {"label": "BUY", "buy_score": 100, "sell_score": 0}
+        result = validate_snapshot(data, now_ms=1_000_500)
+        self.assertEqual(result["signal"]["label"], "NO TRADE")
+
 
 if __name__ == "__main__":
     unittest.main()
