@@ -33,6 +33,13 @@ class TradingDisplayInteractionTest {
         composeRule.waitForIdle()
     }
 
+    private fun waitForText(text: String, timeoutMillis: Long = 10_000L) {
+        composeRule.waitUntil(timeoutMillis) {
+            composeRule.onAllNodesWithText(text, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun mt5LoadsInsideUpperChartWorkspaceWithoutReplacingTradingDesk() {
         composeRule.waitForIdle()
@@ -44,14 +51,14 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("OPEN MT5 LOGIN IN THE WORKING SPACE").performClick()
         composeRule.onNodeWithText("01  ·  MT5 EURUSD WORKING SPACE").fetchSemanticsNode()
         composeRule.onNodeWithText("LOAD TERMINAL TO WORKING SPACE").performClick()
-        composeRule.onNodeWithText("MT5 IS IN THE WORKING SPACE").fetchSemanticsNode()
+        waitForText("MT5 IS IN THE WORKING SPACE")
         composeRule.onNodeWithText("ISAAC-AI  /  TRADING DESK").fetchSemanticsNode()
         composeRule.onNodeWithText("02  ·  ISAAC EYES — LIVE OBSERVATION").fetchSemanticsNode()
 
         // Starting Eyes with the terminal open must start terminal observation
         // without requiring a separate MT5 bridge configuration.
         composeRule.onNodeWithText("START OBSERVING", substring = true).performClick()
-        composeRule.onNodeWithText("OBSERVING MT5 TERMINAL").fetchSemanticsNode()
+        waitForText("OBSERVING MT5 TERMINAL")
         composeRule.onNodeWithText("STOP OBSERVING", substring = true).performClick()
 
         // Back changes the presentation only; the terminal stays open in the
@@ -59,7 +66,7 @@ class TradingDisplayInteractionTest {
         composeRule.runOnIdle {
             composeRule.activity.onBackPressedDispatcher.onBackPressed()
         }
-        composeRule.onNodeWithText("LOAD TERMINAL TO WORKING SPACE").fetchSemanticsNode()
+        waitForText("LOAD TERMINAL TO WORKING SPACE")
         composeRule.onNodeWithText("BACK").performClick()
     }
 
@@ -72,11 +79,13 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("⋮").performClick()
         composeRule.onNodeWithText("Trading bridge settings").performClick()
         composeRule.onNodeWithText("TRADING DISPLAY SETTINGS").fetchSemanticsNode()
-        composeRule.onNodeWithText("CANCEL").performClick()
+        waitForText("CANCEL")
+        composeRule.onNodeWithText("CANCEL", useUnmergedTree = true).performClick()
 
         // Start without a bridge must open settings, not pretend to monitor.
         composeRule.onNodeWithText("START OBSERVING", substring = true).performClick()
-        composeRule.onNodeWithText("CANCEL").performClick()
+        waitForText("CANCEL")
+        composeRule.onNodeWithText("CANCEL", useUnmergedTree = true).performClick()
 
         // Configure a test endpoint and token, then verify Start and Stop.
         composeRule.onNodeWithText("⋮").performClick()
