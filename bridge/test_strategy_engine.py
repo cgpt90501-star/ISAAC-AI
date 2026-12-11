@@ -37,6 +37,13 @@ class StrategyEngineTests(unittest.TestCase):
         del data["strategy_context"]["news_clear"]
         self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
 
+    def test_no_trade_does_not_publish_zero_scores(self):
+        data = self.snapshot()
+        data["strategy_context"]["news_clear"] = False
+        result = evaluate_eurusd(data, now_ms=1000500)
+        self.assertNotIn("buy_score", result)
+        self.assertNotIn("sell_score", result)
+
     def test_future_and_stale_data_rejected(self):
         data = self.snapshot()
         self.assertEqual(evaluate_eurusd(data, now_ms=999999)["label"], "NO TRADE")
@@ -78,11 +85,12 @@ class StrategyEngineTests(unittest.TestCase):
         self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
 
     def test_daily_weekly_and_drawdown_stops(self):
-        d = evaluate_account_risk(balance=1000, equity=960, day_start_equity=1000,
+        d = evaluate_account_risk(balance=1000, equity=890, day_start_equity=1000,
             week_start_equity=1000, peak_equity=1000, open_positions=0,
             trades_today=0, daily_losses=0, consecutive_losses=0)
         self.assertFalse(d.allowed)
         self.assertIn("Daily equity loss limit reached.", d.reasons)
+        self.assertIn("Weekly equity loss limit reached.", d.reasons)
         self.assertIn("Maximum equity drawdown reached.", d.reasons)
 
     def test_position_trade_and_loss_count_stops(self):
@@ -97,6 +105,12 @@ class StrategyEngineTests(unittest.TestCase):
             week_start_equity=1000, peak_equity=1000, open_positions=0,
             trades_today=1, daily_losses=0, consecutive_losses=0)
         self.assertTrue(d.allowed)
+
+    def test_invalid_risk_limits_rejected(self):
+        d = evaluate_account_risk(balance=1000, equity=1000, day_start_equity=1000,
+            week_start_equity=1000, peak_equity=1000, open_positions=0,
+            trades_today=0, daily_losses=0, consecutive_losses=0, max_positions=0)
+        self.assertFalse(d.allowed)
 
     def test_minimum_volume_that_breaches_risk_is_rejected(self):
         d = calculate_volume(equity=100, risk_percent=0.5, entry_price=1.1,
