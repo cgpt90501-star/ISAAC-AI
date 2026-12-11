@@ -36,7 +36,7 @@ string SerializeRates(MqlRates &rates[], const int count)
    for(int i = count - 1; i >= 0; i--)
    {
       if(i != count - 1) json += ",";
-      json += StringFormat("{\\"time\\":%I64d,\\"open\\":%s,\\"high\\":%s,\\"low\\":%s,\\"close\\":%s}",
+      json += StringFormat("{\"time\":%I64d,\"open\":%s,\"high\":%s,\"low\":%s,\"close\":%s}",
          (long)rates[i].time, DoubleToString(rates[i].open, _Digits),
          DoubleToString(rates[i].high, _Digits), DoubleToString(rates[i].low, _Digits),
          DoubleToString(rates[i].close, _Digits));
