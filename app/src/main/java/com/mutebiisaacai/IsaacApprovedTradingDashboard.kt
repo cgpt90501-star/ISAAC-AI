@@ -51,12 +51,23 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     val apiConnected = false
     val chartCandles: List<IsaacChartCandle> = emptyList()
     val tabs = listOf("HOME", "MARKETS", "STRATEGY", "HISTORY", "SETTINGS")
+    val dashboardScrollState = rememberScrollState()
+
+    // Selecting a destination takes the user to its content while the bottom
+    // navigation remains fixed and immediately available.
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == "HOME") {
+            dashboardScrollState.animateScrollTo(0)
+        } else {
+            dashboardScrollState.animateScrollTo(dashboardScrollState.maxValue)
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().background(AiBg).testTag("isaac-approved-trading-screen")
     ) {
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(dashboardScrollState)
                 .padding(horizontal = 5.dp, vertical = 5.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
