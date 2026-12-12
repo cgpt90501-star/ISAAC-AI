@@ -3,39 +3,70 @@
 Owner: Mutebi Isaac  
 Package: `com.mutebi.isaacai`
 
-This is a cleaned native Android/Kotlin + Jetpack Compose starter based on the code supplied in the chat.
+This repository contains the ISAAC-AI Android application, strategy/risk analysis foundations, Exness API adapters, and a separately deployable trusted-backend foundation.
 
-## What currently works in this starter
-- Black-and-gold Compose interface with the top workspace, chat panel and living-room panel.
-- Text input and Android speech-recognition intent (English Uganda locale requested; actual recognition depends on the phone's speech service).
-- Android Text-to-Speech using the device's selected English voice.
-- Lists launchable apps visible to Android and launches a selected real app in its own Android activity.
-- Opens Android Settings and the camera using Android intents.
-- Basic animated floating emoji character (not a 3D model).
+## Android application
+- Black-and-gold native Android/Jetpack Compose interface.
+- Approved Trading Display and strategy/risk analysis foundations.
+- The Android app does not contain Exness signing keys or broker API credentials.
+- The trading display must show unavailable/not connected when trusted backend data is absent.
 
-## What is NOT implemented yet
-- No connected online AI brain in the Android app yet.
-- No persistent long-term memory or database.
-- No true 3D character, facial animation or speech lip-sync.
-- No accessibility UI automation service.
-- No screen capture / screen reading.
-- No WhatsApp message sending.
-- Approved Trading Display and broker-neutral EURUSD strategy/risk analysis engine are included. The phone-native Exness API adapter, secure credential vault, and automated order execution are not yet implemented; no orders are submitted.
-- No autonomous background task engine.
+## Trading safety status
+- Strategy and risk modules are analysis primitives; they do not independently authorize a live order.
+- Exness signed read-only and trading transport primitives exist.
+- The execution journal persists intent and broker-operation correlation.
+- A minimal authenticated backend status API is now included in `backend/`.
+- The backend has **no order-placement route** and explicitly reports automated trading disabled.
+- Broker account information does not independently prove DEMO mode. An operator must verify the account in Exness Personal Area and configure the matching `EXN_DEMO_ACCOUNT_ID` only in the trusted backend environment.
+- Market data, economic-news clearance, approved maximum slippage, complete execution coordinator, broker reconciliation and Android-to-backend integration are not yet verified end-to-end.
+- No orders are submitted by this status service. DEMO-only policy remains mandatory; live trading is not supported.
 
-Do not treat this starter as a completed autonomous assistant or a trading system. It cannot place trades.
+## Trusted backend setup
+Use a private server or approved hosting environment. Do not deploy until you have reviewed the security requirements.
 
-## Build
-Use JDK 17 and Android SDK Platform 35. Open this folder in Android Studio and let Gradle sync, then run:
+Install dependencies:
+`python -m pip install -r backend/requirements.txt`
+
+Required environment variables, configured only in the backend's secret manager:
+- `ISAAC_BACKEND_BEARER_TOKEN`: a randomly generated secret with at least 32 characters.
+- `EXN_API_KEY`: Exness API key.
+- `EXN_PRIVATE_KEY`: Exness Ed25519 private key (PEM or supported Exness key format).
+- `EXN_ACCOUNT_ID`: account ID used by the Exness API.
+- `EXN_DEMO_ACCOUNT_ID`: same ID, only after the operator manually confirms it is a DEMO account in Exness Personal Area.
+- `EXN_DISCOVERY_BASE_URL`: official Exness HTTPS discovery origin.
+
+Run locally for development only:
+`uvicorn backend.app:app --host 127.0.0.1 --port 8000`
+
+The backend exposes `/health` and authenticated `/v1/status` only. It disables interactive API documentation and does not expose trading mutations. Production deployment must use HTTPS at a trusted reverse proxy, restrict network access, use managed secrets, and add monitoring/backup controls. Never put credentials in Android, GitHub source, chat, logs or screenshots.
+
+A successful backend configuration check is not proof that the broker is reachable, that the account is DEMO, or that automated trading is ready.
+
+## Tests
+Run:
+`python -m unittest discover -s strategy -p "test_*.py"`  
+`python -m unittest discover -s execution -p "test_*.py"`  
+`python -m unittest discover -s exness_api -p "test_*.py"`  
+`python -m pip install -r backend/requirements.txt`  
+`python -m unittest discover -s backend -p "test_*.py"`
+
+## Android build
+Use JDK 17 and Android SDK Platform 35. Run:
 `gradle assembleDebug`
 
 APK output:
 `app/build/outputs/apk/debug/app-debug.apk`
 
-If using a cloud CI service, connect this repository and configure the Android build command as `gradle assembleDebug`, with artifact path `app/build/outputs/apk/debug/app-debug.apk`. A CI provider may require a Gradle wrapper; if so, generate/commit the wrapper from Android Studio (`gradle wrapper`) before running the cloud build.
+The existing GitHub Actions workflow `Build ISAAC APK` builds the debug APK and uploads it as `ISAAC-APK` only when all required build and test steps succeed.
 
-## Before publishing
-- Add a proper launcher icon and privacy policy.
-- Add runtime permission handling and user-facing explanations for microphone/camera features.
-- Test on the actual target phone.
-- Do not put an OpenAI API key in the Android app. Keep it on a secure HTTPS backend.
+## Before enabling any automated DEMO orders
+1. Manually verify the DEMO account ID in Exness Personal Area.
+2. Configure API credentials and the account binding in a trusted secret manager.
+3. Deploy the backend behind HTTPS with access controls.
+4. Connect authenticated market data and independently sourced economic-news calendar data.
+5. Agree and encode a maximum spread/slippage policy and the exact two-target allocation.
+6. Complete and test the independent preflight/execution coordinator, including durable idempotency, ACK/event correlation, fill confirmation, SL/TP verification, close management and restart reconciliation.
+7. Connect the Android dashboard to the authenticated backend without exposing secrets.
+8. Test on the target Samsung device and keep live trading disabled.
+
+Until every gate is independently verified, the correct system decision is **NO TRADE**.
