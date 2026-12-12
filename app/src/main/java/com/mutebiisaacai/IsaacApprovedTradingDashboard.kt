@@ -383,6 +383,7 @@ private fun TradingTabContent(selectedTab: String) {
                     InfoLine("Risk per trade", "1% maximum")
                     InfoLine("Maximum trades per day", "3")
                     InfoLine("Daily loss stop", "−3%")
+                    InfoLine("Daily profit stop", "+4%")
                     InfoLine("Daily loss count stop", "2 losses")
                     InfoLine("Weekly loss stop", "−6%")
                     InfoLine("Consecutive-loss stop", "4 losses")
