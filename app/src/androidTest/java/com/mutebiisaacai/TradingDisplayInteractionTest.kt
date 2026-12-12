@@ -62,6 +62,26 @@ class TradingDisplayInteractionTest {
     }
 
     @Test
+    fun secondaryPanelsRouteToTheirIntendedSections() {
+        renderDashboard()
+
+        composeRule.onNodeWithTag("isaac-risk-control").performClick()
+        composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("isaac-account-protection").performClick()
+        composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("isaac-market-news").performClick()
+        composeRule.onNodeWithText("MARKETS · EURUSD").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("isaac-open-positions").performClick()
+        composeRule.onNodeWithText("HISTORY · CLOSED TRADES").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("isaac-notifications").performClick()
+        composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun settingsAndBottomNavigationRemainAvailable() {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
