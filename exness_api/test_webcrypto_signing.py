@@ -21,9 +21,9 @@ class WorkerEd25519MaterialTests(unittest.TestCase):
     def test_pkcs8_pem_extracts_seed(self):
         prefix = bytes.fromhex("302e020100300506032b657004220420")
         pem = (
-            "-----BEGIN PRIVATE KEY-----\\n"
+            "-----BEGIN PRIVATE KEY-----\n"
             + base64.b64encode(prefix + self.SEED).decode("ascii")
-            + "\\n-----END PRIVATE KEY-----"
+            + "\n-----END PRIVATE KEY-----"
         )
         seed, public = _extract_ed25519_material(pem)
         self.assertEqual(seed, self.SEED)
