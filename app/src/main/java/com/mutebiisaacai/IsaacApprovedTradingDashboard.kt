@@ -86,7 +86,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     Text("SMART TRADING ROBOT", color = Color.White, fontSize = 7.sp, maxLines = 1)
                 }
                 HeaderMetric("●", if (apiConnected) "Connected" else "NOT CONNECTED", "Exness API", if (apiConnected) AiGreen else AiGold, Modifier.weight(1f))
-                HeaderMetric("♟", "DEMO", "Account", AiCyan, Modifier.weight(.75f))
+                HeaderMetric("♟", "DEMO ONLY", "Trading policy", AiCyan, Modifier.weight(.75f))
                 HeaderMetric("$", "—", "Balance", Color.White, Modifier.weight(.75f))
                 HeaderMetric("▥", "—", "Equity", Color.White, Modifier.weight(.75f))
                 HeaderMetric("▲", "—", "P/L Today", AiGreen, Modifier.weight(.75f))
@@ -155,7 +155,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("━ EMA 21   ━ EMA 55   ━ EMA 200", color = AiMuted, fontSize = 7.sp)
+                        Text("━ EMA 50   ━ EMA 200", color = AiMuted, fontSize = 7.sp)
                         Text("Spread: —", color = AiGold, fontSize = 7.sp)
                     }
                 }
@@ -207,7 +207,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     Text("Protection locked", color = AiGold, fontSize = 7.sp)
                 }
                 NeonPanel(Modifier.weight(1f).testTag("isaac-robot-controls"), contentPadding = 5.dp) {
-                    PanelTitle("ROBOT CONTROL", AiGold)
+                    PanelTitle("MONITOR CONTROLS · LOCAL", AiGold)
                     RobotButton("▶ START", AiGreen, "isaac-monitor-start") {
                         if (emergencyLock || !apiConnected) {
                             robotMessage = if (emergencyLock) "Emergency lock active" else "Cannot start: verified feed unavailable"
@@ -254,7 +254,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 }
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "HISTORY" }.testTag("isaac-open-positions"), contentPadding = 6.dp) {
                     PanelTitle("OPEN POSITIONS", AiCyan)
-                    Text("0", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                    Text("—", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
                     Text("No verified positions", color = AiMuted, fontSize = 7.sp)
                 }
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "SETTINGS" }.testTag("isaac-account-protection"), contentPadding = 6.dp) {
@@ -271,30 +271,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             }
 
             if (selectedTab != "HOME") {
-                NeonPanel(Modifier.fillMaxWidth().testTag("isaac-selected-tab-content")) {
-                    Text(
-                        when (selectedTab) {
-                            "MARKETS" -> "MARKETS · EURUSD"
-                            "STRATEGY" -> "STRATEGY · SIGNAL EVIDENCE"
-                            "HISTORY" -> "HISTORY · CLOSED TRADES"
-                            else -> "SETTINGS · CONNECTION & SECURITY"
-                        },
-                        color = AiCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        when (selectedTab) {
-                            "MARKETS" -> "Market data will populate when the verified broker feed is connected."
-                            "STRATEGY" -> "EMA 21/55/200, RSI, MACD, ATR and risk checks remain fail-closed until validated data is available."
-                            "HISTORY" -> "No verified trade history is available."
-                            else -> "Exness API: not connected. Signing service: not configured. Private signing keys must remain on a trusted server. Trading is disabled."
-                        },
-                        color = AiMuted, fontSize = 9.sp
-                    )
-                    if (selectedTab == "SETTINGS") {
-                        InfoLine("Trading mode", "DEMO ONLY during development")
-                        InfoLine("Order permission", "Disabled", AiRed)
-                    }
-                }
+                TradingTabContent(selectedTab)
             }
 
             Text(robotMessage, Modifier.fillMaxWidth().testTag("isaac-robot-status"), color = AiMuted, fontSize = 8.sp)
@@ -326,6 +303,87 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 ) {
                     Text(when (tab) { "HOME" -> "⌂"; "MARKETS" -> "▥"; "STRATEGY" -> "♧"; "HISTORY" -> "◷"; else -> "⚙" }, color = if (selectedTab == tab) AiGold else AiCyan, fontSize = 16.sp)
                     Text(tab, color = if (selectedTab == tab) Color.White else AiMuted, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun TradingTabContent(selectedTab: String) {
+    Column(Modifier.fillMaxWidth().testTag("isaac-tab-page-$selectedTab"), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        when (selectedTab) {
+            "MARKETS" -> {
+                NeonPanel(Modifier.fillMaxWidth()) {
+                    Text("MARKETS · EURUSD", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("MARKET DATA: NOT CONNECTED", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    InfoLine("Live bid / ask", "Unavailable")
+                    InfoLine("Verified candle history", "Unavailable")
+                    InfoLine("Spread", "Unavailable")
+                    InfoLine("Selected chart timeframe", "Displayed on Home")
+                    Text("No chart prices or candles are fabricated. New entries remain blocked until a fresh, authenticated Exness feed is verified.", color = AiMuted, fontSize = 10.sp)
+                    Text("CURRENT DECISION: NO TRADE", color = AiRed, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                }
+                NeonPanel(Modifier.fillMaxWidth()) {
+                    Text("MARKET NEWS & SESSION FILTER", color = AiCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    InfoLine("Economic calendar", "Not connected")
+                    InfoLine("News clearance", "Not verified")
+                    InfoLine("Session validation", "Not connected")
+                    Text("The bot must stand aside whenever news or session evidence is missing or stale.", color = AiMuted, fontSize = 10.sp)
+                }
+            }
+            "STRATEGY" -> {
+                NeonPanel(Modifier.fillMaxWidth()) {
+                    Text("APPROVED EURUSD BASELINE", color = AiGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    InfoLine("Entry timeframe", "M15")
+                    InfoLine("Trend confirmation", "H1 + H4")
+                    InfoLine("Trend indicators", "EMA 50 / EMA 200")
+                    InfoLine("Momentum filter", "RSI 14")
+                    InfoLine("Price structure", "H1 support / resistance")
+                    InfoLine("Entry confirmation", "M15 engulfing / pin bar")
+                    InfoLine("Trade direction", "Only with confirmed trend")
+                    Text("London and New York sessions only for the approved baseline. Asian-session entries are excluded.", color = AiMuted, fontSize = 10.sp)
+                }
+                NeonPanel(Modifier.fillMaxWidth()) {
+                    Text("AUTOMATION RELEASE GATES", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    InfoLine("Authenticated broker feed", "Missing")
+                    InfoLine("Objective structure / retest evidence", "Incomplete")
+                    InfoLine("News clearance", "Missing")
+                    InfoLine("Broker-specific risk preflight", "Not verified")
+                    InfoLine("Order execution", "Disabled")
+                    Text("A missing mandatory condition means NO TRADE. Synthetic tests are not proof of a profitable or live-ready strategy.", color = AiRed, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            "HISTORY" -> {
+                NeonPanel(Modifier.fillMaxWidth()) {
+                    Text("HISTORY · BROKER-VERIFIED RECORDS", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("No verified broker trade history is available because the Exness account connection is not established.", color = AiMuted, fontSize = 10.sp)
+                    Text("This screen will show only broker-confirmed orders, fills, position changes and closed deals. It will not invent trades or performance figures.", color = AiMuted, fontSize = 10.sp)
+                    InfoLine("Verified trade records", "Unavailable")
+                    InfoLine("Performance calculations", "Unavailable")
+                }
+            }
+            "SETTINGS" -> {
+                NeonPanel(Modifier.fillMaxWidth()) {
+                    Text("CONNECTION & SECURITY", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    InfoLine("Exness API", "Not connected")
+                    InfoLine("Account eligibility", "Not verified")
+                    InfoLine("Signing service", "Not configured")
+                    InfoLine("Order permission", "DISABLED")
+                    InfoLine("Development mode", "DEMO ONLY")
+                    Text("Exness requires signing secrets to remain outside mobile and browser code. The approved phone-only requirement conflicts with that security boundary, so authentication and order execution must remain disabled until a compliant architecture is approved.", color = AiMuted, fontSize = 10.sp)
+                }
+                NeonPanel(Modifier.fillMaxWidth()) {
+                    Text("ACCOUNT PROTECTION POLICY", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    InfoLine("Risk per trade", "1% maximum")
+                    InfoLine("Maximum trades per day", "3")
+                    InfoLine("Daily loss stop", "−3%")
+                    InfoLine("Daily loss count stop", "2 losses")
+                    InfoLine("Weekly loss stop", "−6%")
+                    InfoLine("Consecutive-loss stop", "4 losses")
+                    InfoLine("Martingale / grid", "OFF")
+                    Text("Account protection overrides every strategy signal. These are policy limits, not live account readings.", color = AiMuted, fontSize = 10.sp)
                 }
             }
         }
