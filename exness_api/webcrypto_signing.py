@@ -38,7 +38,7 @@ def _extract_ed25519_material(value: str) -> tuple[bytes, bytes | None]:
         "-----END PRIVATE KEY-----"
     )
     try:
-        der = base64.b64decode(re.sub(r"\\s+", "", body), validate=True)
+        der = base64.b64decode(re.sub(r"\s+", "", body), validate=True)
     except (ValueError, base64.binascii.Error):
         raise ValueError("Ed25519 PKCS#8 key encoding is invalid.") from None
     if len(der) != len(_PKCS8_ED25519_PREFIX) + 32 or not der.startswith(
