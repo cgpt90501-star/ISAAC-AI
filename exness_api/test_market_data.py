@@ -51,6 +51,43 @@ class ExnessMarketDataTests(unittest.TestCase):
         with self.assertRaises(MarketDataValidationError):
             ExnessMarketData(bad).read_instruments()
 
+    def test_read_instrument_conditions_validates_account_specific_rules(self):
+        conditions = {
+            "instrument": "EURUSD", "point_digits": 5, "trade_mode": "enabled",
+            "volume_min": "0.01", "volume_max": "100", "volume_step": "0.01",
+            "trade_sessions": [{"trade_mode": "enabled"}],
+        }
+        client = FakeClient([conditions])
+        self.assertEqual(ExnessMarketData(client).read_instrument_conditions("EURUSD"), conditions)
+        self.assertIn("/instruments/EURUSD/conditions", client.paths[0])
+
+    def test_instrument_conditions_fail_closed_on_mismatch_or_partial_volume_rules(self):
+        api = ExnessMarketData(FakeClient([{
+            "instrument": "GBPUSD", "point_digits": 5, "trade_mode": "enabled"
+        }]))
+        with self.assertRaises(MarketDataValidationError):
+            api.read_instrument_conditions("EURUSD")
+
+        api = ExnessMarketData(FakeClient([{
+            "instrument": "EURUSD", "point_digits": 5, "trade_mode": "enabled",
+            "volume_min": "0.01", "volume_max": "100"
+        }]))
+        with self.assertRaises(MarketDataValidationError):
+            api.read_instrument_conditions("EURUSD")
+
+    def test_instrument_conditions_reject_invalid_volume_and_precision(self):
+        for patch in (
+            {"volume_min": "0", "volume_max": "100", "volume_step": "0.01"},
+            {"volume_min": "0.1", "volume_max": "0.01", "volume_step": "0.01"},
+            {"point_digits": True},
+            {"trade_mode": "unknown"},
+        ):
+            base = {"instrument": "EURUSD", "point_digits": 5, "trade_mode": "enabled",
+                    "volume_min": "0.01", "volume_max": "100", "volume_step": "0.01"}
+            base.update(patch)
+            with self.assertRaises(MarketDataValidationError):
+                ExnessMarketData(FakeClient([base])).read_instrument_conditions("EURUSD")
+
     def test_candle_request_uses_dynamic_limit_and_escaped_query(self):
         limits = {"methods": [
             {"path": "/v1/market-data/accounts/:account_id/candles",
