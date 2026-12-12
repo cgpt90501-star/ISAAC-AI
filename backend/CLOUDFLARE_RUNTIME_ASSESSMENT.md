@@ -49,7 +49,7 @@ Official references:
 ## Proposed safe adaptation path
 
 1. Keep the Python FastAPI Worker limited to authenticated app/status endpoints until runtime smoke tests pass.
-2. Add a Workers-native REST transport using the supported Fetch API; verify exact Exness signing, response validation, timeout and error behavior.
+2. Validate the async HTTPX adapter against Cloudflare's actual local/runtime execution environment, then perform a controlled read-only Exness discovery/account smoke test only after credentials are securely configured. The existing CI dry-run and mocked tests are not substitutes for either check.
 3. Prototype a Durable Object for persistent state and broker WebSocket handling using the Workers WebSocket APIs. Do not use the current synchronous `websocket-client` transport there.
 4. Store only non-secret execution state in Durable Object SQLite. Keep signing material in Cloudflare secrets; never commit credentials or put them in Android.
 5. On every socket reconnect, missed event, runtime restart or uncertain response, pause strategy and obtain a fresh validated Exness REST snapshot before resuming.
