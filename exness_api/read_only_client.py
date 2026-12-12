@@ -18,15 +18,18 @@ from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import urlsplit
 
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
 
 Transport = Callable[[str, str, dict[str, str], bytes | None, float], bytes]
 
 
 class ExnessApiError(RuntimeError):
     """Sanitized API/transport failure; never includes credentials or signatures."""
+
+
+@dataclass(frozen=True)
+class WorkerPrivateKeyMaterial:
+    """Opaque private-key text retained only in the trusted Worker isolate."""
+    material: str
 
 
 def _b64url(raw: bytes) -> str:
@@ -41,8 +44,25 @@ def _https_origin(value: str) -> str:
     return f"https://{parsed.netloc}"
 
 
-def _load_private_key(value: str) -> Ed25519PrivateKey:
+def _load_private_key(value: str):
+    """Load locally with cryptography, but defer signing to Web Crypto in Pyodide."""
     value = value.strip()
+    if not value:
+        raise ValueError("An Ed25519 private key is required.")
+    try:
+        import js
+        is_worker_runtime = hasattr(js, "crypto") and hasattr(js.crypto, "subtle")
+    except ImportError:
+        is_worker_runtime = False
+
+    if is_worker_runtime:
+        from exness_api.webcrypto_signing import _extract_ed25519_material
+        _extract_ed25519_material(value)  # Validate encoding before accepting config.
+        return WorkerPrivateKeyMaterial(value)
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
     if value.startswith("-----BEGIN PRIVATE KEY-----"):
         key = serialization.load_pem_private_key(value.encode("utf-8"), password=None)
         if not isinstance(key, Ed25519PrivateKey):
@@ -63,7 +83,7 @@ def _load_private_key(value: str) -> Ed25519PrivateKey:
 @dataclass(frozen=True)
 class ExnessReadOnlyConfig:
     api_key: str
-    private_key: Ed25519PrivateKey
+    private_key: object
     account_id: str
     discovery_base_url: str
     timeout_seconds: float = 15.0
@@ -82,9 +102,11 @@ class ExnessReadOnlyConfig:
         return cls(api_key, _load_private_key(private_text), account_id, _https_origin(gateway))
 
 
-def signed_get_headers(api_key: str, private_key: Ed25519PrivateKey,
+def signed_get_headers(api_key: str, private_key: object,
                        path_with_query: str, timestamp_ms: int | None = None) -> dict[str, str]:
-    """Create a fresh signature over the exact method/path/body metadata."""
+    """Create a fresh local-CPython signature over exact request metadata."""
+    if isinstance(private_key, WorkerPrivateKeyMaterial):
+        raise ExnessApiError("Worker signing is asynchronous; use the async Exness client.")
     if not path_with_query.startswith("/") or "#" in path_with_query:
         raise ValueError("A request path beginning with / is required.")
     timestamp = timestamp_ms if timestamp_ms is not None else time.time_ns() // 1_000_000
@@ -125,7 +147,6 @@ def _https_transport(method: str, url: str, headers: dict[str, str],
                 raise ExnessApiError(f"Exness returned HTTP {response.status}.")
             return response.read()
     except urllib.error.HTTPError as exc:
-        # Do not surface response bodies, request headers, URLs or signature material.
         raise ExnessApiError(f"Exness request failed with HTTP {exc.code}.") from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise ExnessApiError("Exness request failed or timed out; reconcile before retrying.") from None
@@ -167,7 +188,4 @@ class ExnessReadOnlyClient:
     def read_account(self) -> dict:
         host = self._access_point or self.discover_access_point()
         path = f"/v1/configuration/accounts/{self.config.account_id}/account"
-        result = self._get_json(host, path)
-        # Return broker response to the trusted service caller; caller must redact
-        # sensitive fields before publishing any state to the Android client.
-        return result
+        return self._get_json(host, path)
