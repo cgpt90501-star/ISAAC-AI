@@ -1,14 +1,13 @@
 # Exness API read-only adapter
 
-This is the first server-side Exness integration slice. It implements the
-official Ed25519 signed GET flow for account Access Point discovery and account
-readback. It has **no order-placement methods**.
+This is a server-side Exness integration slice. It implements official signed
+GET access-point discovery, account readback, current account limits,
+available instrument names, and validated historical candle reads.
 
 ## Run only in a trusted backend
 
-Do not package this module in the Android APK. Exness explicitly prohibits
-exposing signing secrets in mobile apps, browser code, public repositories or
-client-side scripts. Store credentials in the selected backend's secret manager
+Do not package this module or its signing key in the Android APK. Exness
+signing secrets must remain server-side. Store credentials in a secret manager
 or protected runtime environment; never paste them into ChatGPT or commit them.
 
 Required environment:
@@ -17,23 +16,35 @@ Required environment:
 - `EXN_ACCOUNT_ID`
 - `EXN_DISCOVERY_BASE_URL` (HTTPS Gateway host from the Exness DNS widget)
 
-Run the read-only smoke test from a secured backend environment after the
-account and key scopes have been confirmed:
+Install dependencies and run tests:
 
 ```bash
 python -m pip install -r exness_api/requirements.txt
-python -m exness_api.read_account
+python -m unittest exness_api.test_read_only_client exness_api.test_market_data
 ```
 
-The account response must be redacted before any data is sent to the Android
-client. Do not log signed headers, keys, tokens, or raw credential-bearing
-responses.
+Use `ExnessMarketData(client)` for read-only market data:
+- `read_limits()` returns the broker's current account-specific limits.
+- `read_instruments()` returns and validates available instrument names.
+- `read_candles(...)` validates parameters and reads the candle limit from
+  the account limits endpoint before making a request. If that limit is absent,
+  malformed, or exceeded, the request is refused. Candle times must be
+  timezone-aware ISO-8601 values. Returned candle timestamps and OHLC values
+  are validated before use.
+
+The broker's limit schema is searched only for the REST operation whose path
+ends in `/candles`; no local default is substituted. The returned candle
+history is ascending and validated for strictly increasing timestamps.
 
 ## Deliberate limitations
 
-- Only signed GET access-point discovery and account readback are implemented.
-- No WebSocket stream, historical candles, order creation, order modification,
-  order cancellation, or position management is implemented here.
-- No account eligibility is assumed; the user must verify the exact account
-  and permissions in Exness Personal Area.
-- No request should be sent until the service is deployed in a trusted backend.
+- Read-only REST operations only. No order placement, modification,
+  cancellation, or position management exists.
+- No WebSocket client is implemented in this slice.
+- No session/news gate is enabled by this module; strategy must remain
+  NO TRADE until those independent evidence sources are implemented.
+- No account eligibility is assumed. Verify the exact Exness account platform
+  and API permissions in the Exness Personal Area.
+- Do not send requests until the service is deployed in a trusted backend.
+- Redact account responses before publishing any state to Android; do not log
+  signed headers, keys, tokens, or raw credential-bearing responses.
