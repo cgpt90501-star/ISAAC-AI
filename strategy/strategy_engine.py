@@ -236,6 +236,39 @@ def calculate_volume(*, equity: float, risk_percent: float, entry_price: float,
     return VolumeDecision(True, volume, risk_amount, estimated_loss, "Risk-compliant volume calculated; no order was sent.")
 
 
+def _ema(values: list[float], period: int) -> float | None:
+    """SMA-seeded EMA over chronological values; requires a complete period."""
+    if (not isinstance(period, int) or isinstance(period, bool) or period <= 0
+            or len(values) < period
+            or any(not _finite_number(v) for v in values)):
+        return None
+    result = sum(values[:period]) / period
+    alpha = 2.0 / (period + 1.0)
+    for value in values[period:]:
+        result = alpha * value + (1.0 - alpha) * result
+    return result
+
+
+def _rsi(values: list[float], period: int = 14) -> float | None:
+    """Wilder RSI over chronological closes, without using an open candle."""
+    if (not isinstance(period, int) or isinstance(period, bool) or period <= 0
+            or len(values) < period + 1
+            or any(not _finite_number(v) for v in values)):
+        return None
+    changes = [values[i] - values[i - 1] for i in range(1, len(values))]
+    gains = [max(change, 0.0) for change in changes]
+    losses = [max(-change, 0.0) for change in changes]
+    average_gain = sum(gains[:period]) / period
+    average_loss = sum(losses[:period]) / period
+    for gain, loss in zip(gains[period:], losses[period:]):
+        average_gain = (average_gain * (period - 1) + gain) / period
+        average_loss = (average_loss * (period - 1) + loss) / period
+    if average_loss == 0:
+        return 100.0 if average_gain > 0 else 50.0
+    relative_strength = average_gain / average_loss
+    return 100.0 - (100.0 / (1.0 + relative_strength))
+
+
 def _swing_points(candles: list[dict], field: str) -> list[tuple[int, float]]:
     points = []
     for index in range(2, len(candles) - 2):
@@ -270,22 +303,40 @@ def _m15_pattern(previous: dict, current: dict) -> str:
 def derive_strategy_context(snapshot: dict) -> dict:
     """Derive technical context from verified closed broker candles; external gates fail closed."""
     m15, h1, h4 = snapshot.get("candles"), snapshot.get("candles_h1"), snapshot.get("candles_h4")
-    indicators = snapshot.get("indicators")
-    if not all(isinstance(x, list) and len(x) >= 10 for x in (m15, h1, h4)):
+    # Indicators are derived locally from broker candles. A caller must explicitly
+    # attest that all supplied bars are closed; a forming candle can repaint a signal.
+    if snapshot.get("candles_closed") is not True:
         return {}
-    if not isinstance(indicators, dict):
-        return {}
-    keys = ("ema50_h1", "ema200_h1", "ema50_h4", "ema200_h4", "rsi14_m15")
-    if any(not _finite_number(indicators.get(k)) for k in keys):
-        return {}
-    if not 0 <= float(indicators["rsi14_m15"]) <= 100:
+    if not (isinstance(m15, list) and len(m15) >= 15
+            and isinstance(h1, list) and len(h1) >= 200
+            and isinstance(h4, list) and len(h4) >= 200):
         return {}
     for candles in (m15, h1, h4):
-        times = [c.get("time") for c in candles]
-        if any(not isinstance(t, int) or isinstance(t, bool) or t <= 0 for t in times):
+        times = [c.get("time") if isinstance(c, dict) else None for c in candles]
+        if any(not isinstance(ts, int) or isinstance(ts, bool) or ts <= 0 for ts in times):
             return {}
         if any(b <= a for a, b in zip(times, times[1:])):
             return {}
+        for candle in candles:
+            values = [candle.get(k) for k in ("open", "high", "low", "close")]
+            if not all(_finite_number(v) and v > 0 for v in values):
+                return {}
+            op, hi, lo, cl = values
+            if hi < max(op, cl, lo) or lo > min(op, cl, hi):
+                return {}
+
+    ema50_h1 = _ema([float(c["close"]) for c in h1], 50)
+    ema200_h1 = _ema([float(c["close"]) for c in h1], 200)
+    ema50_h4 = _ema([float(c["close"]) for c in h4], 50)
+    ema200_h4 = _ema([float(c["close"]) for c in h4], 200)
+    rsi14_m15 = _rsi([float(c["close"]) for c in m15], 14)
+    if any(v is None or not _finite_number(v) for v in
+           (ema50_h1, ema200_h1, ema50_h4, ema200_h4, rsi14_m15)):
+        return {}
+    tick_bid, tick_ask = snapshot.get("bid"), snapshot.get("ask")
+    if (not _finite_number(tick_bid) or not _finite_number(tick_ask)
+            or tick_bid <= 0 or tick_ask < tick_bid):
+        return {}
 
     highs, lows = _swing_points(h1, "high"), _swing_points(h1, "low")
     structure = "UNKNOWN"
@@ -310,14 +361,14 @@ def derive_strategy_context(snapshot: dict) -> dict:
                    float(retest_a["close"]) < support and float(retest_b["close"]) < support)
     retest = buy_retest or sell_retest
     if not retest: pattern = "NONE"
-    ema50 = float(indicators["ema50_h1"])
+    ema50 = float(ema50_h1)
     return {
         "h1_close": float(h1[-1]["close"]), "h4_close": float(h4[-1]["close"]),
-        "ema50_h1": ema50, "ema200_h1": float(indicators["ema200_h1"]),
-        "ema50_h4": float(indicators["ema50_h4"]), "ema200_h4": float(indicators["ema200_h4"]),
+        "ema50_h1": ema50, "ema200_h1": float(ema200_h1),
+        "ema50_h4": float(ema50_h4), "ema200_h4": float(ema200_h4),
         "h1_structure": structure, "h1_resistance": resistance, "h1_support": support,
         "m15_breakout_close": breakout, "m15_retest_holds": retest, "m15_pattern": pattern,
-        "rsi14_m15": float(indicators["rsi14_m15"]),
+        "rsi14_m15": float(rsi14_m15),
         "distance_from_ema50_pips": abs(float(m15[-1]["close"]) - ema50) / PIP,
         "spread_pips": (float(snapshot["ask"]) - float(snapshot["bid"])) / PIP,
         # No DST-aware session feed, authenticated economic calendar, or broker preflight yet.

@@ -16,6 +16,34 @@ class StrategyEngineTests(unittest.TestCase):
                     "spread_pips": 1.2, "session_allowed": True, "news_clear": True,
                     "data_quality_ok": True, "execution_price_valid": True}}
 
+    def test_internal_ema_and_wilder_rsi_calculations(self):
+        from strategy_engine import _ema, _rsi
+        self.assertAlmostEqual(_ema([1.0, 2.0, 3.0], 2), 2.5)
+        self.assertEqual(_rsi([float(i) for i in range(15)], 14), 100.0)
+        self.assertEqual(_rsi([1.0] * 15, 14), 50.0)
+        self.assertIsNone(_ema([1.0], 200))
+        self.assertIsNone(_rsi([1.0] * 14, 14))
+
+    def test_strategy_context_requires_attested_closed_candles_and_derives_indicators(self):
+        from strategy_engine import derive_strategy_context
+        def candles(count, offset=0):
+            rows = []
+            for i in range(count):
+                close = 1.0 + offset + i * 0.00001
+                rows.append({"time": 1700000000 + i * 60, "open": close - 0.00002,
+                    "high": close + 0.00005, "low": close - 0.00005, "close": close})
+            return rows
+        snapshot = {"candles": candles(20), "candles_h1": candles(205, 0.01),
+            "candles_h4": candles(205, 0.02), "candles_closed": True,
+            "bid": 1.0001, "ask": 1.0002}
+        context = derive_strategy_context(snapshot)
+        self.assertIn("ema200_h1", context)
+        self.assertIn("ema200_h4", context)
+        self.assertIn("rsi14_m15", context)
+        self.assertEqual(context["rsi14_m15"], 100.0)
+        snapshot["candles_closed"] = False
+        self.assertEqual(derive_strategy_context(snapshot), {})
+
     def test_invalid_numeric_strategy_evidence_is_rejected(self):
         data = self.snapshot()
         data["strategy_context"]["rsi14_m15"] = 150
