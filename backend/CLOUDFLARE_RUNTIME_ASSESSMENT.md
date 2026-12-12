@@ -24,9 +24,11 @@ A successful run verifies that the current Python Worker project can be dependen
 ## Concrete compatibility gaps in the current code
 
 1. `cloudflare_worker/worker.py` imports the FastAPI status app only. The app exposes `/health` and authenticated `/v1/status`; it deliberately has no order route and reports broker, market data, news clearance, execution preflight and automated trading as unavailable/disabled.
-2. The current Exness REST transport in `exness_api/read_only_client.py` uses `urllib.request`. It has not been exercised in the Workers runtime. A Workers-native asynchronous `fetch` transport adapter and runtime tests are required before relying on it.
-3. `exness_api/stream_client.py` defaults to `websocket-client`, a conventional Python socket client. That dependency is in `exness_api/requirements.txt` but is not in the Cloudflare Worker's `pyproject.toml`. It must not be assumed to work in the Python Workers runtime.
-4. The present Worker does not instantiate the Exness clients, strategy engine, execution journal, or a coordinator. No end-to-end data-to-decision-to-broker lifecycle exists in the deployed app.
+2. The original synchronous Exness REST transport in `exness_api/read_only_client.py` still uses `urllib.request`; it is not the Cloudflare candidate transport.
+3. An alternative `exness_api/async_read_only_client.py` now exists. It reuses the existing Ed25519 GET-signing and HTTPS-origin validation, and exposes access-point discovery plus account reads only. Its default transport uses `httpx.AsyncClient` with redirects disabled and environment proxy trust disabled. The Cloudflare project declares `httpx>=0.27,<1`.
+4. Unit tests cover signed GET discovery/account reads, invalid access-point and JSON rejection, absence of order methods, redirect handling, timeout configuration, and sanitized HTTP/network errors. These tests run in CI; they are mocked/unit tests, not a live Cloudflare runtime test or a call to Exness.
+5. `exness_api/stream_client.py` still defaults to `websocket-client`, a conventional Python socket client. It must not be assumed to work in the Python Workers runtime. No Cloudflare-native WebSocket/Durable Object adapter exists yet.
+6. The present Worker still imports only the FastAPI status app. It does not instantiate either Exness client, the strategy engine, execution journal, or a coordinator. No end-to-end data-to-decision-to-broker lifecycle exists in the deployed app.
 
 ## Cloudflare platform facts relevant to the design
 
