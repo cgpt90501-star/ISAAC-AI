@@ -143,3 +143,29 @@ jobs:
           name: ISAAC-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  cloudflare-worker-compatibility:
+    name: Cloudflare Workers Free Runtime Compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Build Cloudflare Python Worker without deploying
+        run: |
+          uv sync --all-groups
+          uv run pywrangler deploy --dry-run
