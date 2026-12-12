@@ -59,6 +59,10 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         if (selectedTab == "HOME") {
             dashboardScrollState.animateScrollTo(0)
         } else {
+            // Wait for the selected tab's content to enter composition and layout
+            // before reading maxValue; otherwise the first navigation can stop
+            // at the old HOME height and leave the destination below the viewport.
+            withFrameNanos { }
             dashboardScrollState.animateScrollTo(dashboardScrollState.maxValue)
         }
     }
