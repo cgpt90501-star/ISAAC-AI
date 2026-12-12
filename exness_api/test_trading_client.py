@@ -185,6 +185,25 @@ class ExnessTradingClientTests(unittest.TestCase):
         self.assertEqual(self.transport.calls[0][0], "GET")
         self.assertEqual(self.transport.calls[0][2]["EXN-IDEMPOTENCY-KEY"], "")
 
+    def test_rest_snapshot_reconciles_events_stream_before_ready(self):
+        self.transport.response = {
+            "orders": [], "positions": [], "account_state": {"balance": "1000.00"}
+        }
+
+        class FakeStream:
+            last_stream_kind = "events"
+            ready_for_strategy = False
+
+            def mark_reconciled(self, snapshot):
+                self.snapshot = snapshot
+                self.ready_for_strategy = True
+
+        stream = FakeStream()
+        snapshot = self.client.reconcile_stream_state(stream)
+        self.assertEqual(snapshot["event_type"], "trading_state_snapshot")
+        self.assertTrue(stream.ready_for_strategy)
+        self.assertEqual(stream.snapshot["payload"]["orders"], [])
+
     def test_ack_must_contain_valid_operation_id_and_accepted_status(self):
         self.transport.response = {"operation_id": "not-an-id", "status": "accepted"}
         with self.assertRaises(Exception):
