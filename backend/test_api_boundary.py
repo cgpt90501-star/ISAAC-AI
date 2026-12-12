@@ -1,8 +1,10 @@
-"""Backend API boundary tests; these assert no order route is exposed."""
+"""Backend API boundary tests; read-only routes only, no broker mutation."""
 import unittest
 from types import SimpleNamespace
 
-from backend.app import app, _authorized
+from starlette.requests import Request
+
+from backend.app import app, _authorized, _request_environment
 
 
 class BackendApiBoundaryTests(unittest.TestCase):
@@ -13,11 +15,45 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertFalse(_authorized("Basic a-test-token-with-enough-entropy", config))
         self.assertFalse(_authorized("Bearer wrong-token", config))
 
-    def test_no_order_mutation_route_is_exposed(self):
-        paths = {route.path for route in app.routes}
-        self.assertIn("/health", paths)
-        self.assertIn("/v1/status", paths)
-        self.assertFalse(any("order" in path or "position" in path for path in paths))
+    def test_only_read_only_exness_market_data_routes_are_exposed(self):
+        routes = {route.path: route for route in app.routes}
+        self.assertIn("/health", routes)
+        self.assertIn("/v1/status", routes)
+        self.assertIn("/v1/market-data/instruments", routes)
+        self.assertIn("/v1/market-data/candles", routes)
+        for path, route in routes.items():
+            if path.startswith("/v1/"):
+                self.assertEqual(route.methods, {"GET"}, path)
+        self.assertFalse(any(
+            any(term in path for term in ("order", "position", "trade/execute"))
+            for path in routes
+        ))
+
+    def test_cloudflare_request_environment_copies_only_known_binding_names(self):
+        bindings = SimpleNamespace(
+            ISAAC_BACKEND_BEARER_TOKEN="test-token",
+            EXN_API_KEY="test-api-key",
+            EXN_PRIVATE_KEY="never-print-this",
+            EXN_ACCOUNT_ID="123456",
+            EXN_DEMO_ACCOUNT_ID="123456",
+            EXN_DISCOVERY_BASE_URL="https://api.example",
+            UNRELATED_SECRET="must-not-be-copied",
+        )
+        request = Request({
+            "type": "http",
+            "method": "GET",
+            "path": "/v1/status",
+            "headers": [],
+            "query_string": b"",
+            "scheme": "https",
+            "server": ("example.com", 443),
+            "client": ("127.0.0.1", 12345),
+            "http_version": "1.1",
+            "env": bindings,
+        })
+        values = _request_environment(request)
+        self.assertEqual(values["EXN_ACCOUNT_ID"], "123456")
+        self.assertNotIn("UNRELATED_SECRET", values)
 
     def test_interactive_api_documentation_is_disabled(self):
         paths = {route.path for route in app.routes}
