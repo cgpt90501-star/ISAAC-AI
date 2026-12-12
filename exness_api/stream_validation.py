@@ -74,5 +74,33 @@ def validate_transaction_event(message: object) -> dict:
     payload = message.get("payload")
     if not isinstance(payload, dict):
         raise StreamValidationError("Transaction event payload is missing.")
-    # An event is a delta, never a replacement for the complete account snapshot.
-    return {"event_type": "transaction_event", "payload": dict(payload)}
+    for key in ("operation_id",):
+        value = message.get(key)
+        if value is not None and (not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", value)):
+            raise StreamValidationError(f"Transaction event {key} is invalid.")
+    request_id = message.get("client_request_id")
+    if request_id is not None and (
+        not isinstance(request_id, str)
+        or not re.fullmatch(r"[A-Za-z0-9._~-]{5,128}", request_id)
+    ):
+        raise StreamValidationError("Transaction event client_request_id is invalid.")
+    status = message.get("status")
+    if status is not None and status not in {"success", "rejected", "failed"}:
+        raise StreamValidationError("Transaction event status is invalid.")
+    # Preserve correlation/status metadata. An event is a delta, never a full snapshot.
+    result = dict(message)
+    result["payload"] = dict(payload)
+    return result
+
+
+def transaction_matches_ack(event: object, ack: object) -> bool:
+    """Match a final transaction delta to its ACK using operation or idempotency ID."""
+    if not isinstance(event, dict) or event.get("event_type") != "transaction_event":
+        return False
+    if not isinstance(ack, dict):
+        return False
+    operation_id = ack.get("operation_id")
+    request_id = ack.get("client_request_id")
+    if isinstance(operation_id, str) and event.get("operation_id") == operation_id:
+        return True
+    return isinstance(request_id, str) and event.get("client_request_id") == request_id
