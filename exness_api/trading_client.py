@@ -299,8 +299,8 @@ class ExnessTradingClient:
             raise ValueError("Position ID must be a positive decimal identifier.")
         query = {}
         if volume is not None:
-            if not isinstance(volume, str) or not re.fullmatch(r"^[+]?[0-9]+(?:\.[0-9]+)?$", volume):
-                raise ValueError("Close volume is invalid.")
+            if not isinstance(volume, str) or not _POSITIVE_DECIMAL.fullmatch(volume):
+                raise ValueError("Partial close volume must be a positive decimal string.")
             query["volume"] = volume
         if price is not None:
             if not isinstance(price, str) or not _POSITIVE_DECIMAL.fullmatch(price):
