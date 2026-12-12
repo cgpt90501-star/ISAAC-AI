@@ -217,8 +217,24 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         }
                     }
                     RobotButton(if (robotState == "PAUSED") "▶ RESUME" else "Ⅱ PAUSE", AiBlue, "isaac-monitor-pause") {
-                        robotState = if (robotState == "PAUSED") "STOPPED" else "PAUSED"
-                        robotMessage = if (robotState == "PAUSED") "Monitoring paused" else "Monitoring stopped"
+                        when (robotState) {
+                            "RUNNING" -> {
+                                robotState = "PAUSED"
+                                robotMessage = "Monitoring paused"
+                            }
+                            "PAUSED" -> {
+                                if (emergencyLock || !apiConnected) {
+                                    robotState = "STOPPED"
+                                    robotMessage = "Cannot resume: verified broker feed unavailable"
+                                } else {
+                                    robotState = "RUNNING"
+                                    robotMessage = "Monitoring resumed"
+                                }
+                            }
+                            else -> {
+                                robotMessage = "Cannot pause: monitoring is not running"
+                            }
+                        }
                     }
                     RobotButton("■ STOP", AiRed, "isaac-monitor-stop") {
                         robotState = "STOPPED"
