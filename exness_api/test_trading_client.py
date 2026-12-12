@@ -24,6 +24,12 @@ class FakeReadClient:
     def discover_access_point(self):
         return self._access_point
 
+    def read_account(self):
+        return {
+            "account_id": self.config.account_id,
+            "settings": {"trade_mode": "enabled", "account_status": "active"},
+        }
+
     def _get_json(self, host, path):
         self.market_requests.append(path)
         if path.endswith("/instruments/EURUSD/conditions"):
