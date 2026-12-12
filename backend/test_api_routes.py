@@ -1,0 +1,138 @@
+"""ASGI-level tests for authenticated, read-only backend routes."""
+import asyncio
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+
+from backend import app as backend_module
+from exness_api.market_data import MarketDataValidationError
+from exness_api.read_only_client import ExnessApiError
+
+
+TOKEN = "unit-test-backend-token-with-at-least-32-characters"
+
+
+class _FakeMarketData:
+    async def read_instruments(self):
+        return ["EURUSD", "GBPUSD"]
+
+    async def read_candles(self, **kwargs):
+        return [{
+            "time": "2026-12-12T10:00:00Z",
+            "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.15,
+            "volume": 12,
+        }]
+
+
+class BackendReadOnlyRouteTests(unittest.TestCase):
+    def setUp(self):
+        self.config = SimpleNamespace(
+            api_token=TOKEN,
+            demo_account_verified=True,
+            exness=object(),
+        )
+
+    def request(self, method, path, **kwargs):
+        async def scenario():
+            transport = httpx.ASGITransport(app=backend_module.app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="https://isaac.test"
+            ) as client:
+                return await client.request(method, path, **kwargs)
+        return asyncio.run(scenario())
+
+    def test_status_requires_bearer_and_does_not_claim_live_readiness(self):
+        with patch.object(backend_module, "_load_config", return_value=self.config):
+            missing = self.request("GET", "/v1/status")
+            wrong = self.request(
+                "GET", "/v1/status", headers={"Authorization": "Bearer wrong"}
+            )
+            valid = self.request(
+                "GET", "/v1/status",
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            )
+
+        self.assertEqual(missing.status_code, 401)
+        self.assertEqual(wrong.status_code, 401)
+        self.assertEqual(valid.status_code, 200)
+        payload = valid.json()
+        self.assertFalse(payload["broker_connected"])
+        self.assertFalse(payload["market_data_ready"])
+        self.assertFalse(payload["automated_trading_enabled"])
+        self.assertEqual(payload["account_mode"], "DEMO_ONLY")
+        self.assertNotIn(TOKEN, valid.text)
+
+    def test_instruments_route_returns_only_authenticated_read_only_data(self):
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(
+                backend_module, "_market_data_client",
+                return_value=_FakeMarketData(),
+            ) as make_client,
+        ):
+            denied = self.request("GET", "/v1/market-data/instruments")
+            allowed = self.request(
+                "GET", "/v1/market-data/instruments",
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            )
+
+        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(allowed.json()["instruments"], ["EURUSD", "GBPUSD"])
+        self.assertEqual(make_client.call_count, 1)
+
+    def test_candles_route_validates_and_returns_broker_source(self):
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(
+                backend_module, "_market_data_client",
+                return_value=_FakeMarketData(),
+            ),
+        ):
+            response = self.request(
+                "GET",
+                "/v1/market-data/candles?instrument=EURUSD&timeframe=M15&from_time=2026-12-12T10:00:00Z&count=1",
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["source"], "EXNESS_SIGNED_READ_ONLY")
+        self.assertEqual(payload["instrument"], "EURUSD")
+        self.assertEqual(len(payload["candles"]), 1)
+
+    def test_broker_validation_and_transport_errors_are_sanitized(self):
+        class InvalidData:
+            async def read_instruments(self):
+                raise MarketDataValidationError("private broker response detail")
+
+        class Unavailable:
+            async def read_instruments(self):
+                raise ExnessApiError("private transport detail")
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(backend_module, "_market_data_client", return_value=InvalidData()),
+        ):
+            invalid = self.request(
+                "GET", "/v1/market-data/instruments", headers=headers
+            )
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(backend_module, "_market_data_client", return_value=Unavailable()),
+        ):
+            unavailable = self.request(
+                "GET", "/v1/market-data/instruments", headers=headers
+            )
+
+        self.assertEqual(invalid.status_code, 502)
+        self.assertEqual(unavailable.status_code, 502)
+        self.assertNotIn("private broker response detail", invalid.text)
+        self.assertNotIn("private transport detail", unavailable.text)
+
+
+if __name__ == "__main__":
+    unittest.main()
