@@ -62,10 +62,18 @@ class TradingDisplayInteractionTest {
     fun informationPanelsOpenTheirRelatedSections() {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-market-analysis").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("isaac-tab-page-MARKETS").assertIsDisplayed()
         composeRule.onNodeWithText("MARKETS · EURUSD").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-trade-levels").performClick()
+
+        composeRule.onNodeWithTag("isaac-trade-levels").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("isaac-tab-page-STRATEGY").assertIsDisplayed()
         composeRule.onNodeWithText("APPROVED EURUSD BASELINE").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-performance").performClick()
+
+        composeRule.onNodeWithTag("isaac-performance").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("isaac-tab-page-HISTORY").assertIsDisplayed()
         composeRule.onNodeWithText("HISTORY · BROKER-VERIFIED RECORDS").performScrollTo().assertIsDisplayed()
     }
 
