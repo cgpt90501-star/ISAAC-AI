@@ -97,6 +97,27 @@ class ExnessTradingClient:
                 "No matching operator-confirmed DEMO account binding; no trading request was sent."
             )
 
+    def _assert_account_trading_allowed(self, action):
+        try:
+            account = self.client.read_account()
+            settings = account.get("settings")
+            if (account.get("account_id") != self.client.config.account_id
+                    or not isinstance(settings, dict)):
+                raise TradingDisabled("Broker account identity/settings could not be verified.")
+            if settings.get("trade_mode") != "enabled":
+                raise TradingDisabled("Broker account trading is disabled.")
+            status = settings.get("account_status")
+            if action in {"open", "modify"} and status != "active":
+                raise TradingDisabled("Broker account is not active for opening/modifying trades.")
+            if action == "close" and status not in {"active", "close_only"}:
+                raise TradingDisabled("Broker account status does not permit closing trades.")
+            if action == "cancel" and status not in {"active", "close_only"}:
+                raise TradingDisabled("Broker account status does not permit order cancellation.")
+        except TradingDisabled:
+            raise
+        except Exception:
+            raise TradingDisabled("Broker account state could not be verified; no mutation was sent.") from None
+
     def _assert_preflight(self, intent):
         if not callable(self.preflight):
             raise TradingDisabled("Independent strategy/risk preflight is not connected.")
@@ -189,6 +210,7 @@ class ExnessTradingClient:
     def open_position(self, *, side, volume, stop_loss_price, take_profit_price,
                       idempotency_key, comment="ISAAC-AI DEMO"):
         self._assert_demo_binding()
+        self._assert_account_trading_allowed("open")
         intent = {
             "instrument": "EURUSD", "side": side, "volume": volume,
             "stop_loss_price": stop_loss_price,
@@ -207,6 +229,7 @@ class ExnessTradingClient:
     def modify_order(self, *, order_id, idempotency_key, price=None,
                      stop_loss_price=None, take_profit_price=None, comment=None):
         self._assert_demo_binding()
+        self._assert_account_trading_allowed("modify")
         if not isinstance(order_id, str) or not _ID.fullmatch(order_id):
             raise ValueError("Order ID must be a positive decimal identifier.")
         payload = {}
@@ -232,6 +255,7 @@ class ExnessTradingClient:
 
     def cancel_order(self, *, order_id, idempotency_key):
         self._assert_demo_binding()
+        self._assert_account_trading_allowed("cancel")
         if not isinstance(order_id, str) or not _ID.fullmatch(order_id):
             raise ValueError("Order ID must be a positive decimal identifier.")
         intent = {"action": "cancel_order", "order_id": order_id}
@@ -246,6 +270,7 @@ class ExnessTradingClient:
     def close_position(self, *, position_id, idempotency_key, volume=None,
                        price=None, deviation=None):
         self._assert_demo_binding()
+        self._assert_account_trading_allowed("close")
         if not isinstance(position_id, str) or not _ID.fullmatch(position_id):
             raise ValueError("Position ID must be a positive decimal identifier.")
         query = {}
