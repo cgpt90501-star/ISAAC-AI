@@ -95,7 +95,8 @@ class ExecutionJournal:
                     filled_volume REAL,
                     stop_loss_confirmed INTEGER NOT NULL DEFAULT 0,
                     take_profit_confirmed INTEGER NOT NULL DEFAULT 0,
-                    close_confirmed INTEGER NOT NULL DEFAULT 0
+                    close_confirmed INTEGER NOT NULL DEFAULT 0,
+                    broker_operation_id TEXT
                 )
             """)
             # Forward-only migration for databases created by earlier versions.
@@ -106,6 +107,7 @@ class ExecutionJournal:
                 "stop_loss_confirmed": "INTEGER NOT NULL DEFAULT 0",
                 "take_profit_confirmed": "INTEGER NOT NULL DEFAULT 0",
                 "close_confirmed": "INTEGER NOT NULL DEFAULT 0",
+                "broker_operation_id": "TEXT",
             }
             for name, sql_type in migrations.items():
                 if name not in columns:
@@ -158,7 +160,8 @@ class ExecutionJournal:
             row = db.execute(
                 """SELECT intent_id, symbol, account_mode, state, idempotency_key,
                           broker_order_id, broker_position_id, filled_volume,
-                          stop_loss_confirmed, take_profit_confirmed, close_confirmed
+                          stop_loss_confirmed, take_profit_confirmed, close_confirmed,
+                          broker_operation_id
                    FROM order_intents WHERE intent_id = ?""",
                 (intent_id,),
             ).fetchone()
@@ -166,8 +169,47 @@ class ExecutionJournal:
             return None
         return Intent(
             row[0], row[1], row[2], State(row[3]), row[4], row[5], row[6], row[7],
-            bool(row[8]), bool(row[9]), bool(row[10]),
+            bool(row[8]), bool(row[9]), bool(row[10]), row[11],
         )
+
+    def record_ack(self, intent_id: str, operation_id: str,
+                   client_request_id: str) -> Intent:
+        """Persist Exness ACK correlation without treating acceptance as a fill."""
+        if not isinstance(operation_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", operation_id):
+            raise ValueError("Broker operation ID must be a positive decimal identifier.")
+        if not isinstance(client_request_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9._~-]{5,128}", client_request_id
+        ):
+            raise ValueError("Broker client request ID is invalid.")
+        db = self._connect()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT state, idempotency_key, broker_operation_id FROM order_intents WHERE intent_id = ?",
+                (intent_id,),
+            ).fetchone()
+            if row is None:
+                raise KeyError("Unknown order intent.")
+            if State(row[0]) != State.ORDER_PENDING:
+                raise UnsafeTransition("An ACK can only be recorded for an ORDER_PENDING intent.")
+            if row[1] != client_request_id:
+                raise UnsafeTransition("Broker ACK idempotency key does not match the journal intent.")
+            if row[2] is not None and row[2] != operation_id:
+                raise UnsafeTransition("A different broker operation is already recorded for this intent.")
+            db.execute(
+                "UPDATE order_intents SET broker_operation_id = ?, updated_at_ms = ? WHERE intent_id = ?",
+                (operation_id, time.time_ns() // 1_000_000, intent_id),
+            )
+            db.execute("COMMIT")
+        except Exception:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+            raise
+        finally:
+            db.close()
+        updated = self.get(intent_id)
+        assert updated is not None
+        return updated
 
     def transition(self, intent_id: str, target: State, *,
                    gates: dict[str, bool] | None = None,
@@ -186,7 +228,7 @@ class ExecutionJournal:
             row = db.execute(
                 """SELECT state, symbol, account_mode, broker_order_id,
                           broker_position_id, filled_volume, stop_loss_confirmed,
-                          take_profit_confirmed, close_confirmed
+                          take_profit_confirmed, close_confirmed, broker_operation_id
                    FROM order_intents WHERE intent_id = ?""",
                 (intent_id,),
             ).fetchone()
@@ -207,6 +249,8 @@ class ExecutionJournal:
                     raise UnsafeTransition("Every independent preflight gate must explicitly pass.")
 
             if target == State.BROKER_CONFIRMED:
+                if not row[9]:
+                    raise UnsafeTransition("A broker operation ACK must be journaled before fill confirmation.")
                 if (broker_confirmed is not True or not broker_order_id
                         or not broker_position_id or isinstance(filled_volume, bool)
                         or not isinstance(filled_volume, (int, float))
