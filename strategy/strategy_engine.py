@@ -308,16 +308,14 @@ def approved_eat_session(timestamp_ms: int | None) -> bool:
     Windows are start-inclusive/end-exclusive. Invalid or missing timestamps fail closed.
     The broker/server timestamp is required; device-local time is never used.
     """
-    from datetime import datetime, time as wall_time, timezone
-    from zoneinfo import ZoneInfo
+    from datetime import datetime, time as wall_time, timezone, timedelta
 
     if (not isinstance(timestamp_ms, int) or isinstance(timestamp_ms, bool)
             or timestamp_ms <= 0):
         return False
     try:
-        local = datetime.fromtimestamp(timestamp_ms / 1000.0, tz=timezone.utc).astimezone(
-            ZoneInfo("Africa/Kampala")
-        )
+        eat = timezone(timedelta(hours=3), name="EAT")
+        local = datetime.fromtimestamp(timestamp_ms / 1000.0, tz=timezone.utc).astimezone(eat)
     except (OverflowError, OSError, ValueError):
         return False
     if local.weekday() >= 5:
