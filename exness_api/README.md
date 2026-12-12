@@ -48,3 +48,6 @@ history is ascending and validated for strictly increasing timestamps.
 - Do not send requests until the service is deployed in a trusted backend.
 - Redact account responses before publishing any state to Android; do not log
   signed headers, keys, tokens, or raw credential-bearing responses.
+
+
+The GitHub Actions workflow discovers all `test_*.py` files in `exness_api`, including the market-data validation suite. Builds on this branch are queued rather than cancelling the previous run, so the APK upload step can finish.
