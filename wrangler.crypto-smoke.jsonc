@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "isaac-ai-crypto-runtime-smoke",
-  "main": "backend/crypto_smoke_worker.py",
+  "main": "crypto_smoke_worker.py",
   "compatibility_date": "2026-12-12",
   "compatibility_flags": ["python_workers"],
   "workers_dev": false
