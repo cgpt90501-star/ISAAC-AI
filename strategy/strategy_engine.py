@@ -300,6 +300,34 @@ def _m15_pattern(previous: dict, current: dict) -> str:
     return "NONE"
 
 
+
+def approved_eat_session(timestamp_ms: int | None) -> bool:
+    """Return whether a UTC millisecond timestamp falls in an approved EAT session.
+
+    Approved windows are weekdays 10:00–13:00 and 15:30–19:00 Africa/Kampala.
+    Windows are start-inclusive/end-exclusive. Invalid or missing timestamps fail closed.
+    The broker/server timestamp is required; device-local time is never used.
+    """
+    from datetime import datetime, time as wall_time, timezone
+    from zoneinfo import ZoneInfo
+
+    if (not isinstance(timestamp_ms, int) or isinstance(timestamp_ms, bool)
+            or timestamp_ms <= 0):
+        return False
+    try:
+        local = datetime.fromtimestamp(timestamp_ms / 1000.0, tz=timezone.utc).astimezone(
+            ZoneInfo("Africa/Kampala")
+        )
+    except (OverflowError, OSError, ValueError):
+        return False
+    if local.weekday() >= 5:
+        return False
+    current = local.timetz().replace(tzinfo=None)
+    london = wall_time(10, 0) <= current < wall_time(13, 0)
+    new_york = wall_time(15, 30) <= current < wall_time(19, 0)
+    return london or new_york
+
+
 def derive_strategy_context(snapshot: dict) -> dict:
     """Derive technical context from verified closed broker candles; external gates fail closed."""
     m15, h1, h4 = snapshot.get("candles"), snapshot.get("candles_h1"), snapshot.get("candles_h4")
@@ -372,6 +400,6 @@ def derive_strategy_context(snapshot: dict) -> dict:
         "distance_from_ema50_pips": abs(float(m15[-1]["close"]) - ema50) / PIP,
         "spread_pips": (float(snapshot["ask"]) - float(snapshot["bid"])) / PIP,
         # No DST-aware session feed, authenticated economic calendar, or broker preflight yet.
-        "session_allowed": False, "news_clear": False, "data_quality_ok": True,
+        "session_allowed": approved_eat_session(snapshot.get("timestamp_ms")), "news_clear": False, "data_quality_ok": True,
         "execution_price_valid": False,
     }
