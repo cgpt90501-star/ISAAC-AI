@@ -61,6 +61,9 @@ def validate_trading_state_snapshot(message: object) -> dict:
         value = payload.get(key)
         if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
             raise StreamValidationError(f"Trading-state snapshot {key} must be an array of objects.")
+    account_state = payload.get("account_state")
+    if not isinstance(account_state, dict):
+        raise StreamValidationError("Trading-state snapshot account_state must be an object.")
     return {"event_type": "trading_state_snapshot", "payload": dict(payload)}
 
 
