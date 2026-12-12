@@ -42,6 +42,7 @@ class ExnessWebSocketClient:
         self.socket_factory = socket_factory
         self.socket = None
         self.stream_kind = None
+        self.last_stream_kind = None
         self.expected_instruments = ()
         self.subscriptions = ()
         self.snapshot_ready = False
@@ -108,6 +109,7 @@ class ExnessWebSocketClient:
         path = f"/v1/server-events/accounts/{account}/ws/ticks"
         self._open(path)
         self.stream_kind = "ticks"
+        self.last_stream_kind = "ticks"
         self.expected_instruments = symbols
         self.subscriptions = (("ticks", symbols),)
         self.snapshot_ready = False
@@ -135,6 +137,7 @@ class ExnessWebSocketClient:
         path = f"/v1/server-events/accounts/{account}/ws/events"
         self._open(path)
         self.stream_kind = "events"
+        self.last_stream_kind = "events"
         self.subscriptions = tuple((event, symbols if event in {"hmr", "instruments"} else None)
                                   for event in selected)
         self.snapshot_ready = False
@@ -210,7 +213,7 @@ class ExnessWebSocketClient:
     def reconnect_events(self, reconcile: Callable[[dict], bool], attempts=5,
                          base_delay_seconds=0.5, sleep: Callable = time.sleep):
         """Reconnect, resubscribe and require successful caller reconciliation."""
-        if self.stream_kind != "events" or not self.subscriptions:
+        if self.last_stream_kind != "events" or not self.subscriptions:
             raise StreamConnectionError("No prior events subscription is available.")
         saved = self.subscriptions
         account = self.client.config.account_id
