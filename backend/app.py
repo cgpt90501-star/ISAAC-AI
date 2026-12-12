@@ -1,33 +1,60 @@
-"""Minimal authenticated status API for the ISAAC trusted backend.
+"""Authenticated, read-only Exness status and market-data API.
 
-This service deliberately exposes no order-placement endpoint. Automated
-execution remains disabled until verified market data, news, slippage, broker
-reconciliation and the complete independent preflight coordinator are wired.
-Terminate TLS at a trusted HTTPS reverse proxy; never expose this service
-directly to the public internet.
+No order mutation route is exposed. Automated execution remains disabled until
+news, slippage, broker reconciliation and independent preflight are verified.
+Cloudflare bindings are read from the ASGI request scope; local development
+continues to use process environment variables.
 """
 from __future__ import annotations
 
 import hmac
 import os
-from fastapi import FastAPI, Header, HTTPException
+
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from backend.config import BackendConfig
+from exness_api.async_market_data import AsyncExnessMarketData
+from exness_api.async_read_only_client import AsyncExnessReadOnlyClient
+from exness_api.market_data import MarketDataValidationError
+from exness_api.read_only_client import ExnessApiError
 
 
 app = FastAPI(
     title="ISAAC-AI Trusted Backend",
-    version="0.1.0",
+    version="0.2.0",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
 )
 
+_SECRET_NAMES = (
+    "ISAAC_BACKEND_BEARER_TOKEN",
+    "EXN_API_KEY",
+    "EXN_PRIVATE_KEY",
+    "EXN_ACCOUNT_ID",
+    "EXN_DEMO_ACCOUNT_ID",
+    "EXN_DISCOVERY_BASE_URL",
+)
 
-def _load_config():
+
+def _request_environment(request: Request) -> dict[str, str] | None:
+    """Copy only named bindings from Cloudflare's per-request ASGI env scope."""
+    bindings = request.scope.get("env")
+    if bindings is None:
+        return None
+    values = {}
+    for name in _SECRET_NAMES:
+        value = getattr(bindings, name, None)
+        if value is not None:
+            values[name] = str(value)
+    return values
+
+
+def _load_config(request: Request | None = None):
     try:
-        return BackendConfig.from_environment()
+        env = _request_environment(request) if request is not None else None
+        return BackendConfig.from_environment(env) if env is not None else BackendConfig.from_environment()
     except (ValueError, TypeError):
         return None
 
@@ -39,10 +66,23 @@ def _authorized(authorization: str | None, config: BackendConfig) -> bool:
     return bool(supplied) and hmac.compare_digest(supplied, config.api_token)
 
 
+def _require_config(request: Request, authorization: str | None) -> BackendConfig:
+    config = _load_config(request)
+    if config is None:
+        raise HTTPException(status_code=503, detail="Backend configuration is incomplete.")
+    if not _authorized(authorization, config):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    return config
+
+
+def _market_data_client(config: BackendConfig) -> AsyncExnessMarketData:
+    client = AsyncExnessReadOnlyClient(config.exness)
+    return AsyncExnessMarketData(client)
+
+
 @app.get("/health", include_in_schema=False)
-def health():
-    config = _load_config()
-    # Do not disclose which secrets or account fields are absent.
+def health(request: Request):
+    config = _load_config(request)
     return JSONResponse(
         status_code=200 if config is not None else 503,
         content={"service": "ISAAC-AI", "status": "configured" if config else "not_configured"},
@@ -50,12 +90,11 @@ def health():
 
 
 @app.get("/v1/status", include_in_schema=False)
-def status(authorization: str | None = Header(default=None)):
-    config = _load_config()
-    if config is None:
-        raise HTTPException(status_code=503, detail="Backend configuration is incomplete.")
-    if not _authorized(authorization, config):
-        raise HTTPException(status_code=401, detail="Authentication required.")
+def status(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    config = _require_config(request, authorization)
     return {
         "service": "ISAAC-AI",
         "backend_configured": True,
@@ -66,5 +105,58 @@ def status(authorization: str | None = Header(default=None)):
         "execution_preflight_ready": False,
         "automated_trading_enabled": False,
         "account_mode": "DEMO_ONLY",
-        "reason": "Live broker and safety-gate integration has not been verified.",
+        "reason": "Broker reachability and all safety gates have not yet been verified.",
     }
+
+
+@app.get("/v1/market-data/instruments", include_in_schema=False)
+async def read_instruments(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    config = _require_config(request, authorization)
+    try:
+        instruments = await _market_data_client(config).read_instruments()
+        return {"instruments": instruments, "source": "EXNESS_SIGNED_READ_ONLY"}
+    except (ExnessApiError, MarketDataValidationError):
+        raise HTTPException(
+            status_code=502,
+            detail="Exness instrument data is unavailable or failed validation.",
+        ) from None
+
+
+@app.get("/v1/market-data/candles", include_in_schema=False)
+async def read_candles(
+    request: Request,
+    instrument: str = Query(default="EURUSD", min_length=1, max_length=11),
+    timeframe: str = Query(default="M15", min_length=1, max_length=3),
+    from_time: str = Query(..., min_length=20, max_length=40),
+    count: int = Query(default=100, ge=1, le=1000),
+    price_type: str = Query(default="bid"),
+    authorization: str | None = Header(default=None),
+):
+    config = _require_config(request, authorization)
+    try:
+        candles = await _market_data_client(config).read_candles(
+            instrument=instrument,
+            timeframe=timeframe,
+            from_time=from_time,
+            count=count,
+            price_type=price_type,
+        )
+        return {
+            "instrument": instrument,
+            "timeframe": timeframe,
+            "candles": candles,
+            "source": "EXNESS_SIGNED_READ_ONLY",
+        }
+    except MarketDataValidationError:
+        raise HTTPException(
+            status_code=422,
+            detail="Candle request or broker candle data failed validation.",
+        ) from None
+    except ExnessApiError:
+        raise HTTPException(
+            status_code=502,
+            detail="Exness candle data is unavailable.",
+        ) from None
