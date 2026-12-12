@@ -109,6 +109,7 @@ class OrderLifecycleTests(unittest.TestCase):
 
     def test_acknowledgement_without_fill_confirmation_is_rejected(self):
         self.move_to_pending()
+        self.db.record_ack("signal-001", "123456789", "idem-001")
         with self.assertRaises(UnsafeTransition):
             self.db.transition(
                 "signal-001", State.BROKER_CONFIRMED,
@@ -127,6 +128,7 @@ class OrderLifecycleTests(unittest.TestCase):
 
     def test_zero_or_negative_fill_is_rejected(self):
         self.move_to_pending()
+        self.db.record_ack("signal-001", "123456789", "idem-001")
         for volume in (0, -0.01):
             with self.subTest(volume=volume), self.assertRaises(UnsafeTransition):
                 self.db.transition(
