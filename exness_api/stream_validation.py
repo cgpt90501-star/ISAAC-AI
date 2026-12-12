@@ -1,0 +1,75 @@
+"""Fail-closed validators for Exness WebSocket market and state messages.
+
+This module validates decoded messages only. It does not open sockets, submit
+orders, or authorize trading. Reconciliation must complete before automation
+can resume after a stream reconnect.
+"""
+from __future__ import annotations
+
+import math
+import re
+from datetime import datetime
+
+
+_INSTRUMENT = re.compile(r"^[A-Za-z0-9._-]{1,11}$")
+
+
+class StreamValidationError(ValueError):
+    """Malformed, unexpected, or unsafe Exness stream message."""
+
+
+def _timestamp(value: object) -> datetime:
+    if not isinstance(value, str) or not value:
+        raise StreamValidationError("Stream timestamp is missing.")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise StreamValidationError("Stream timestamp is not valid ISO-8601.") from None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise StreamValidationError("Stream timestamp must include a timezone.")
+    return parsed
+
+
+def validate_tick(message: object, expected_instrument: str) -> dict:
+    """Validate one documented Exness ticks-stream message."""
+    if not isinstance(expected_instrument, str) or not _INSTRUMENT.fullmatch(expected_instrument):
+        raise StreamValidationError("Expected instrument is invalid.")
+    if not isinstance(message, dict):
+        raise StreamValidationError("Tick message must be an object.")
+    instrument = message.get("instrument")
+    if instrument != expected_instrument:
+        raise StreamValidationError("Tick instrument does not match the subscription.")
+    bid, ask = message.get("bid"), message.get("ask")
+    for name, value in (("bid", bid), ("ask", ask)):
+        if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not math.isfinite(value) or value <= 0):
+            raise StreamValidationError(f"Tick {name} must be a finite positive price.")
+    if ask < bid:
+        raise StreamValidationError("Tick ask is below bid.")
+    _timestamp(message.get("timestamp"))
+    return dict(message)
+
+
+def validate_trading_state_snapshot(message: object) -> dict:
+    """Validate the initial transaction-stream snapshot before reconciliation."""
+    if not isinstance(message, dict) or message.get("event_type") != "trading_state_snapshot":
+        raise StreamValidationError("Initial transaction message is not a trading-state snapshot.")
+    payload = message.get("payload")
+    if not isinstance(payload, dict):
+        raise StreamValidationError("Trading-state snapshot payload is missing.")
+    for key in ("orders", "positions"):
+        value = payload.get(key)
+        if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
+            raise StreamValidationError(f"Trading-state snapshot {key} must be an array of objects.")
+    return {"event_type": "trading_state_snapshot", "payload": dict(payload)}
+
+
+def validate_transaction_event(message: object) -> dict:
+    """Validate the outer envelope; domain changes require schema-specific handling."""
+    if not isinstance(message, dict) or message.get("event_type") != "transaction_event":
+        raise StreamValidationError("Message is not a transaction event.")
+    payload = message.get("payload")
+    if not isinstance(payload, dict):
+        raise StreamValidationError("Transaction event payload is missing.")
+    # An event is a delta, never a replacement for the complete account snapshot.
+    return {"event_type": "transaction_event", "payload": dict(payload)}
