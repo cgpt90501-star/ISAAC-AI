@@ -12,8 +12,8 @@ from exness_api.read_only_client import (
     ExnessApiError,
     ExnessReadOnlyConfig,
     _https_origin,
-    signed_get_headers,
 )
+from exness_api.webcrypto_signing import async_signed_get_headers
 
 AsyncTransport = Callable[
     [str, str, dict[str, str], bytes | None, float], Awaitable[bytes]
@@ -66,7 +66,7 @@ class AsyncExnessReadOnlyClient:
         self._access_point: str | None = None
 
     async def _get_json(self, host: str, path: str) -> dict:
-        headers = signed_get_headers(
+        headers = await async_signed_get_headers(
             self.config.api_key, self.config.private_key, path
         )
         try:
