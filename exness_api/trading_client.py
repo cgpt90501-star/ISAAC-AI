@@ -303,6 +303,6 @@ class ExnessTradingClient:
         operation_id = result.get("operation_id")
         if (not isinstance(operation_id, str) or not _ID.fullmatch(operation_id)
                 or result.get("status") != "accepted"
-                or result.get("client_request_id") not in (None, idempotency_key)):
+                or result.get("client_request_id") != idempotency_key):
             raise ExnessApiError("Exness trading acknowledgement is malformed; reconcile before retrying.")
         return result
