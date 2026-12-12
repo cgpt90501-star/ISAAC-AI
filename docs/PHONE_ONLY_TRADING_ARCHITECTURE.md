@@ -177,3 +177,80 @@ Local UI state is never proof that a trade exists. Broker-confirmed state is aut
 - Strategy profitability: not established.
 
 This document records the phone-first product goal, but the Exness private-key requirement is a blocking security constraint: a direct Android-only signing implementation is not approved. It does not claim that the robot is already built or that this user's current account is eligible for API trading.
+
+## 9. Security and Exness eligibility correction — 12 December 2026
+
+This section supersedes any earlier wording in this document that suggests an
+Exness private signing key may be stored in an Android application, including
+the earlier "Local Credential Vault" as the signing location.
+
+The current official Exness API overview explicitly says signing secrets must
+not be exposed in mobile apps, browser code, public repositories or client-side
+scripts. The official signing guide requires Ed25519 signatures and the
+documented EXN request headers. Therefore Android Keystore encryption does not
+make it acceptable to embed or expose the Exness private signing key in ISAAC's
+APK.
+
+**Approved target architecture:** ISAAC Android remains the phone-based user
+interface and remote control. A separately secured, trusted backend/signing
+service owns the private key, performs Exness request signing, runs the
+execution coordinator and continuously reconciles broker state. The backend
+must be operated by the project owner or a trusted provider, use encrypted
+secret storage, least-privilege credentials, access controls, audit logging,
+network restrictions where supported, and no secret logging. The Android app
+receives only authenticated, minimum-necessary status and control messages.
+The service must never accept arbitrary unsigned order instructions from an
+unauthenticated client.
+
+This changes the earlier strict "phone hosts every trading component" decision:
+the phone-only UI requirement can remain, but unattended API execution cannot
+be promised as phone-only if doing so would expose the signing secret. No
+VPS/server/provider is silently provisioned by this repository. Backend
+hosting, operating cost, ownership and availability must be agreed before
+deployment. A serverless managed service may be evaluated, but only if it can
+support the required long-running WebSocket/event monitoring and secure
+durable execution journal; do not assume a short-lived function is sufficient.
+
+### 9.1 Account eligibility
+
+Current Exness documentation states that the Trader API requires an Exness
+platform-based trading account and full KYC. The Exness Help Center separately
+states that Standard MetaTrader accounts cannot connect to the API. An
+Exness platform-based Standard account is a distinct product from a Standard
+MT4/MT5 account; platform-based accounts use Exness Terminal/Trade and are not
+compatible with MetaTrader terminals.
+
+Consequently, the user's existing Standard MT account must not be assumed
+eligible. Before any API integration is enabled, the exact account shown in
+the user's Personal Area must be confirmed as an eligible Exness platform
+account, with the required Trading API scope and EURUSD availability. Do not
+create, switch, fund or migrate the user's account automatically.
+
+### 9.2 Official references checked 12 December 2026
+
+- Exness API overview and eligibility:
+  https://get.exness.help/hc/en-us/articles/27866287512476-Exness-API
+- Exness API key and host setup:
+  https://www.exness-api.com/authentication/api-key-and-host-setup
+- Exness request signing:
+  https://www.exness-api.com/authentication/request-signing
+- Exness Trading API overview:
+  https://www.exness-api.com/trading/get-started
+- Exness platform-based accounts:
+  https://get.exness.help/hc/en-us/articles/18022583206940-Exness-platform-based-trading-accounts
+
+### 9.3 Release gate
+
+No order-capable Exness adapter is approved until:
+1. Eligible Exness platform account and account permissions are confirmed.
+2. A trusted signing backend is selected, secured and tested.
+3. Read-only signed account and market-data requests pass.
+4. Strategy and risk inputs are sourced from broker-verified data.
+5. The durable execution journal, idempotency, broker confirmation and
+   reconciliation tests pass.
+6. Demo-only enforcement and all risk gates pass.
+7. Physical phone control/display and backend disconnect/restart behaviour
+   are tested.
+
+Until then, the execution lifecycle package is a safety foundation only; it
+does not place orders. No live-trading activation is permitted.
