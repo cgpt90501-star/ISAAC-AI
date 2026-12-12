@@ -161,17 +161,17 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 }
 
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    NeonPanel(Modifier.weight(1.35f).clickable { selectedTab = "STRATEGY" }.testTag("isaac-ai-observation"), contentPadding = 5.dp) {
+                    NeonPanel(Modifier.heightIn(min = 154.dp).clickable { selectedTab = "STRATEGY" }.testTag("isaac-ai-observation"), contentPadding = 5.dp) {
                         Image(
                             painter = painterResource(R.drawable.isaac_trading_avatar),
                             contentDescription = "ISAAC-AI assistant avatar",
-                            modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(7.dp))
+                            modifier = Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(7.dp))
                         )
                         Text("ISAAC-AI", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
                         Text("Your Trading Partner", color = Color.White, fontSize = 7.sp)
                         Text("Waiting for verified market data. I will explain the setup when evidence is available.", color = AiMuted, fontSize = 7.sp, lineHeight = 9.sp)
                     }
-                    NeonPanel(Modifier.weight(.75f).clickable { selectedTab = "STRATEGY" }.testTag("isaac-trading-signal"), contentPadding = 6.dp) {
+                    NeonPanel(Modifier.heightIn(min = 112.dp).clickable { selectedTab = "STRATEGY" }.testTag("isaac-trading-signal"), contentPadding = 6.dp) {
                         Text("TRADING SIGNAL", color = AiGold, fontSize = 8.sp, fontWeight = FontWeight.Bold)
                         Text("NO TRADE", color = AiGold, fontSize = 16.sp, fontWeight = FontWeight.Black)
                         Text("Confidence: —", color = AiMuted, fontSize = 7.sp)
