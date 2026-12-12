@@ -114,6 +114,13 @@ class StrategyEngineTests(unittest.TestCase):
             trades_today=1, daily_losses=0, consecutive_losses=0)
         self.assertTrue(d.allowed)
 
+    def test_daily_profit_target_stops_new_trades(self):
+        d = evaluate_account_risk(balance=1040, equity=1040, day_start_equity=1000,
+            week_start_equity=1000, peak_equity=1040, open_positions=0,
+            trades_today=1, daily_losses=0, consecutive_losses=0)
+        self.assertFalse(d.allowed)
+        self.assertIn("Daily profit target reached; stop opening new trades.", d.reasons)
+
     def test_invalid_risk_limits_rejected(self):
         d = evaluate_account_risk(balance=1000, equity=1000, day_start_equity=1000,
             week_start_equity=1000, peak_equity=1000, open_positions=0,

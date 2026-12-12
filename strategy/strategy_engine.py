@@ -142,9 +142,10 @@ def evaluate_account_risk(*, balance: float, equity: float, day_start_equity: fl
                           consecutive_losses: int, max_positions: int = 2,
                           max_trades_per_day: int = 3, max_daily_losses: int = 2,
                           max_consecutive_losses: int = 4, daily_loss_limit_pct: float = 3.0,
+                          daily_profit_target_pct: float = 4.0,
                           weekly_loss_limit_pct: float = 6.0, max_drawdown_pct: float = 10.0) -> RiskDecision:
     values = (balance, equity, day_start_equity, week_start_equity, peak_equity,
-              daily_loss_limit_pct, weekly_loss_limit_pct, max_drawdown_pct)
+              daily_loss_limit_pct, daily_profit_target_pct, weekly_loss_limit_pct, max_drawdown_pct)
     if not all(_finite_number(v) for v in values) or min(balance, equity, day_start_equity, week_start_equity, peak_equity) <= 0:
         return RiskDecision(False, ("Invalid account or risk values.",))
     limits = (max_positions, max_trades_per_day, max_daily_losses, max_consecutive_losses)
@@ -153,13 +154,15 @@ def evaluate_account_risk(*, balance: float, equity: float, day_start_equity: fl
     if any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in
            (open_positions, trades_today, daily_losses, consecutive_losses)):
         return RiskDecision(False, ("Invalid trade counters.",))
-    if min(daily_loss_limit_pct, weekly_loss_limit_pct, max_drawdown_pct) <= 0:
+    if min(daily_loss_limit_pct, daily_profit_target_pct, weekly_loss_limit_pct, max_drawdown_pct) <= 0:
         return RiskDecision(False, ("Loss and drawdown limits must be positive.",))
     reasons = []
     daily_loss = max(0.0, (day_start_equity - equity) / day_start_equity * 100)
+    daily_profit = max(0.0, (equity - day_start_equity) / day_start_equity * 100)
     weekly_loss = max(0.0, (week_start_equity - equity) / week_start_equity * 100)
     drawdown = max(0.0, (peak_equity - equity) / peak_equity * 100)
     if daily_loss >= daily_loss_limit_pct: reasons.append("Daily equity loss limit reached.")
+    if daily_profit >= daily_profit_target_pct: reasons.append("Daily profit target reached; stop opening new trades.")
     if weekly_loss >= weekly_loss_limit_pct: reasons.append("Weekly equity loss limit reached.")
     if drawdown >= max_drawdown_pct: reasons.append("Maximum equity drawdown reached.")
     if open_positions >= max_positions: reasons.append("Maximum open-position count reached.")
