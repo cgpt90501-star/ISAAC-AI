@@ -21,7 +21,7 @@ Run the read-only smoke test from a secured backend environment after the
 account and key scopes have been confirmed:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r exness_api/requirements.txt
 python -m exness_api.read_account
 ```
 
