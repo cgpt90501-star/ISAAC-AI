@@ -157,7 +157,7 @@ class ExnessMarketData:
             parsed = []
             for field in volume_fields:
                 value = result[field]
-                if not isinstance(value, str) or not re.fullmatch(r"[+]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)", value):
+                if not isinstance(value, str) or not re.fullmatch(r"[+]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", value):
                     raise MarketDataValidationError(f"Broker {field} is malformed.")
                 try:
                     number = Decimal(value)
