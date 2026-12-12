@@ -65,19 +65,19 @@ class TradingDisplayInteractionTest {
     fun secondaryPanelsRouteToTheirIntendedSections() {
         renderDashboard()
 
-        composeRule.onNodeWithTag("isaac-risk-control").performClick()
+        composeRule.onNodeWithTag("isaac-risk-control").performScrollTo().performClick()
         composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("isaac-account-protection").performClick()
+        composeRule.onNodeWithTag("isaac-account-protection").performScrollTo().performClick()
         composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("isaac-market-news").performClick()
+        composeRule.onNodeWithTag("isaac-market-news").performScrollTo().performClick()
         composeRule.onNodeWithText("MARKETS · EURUSD").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("isaac-open-positions").performClick()
+        composeRule.onNodeWithTag("isaac-open-positions").performScrollTo().performClick()
         composeRule.onNodeWithText("HISTORY · CLOSED TRADES").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("isaac-notifications").performClick()
+        composeRule.onNodeWithTag("isaac-notifications").performScrollTo().performClick()
         composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
     }
 
