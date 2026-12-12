@@ -1,0 +1,17 @@
+[project]
+name = "isaac-ai-cloudflare-worker"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "cryptography>=44,<47",
+]
+
+[dependency-groups]
+dev = [
+  "workers-py",
+  "workers-runtime-sdk",
+]
+
+[tool.uv]
+package = false
