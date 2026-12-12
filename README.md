@@ -29,6 +29,7 @@ Install dependencies:
 
 Required environment variables, configured only in the backend's secret manager:
 - `ISAAC_BACKEND_BEARER_TOKEN`: a randomly generated secret with at least 32 characters.
+  Generate one locally on the trusted server with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Store it in the server secret manager; do not paste it into chat or commit it.
 - `EXN_API_KEY`: Exness API key.
 - `EXN_PRIVATE_KEY`: Exness Ed25519 private key (PEM or supported Exness key format).
 - `EXN_ACCOUNT_ID`: account ID used by the Exness API.
