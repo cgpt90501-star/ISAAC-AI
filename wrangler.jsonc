@@ -3,6 +3,6 @@
   "name": "isaac-ai-trusted-backend",
   "main": "worker.py",
   "compatibility_date": "2026-12-12",
-  "compatibility_flags": ["python_workers"],
+  "compatibility_flags": ["python_workers", "python_process_pth_files"],
   "workers_dev": true
 }
