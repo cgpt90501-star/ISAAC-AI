@@ -164,6 +164,30 @@ class ExnessTradingClient:
             "event_type": "trading_state_snapshot", "payload": payload
         })
 
+    def reconcile_stream_state(self, stream):
+        """Replace uncertain local state with a fresh, validated REST snapshot."""
+        if getattr(stream, "last_stream_kind", None) != "events":
+            raise TradingDisabled("A prior events subscription is required for reconciliation.")
+        snapshot = self.read_snapshot()
+        stream.mark_reconciled(snapshot)
+        if not getattr(stream, "ready_for_strategy", False):
+            raise TradingDisabled("Stream did not accept the fresh broker snapshot.")
+        return snapshot
+
+    def reconnect_and_reconcile_events(self, stream, *, attempts=5,
+                                       base_delay_seconds=0.5, sleep=time.sleep):
+        """Reconnect/resubscribe, then reconcile from the broker's REST snapshot."""
+        def reconcile(_websocket_snapshot):
+            try:
+                self.reconcile_stream_state(stream)
+                return True
+            except Exception:
+                return False
+        return stream.reconnect_events(
+            reconcile=reconcile, attempts=attempts,
+            base_delay_seconds=base_delay_seconds, sleep=sleep,
+        )
+
     def read_operation_status(self, operation_id):
         if not isinstance(operation_id, str) or not _ID.fullmatch(operation_id):
             raise ValueError("Operation ID must be a positive decimal identifier.")
