@@ -33,6 +33,7 @@ class OrderLifecycleTests(unittest.TestCase):
 
     def move_to_broker_confirmed(self):
         self.move_to_pending()
+        self.db.record_ack("signal-001", "123456789", "idem-001")
         return self.db.transition(
             "signal-001", State.BROKER_CONFIRMED,
             broker_order_id="exness-order-123",
@@ -72,6 +73,21 @@ class OrderLifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.db.create_intent("bad-key", "EURUSD", "DEMO", "abc")
 
+    def test_broker_ack_is_durably_correlated_without_claiming_a_fill(self):
+        self.move_to_pending()
+        intent = self.db.record_ack("signal-001", "123456789", "idem-001")
+        self.assertEqual(intent.broker_operation_id, "123456789")
+        self.assertEqual(intent.state, State.ORDER_PENDING)
+        self.assertIsNone(intent.broker_position_id)
+        self.assertIsNone(intent.filled_volume)
+
+    def test_ack_requires_matching_idempotency_key_and_pending_state(self):
+        self.move_to_pending()
+        with self.assertRaises(UnsafeTransition):
+            self.db.record_ack("signal-001", "123456789", "wrong-12345")
+        with self.assertRaises(ValueError):
+            self.db.record_ack("signal-001", "not-an-id", "idem-001")
+
     def test_invalid_state_transition_is_rejected(self):
         with self.assertRaises(UnsafeTransition):
             self.db.transition("signal-001", State.ORDER_PENDING)
@@ -101,6 +117,7 @@ class OrderLifecycleTests(unittest.TestCase):
 
     def test_broker_ack_without_position_and_fill_is_rejected(self):
         self.move_to_pending()
+        self.db.record_ack("signal-001", "123456789", "idem-001")
         with self.assertRaises(UnsafeTransition):
             self.db.transition(
                 "signal-001", State.BROKER_CONFIRMED,
