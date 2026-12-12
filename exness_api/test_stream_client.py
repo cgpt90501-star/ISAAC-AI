@@ -97,6 +97,21 @@ class ExnessWebSocketClientTests(unittest.TestCase):
         with self.assertRaises(StreamConnectionError):
             self.stream.connect_ticks(("EUR/USD",))
 
+    def test_events_reconnect_after_socket_close_and_requires_reconciliation(self):
+        self.stream.connect_events(("transactions", "account_state"))
+        self.stream.close()
+        self.fake.messages.append({
+            "event_type": "trading_state_snapshot",
+            "payload": {"orders": [], "positions": [], "account_state": {}},
+        })
+        snapshot = self.stream.reconnect_events(
+            reconcile=lambda state: state["event_type"] == "trading_state_snapshot",
+            attempts=1,
+        )
+        self.assertEqual(snapshot["event_type"], "trading_state_snapshot")
+        self.assertTrue(self.stream.ready_for_strategy)
+        self.assertEqual(self.stream.stream_kind, "events")
+
     def test_transaction_event_before_initial_snapshot_does_not_enable_strategy(self):
         self.stream.connect_events(("transactions",))
         self.fake.messages.append({
