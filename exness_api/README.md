@@ -38,9 +38,14 @@ history is ascending and validated for strictly increasing timestamps.
 
 ## Deliberate limitations
 
-- Read-only REST operations only. No order placement, modification,
-  cancellation, or position management exists.
-- WebSocket transport is implemented for the separate ticks and server-events endpoints; it does not place orders or run a strategy.
+- `ExnessTradingClient` now contains signed market-position open, order
+  modify/cancel, position close, snapshot and operation-status operations.
+  Every mutation is gated by an operator-maintained demo-account ID binding,
+  a live broker account-status check, a mandatory independent preflight
+  callback, broker volume/precision validation (for opens), and an idempotency
+  key. The class is not yet connected to a production strategy orchestrator.
+- WebSocket transport is implemented for separate ticks and server-events
+  endpoints. Transaction deltas require reconciliation before strategy resumes.
 - No session/news gate is enabled by this module; strategy must remain
   NO TRADE until those independent evidence sources are implemented.
 - No account eligibility is assumed. Verify the exact Exness account platform
@@ -75,14 +80,45 @@ flag until a caller supplies a validated REST snapshot through
 `mark_reconciled()`. The reconnect helper resubscribes and only returns to a
 ready state when the supplied reconciliation callback confirms success.
 
-The account-details API schema currently documents `trade_mode` and
+The account-details API schema documents `trade_mode` and
 `account_status` as trading availability/restriction fields; it does not
-document a Real/Demo account-type field. Therefore neither
-`trade_mode=enabled` nor `account_status=active` proves that an account is
-Demo. This repository deliberately does not infer Demo status from the
-account name, balance, or those status fields. Order execution must remain
-disabled until Demo account identity can be independently verified and bound
-to the backend account configuration.
+document a Real/Demo account-type field. Neither setting proves that an
+account is Demo. The trading client therefore requires an operator-maintained
+`EXN_DEMO_ACCOUNT_ID` allowlist entry that exactly matches the configured
+account ID, after the operator checks that ID in the Exness Personal Area.
+This is an explicit operator binding, not an API-derived proof. The binding
+must not be set until the account identity is checked. Broker account status
+is re-read before every mutation. Live-account use is prohibited by project
+policy and must not be configured.
 
 The stream client uses `websocket-client` and must run only in the trusted
 backend. Do not move Exness signing credentials into the Android app.
+
+## Signed demo trading transport (not yet production-enabled)
+
+`trading_client.py` implements the official signed request envelope for
+POST/PATCH/DELETE and signed GET requests, including SHA-256 body hashes,
+exact path/query signing, idempotency keys, asynchronous ACK validation,
+operation-status polling, account-state checks, and broker instrument volume
+and price precision checks for market opens. It supports only EURUSD market
+opens and documented order/position management paths. It never stores
+credentials in the Android application.
+
+The trading client is deliberately inert unless all of the following are
+provided by a trusted backend: a matching operator-confirmed
+`EXN_DEMO_ACCOUNT_ID`, a broker account response matching the configured
+account and permitting the requested operation, and an independent preflight
+callback that explicitly returns `True`. No such production callback,
+verified demo account binding, Exness API key, or backend deployment is
+configured in this repository. Therefore no broker order can currently be
+sent by the app. An ACK is only acceptance; the operation is not treated as
+filled until the final transaction event or operation status and a fresh
+snapshot confirm the resulting state.
+
+The existing strategy engine remains analysis-only. Its session, news, and
+execution-price evidence are deliberately false in the derived context until
+reliable independent providers are connected. Missing evidence means NO TRADE.
+Do not connect an always-true preflight callback or bypass the execution
+journal gates. Before production demo automation, the strategy, approved risk
+rules, durable journal, broker events, and final fill/protection reconciliation
+must be integrated in one reviewed backend service.
