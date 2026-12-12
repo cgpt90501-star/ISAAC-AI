@@ -1,0 +1,173 @@
+"""Server-side, read-only Exness Trader API client.
+
+This module implements only the official signed GET discovery/account flow.
+It intentionally contains no order-placement methods. Run only in a trusted
+backend environment; never package this module or its signing key in Android.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from typing import Callable
+from urllib.parse import urlsplit
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+
+Transport = Callable[[str, str, dict[str, str], bytes | None, float], bytes]
+
+
+class ExnessApiError(RuntimeError):
+    """Sanitized API/transport failure; never includes credentials or signatures."""
+
+
+def _b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _https_origin(value: str) -> str:
+    parsed = urlsplit(value)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+            or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+        raise ValueError("Expected an HTTPS base URL without credentials, path, query or fragment.")
+    return f"https://{parsed.netloc}"
+
+
+def _load_private_key(value: str) -> Ed25519PrivateKey:
+    value = value.strip()
+    if value.startswith("-----BEGIN PRIVATE KEY-----"):
+        key = serialization.load_pem_private_key(value.encode("utf-8"), password=None)
+        if not isinstance(key, Ed25519PrivateKey):
+            raise ValueError("Expected an Ed25519 private key.")
+        return key
+    if not re.fullmatch(r"[0-9a-fA-F]{128}", value):
+        raise ValueError("Expected a 128-character Exness key or unencrypted PKCS#8 PEM.")
+    raw = bytes.fromhex(value)
+    key = Ed25519PrivateKey.from_private_bytes(raw[:32])
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    if public != raw[32:]:
+        raise ValueError("Private key public half does not match its seed.")
+    return key
+
+
+@dataclass(frozen=True)
+class ExnessReadOnlyConfig:
+    api_key: str
+    private_key: Ed25519PrivateKey
+    account_id: str
+    discovery_base_url: str
+    timeout_seconds: float = 15.0
+    user_agent: str = "ISAAC-AI-Exness-ReadOnly/1.0"
+
+    @classmethod
+    def from_environment(cls) -> "ExnessReadOnlyConfig":
+        api_key = os.environ.get("EXN_API_KEY", "").strip()
+        private_text = os.environ.get("EXN_PRIVATE_KEY", "")
+        account_id = os.environ.get("EXN_ACCOUNT_ID", "").strip()
+        gateway = os.environ.get("EXN_DISCOVERY_BASE_URL", "").strip()
+        if not api_key or not private_text or not account_id or not gateway:
+            raise ValueError("Missing required Exness backend environment configuration.")
+        if not re.fullmatch(r"[1-9][0-9]{0,19}", account_id) or int(account_id) > 18446744073709551615:
+            raise ValueError("EXN_ACCOUNT_ID must be a positive uint64 decimal string.")
+        return cls(api_key, _load_private_key(private_text), account_id, _https_origin(gateway))
+
+
+def signed_get_headers(api_key: str, private_key: Ed25519PrivateKey,
+                       path_with_query: str, timestamp_ms: int | None = None) -> dict[str, str]:
+    """Create a fresh signature over the exact method/path/body metadata."""
+    if not path_with_query.startswith("/") or "#" in path_with_query:
+        raise ValueError("A request path beginning with / is required.")
+    timestamp = timestamp_ms if timestamp_ms is not None else time.time_ns() // 1_000_000
+    if not isinstance(timestamp, int) or timestamp <= 0:
+        raise ValueError("Timestamp must be a positive Unix millisecond integer.")
+    payload = json.dumps({
+        "api_key": api_key,
+        "idempotency_key": "",
+        "timestamp": timestamp,
+        "sign_version": 1,
+        "method": "GET",
+        "path": path_with_query,
+        "body_hash": _b64url(hashlib.sha256(b"").digest()),
+    }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return {
+        "User-Agent": "ISAAC-AI-Exness-ReadOnly/1.0",
+        "EXN-API-KEY": api_key,
+        "EXN-IDEMPOTENCY-KEY": "",
+        "EXN-TIMESTAMP": str(timestamp),
+        "EXN-SIGN-VERSION": "1",
+        "EXN-DATA": _b64url(payload),
+        "EXN-SIGN": _b64url(private_key.sign(payload)),
+    }
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _https_transport(method: str, url: str, headers: dict[str, str],
+                     body: bytes | None, timeout: float) -> bytes:
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            if response.status < 200 or response.status >= 300:
+                raise ExnessApiError(f"Exness returned HTTP {response.status}.")
+            return response.read()
+    except urllib.error.HTTPError as exc:
+        # Do not surface response bodies, request headers, URLs or signature material.
+        raise ExnessApiError(f"Exness request failed with HTTP {exc.code}.") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise ExnessApiError("Exness request failed or timed out; reconcile before retrying.") from None
+
+
+class ExnessReadOnlyClient:
+    """Discovers the account Access Point and reads account details only."""
+
+    def __init__(self, config: ExnessReadOnlyConfig, transport: Transport = _https_transport):
+        self.config = config
+        self._transport = transport
+        self._access_point: str | None = None
+
+    def _get_json(self, host: str, path: str) -> dict:
+        headers = signed_get_headers(self.config.api_key, self.config.private_key, path)
+        try:
+            raw = self._transport("GET", host + path, headers, None, self.config.timeout_seconds)
+            value = json.loads(raw.decode("utf-8"))
+        except ExnessApiError:
+            raise
+        except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
+            raise ExnessApiError("Exness returned an invalid JSON response.") from None
+        if not isinstance(value, dict):
+            raise ExnessApiError("Exness returned an unexpected response shape.")
+        return value
+
+    def discover_access_point(self) -> str:
+        path = f"/v1/trading/access-point?account_id={self.config.account_id}"
+        result = self._get_json(self.config.discovery_base_url, path)
+        access_point = result.get("access_point")
+        if not isinstance(access_point, str):
+            raise ExnessApiError("Access Point discovery did not return a valid host.")
+        try:
+            self._access_point = _https_origin(access_point)
+        except ValueError:
+            raise ExnessApiError("Access Point discovery returned an invalid HTTPS host.") from None
+        return self._access_point
+
+    def read_account(self) -> dict:
+        host = self._access_point or self.discover_access_point()
+        path = f"/v1/configuration/accounts/{self.config.account_id}/account"
+        result = self._get_json(host, path)
+        # Return broker response to the trusted service caller; caller must redact
+        # sensitive fields before publishing any state to the Android client.
+        return result
