@@ -1,7 +1,9 @@
-"""Start the real local Cloudflare workerd runtime and probe FastAPI.
+"""Exercise the real local workerd runtime and its Ed25519 Web Crypto FFI.
 
-No credentials are supplied. The expected health response is 503/not_configured;
-that proves the Worker booted and routed the request without enabling Exness.
+The production FastAPI worker must boot without secrets and report
+503/not_configured. A separate isolated test Worker then signs with a public
+RFC 8032 test vector, proving Pyodide-to-Web-Crypto interoperability without
+using or requesting any Exness credential.
 """
 from __future__ import annotations
 
@@ -18,27 +20,21 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-URL = "http://127.0.0.1:18787/health"
 STARTUP_TIMEOUT_SECONDS = 120
 
 
-def _request_health():
+def _probe(url: str):
     try:
-        with urllib.request.urlopen(URL, timeout=3) as response:
+        with urllib.request.urlopen(url, timeout=3) as response:
             return response.status, response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
         return error.code, error.read().decode("utf-8")
 
 
-def main() -> int:
+def _run_worker(command: list[str], url: str, check, success_message: str) -> bool:
     with tempfile.TemporaryFile(mode="w+b") as worker_log:
         process = subprocess.Popen(
-            [
-                "uv", "run", "pywrangler", "dev",
-                "--ip", "127.0.0.1",
-                "--port", "18787",
-                "--inspector-port", "19287",
-            ],
+            command,
             cwd=ROOT,
             stdout=worker_log,
             stderr=subprocess.STDOUT,
@@ -52,12 +48,11 @@ def main() -> int:
                     last_error = f"pywrangler dev exited with code {process.returncode}."
                     break
                 try:
-                    status, body = _request_health()
-                    payload = json.loads(body)
-                    if status == 503 and payload.get("status") == "not_configured":
-                        print("Cloudflare workerd runtime started; FastAPI /health returned expected 503/not_configured with no secrets.")
-                        return 0
-                    last_error = f"Unexpected health response: HTTP {status}, body={body[:500]!r}"
+                    status, body = _probe(url)
+                    if check(status, body):
+                        print(success_message)
+                        return True
+                    last_error = f"Unexpected response: HTTP {status}, body={body[:500]!r}"
                 except (OSError, json.JSONDecodeError) as error:
                     last_error = str(error)
                 time.sleep(2)
@@ -68,7 +63,7 @@ def main() -> int:
             print(last_error, file=sys.stderr)
             print("--- pywrangler dev log tail ---", file=sys.stderr)
             print(log_tail, file=sys.stderr)
-            return 1
+            return False
         finally:
             if process.poll() is None:
                 try:
@@ -80,6 +75,32 @@ def main() -> int:
                     except ProcessLookupError:
                         pass
                     process.wait(timeout=5)
+
+
+def main() -> int:
+    production_boot_ok = _run_worker(
+        [
+            "uv", "run", "pywrangler", "dev",
+            "--ip", "127.0.0.1", "--port", "18787", "--inspector-port", "19287",
+        ],
+        "http://127.0.0.1:18787/health",
+        lambda status, body: status == 503 and json.loads(body).get("status") == "not_configured",
+        "Cloudflare FastAPI worker booted and returned expected 503/not_configured with no secrets.",
+    )
+    if not production_boot_ok:
+        return 1
+
+    crypto_ok = _run_worker(
+        [
+            "uv", "run", "pywrangler", "dev",
+            "--config", "wrangler.crypto-smoke.jsonc",
+            "--ip", "127.0.0.1", "--port", "18788", "--inspector-port", "19288",
+        ],
+        "http://127.0.0.1:18788/",
+        lambda status, body: status == 200 and body == "Ed25519 Web Crypto smoke test passed.",
+        "Cloudflare workerd successfully signed and verified an Ed25519 test request through Python FFI.",
+    )
+    return 0 if crypto_ok else 1
 
 
 if __name__ == "__main__":
