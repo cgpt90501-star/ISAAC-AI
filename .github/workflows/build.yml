@@ -169,3 +169,6 @@ jobs:
         run: |
           uv sync --all-groups
           uv run pywrangler deploy --dry-run
+
+      - name: Smoke-test local Cloudflare workerd runtime without secrets
+        run: uv run python backend/cloudflare_runtime_smoke.py
