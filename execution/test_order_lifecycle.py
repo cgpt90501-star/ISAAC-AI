@@ -56,6 +56,7 @@ class OrderLifecycleTests(unittest.TestCase):
         self.assertFalse(intent.stop_loss_confirmed)
         self.assertFalse(intent.take_profit_confirmed)
         self.assertFalse(intent.close_confirmed)
+        self.assertIsNone(intent.broker_operation_id)
 
     def test_duplicate_intent_or_idempotency_key_is_rejected(self):
         self.assertFalse(self.db.create_intent(
