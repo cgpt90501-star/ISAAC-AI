@@ -64,9 +64,9 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithTag("isaac-market-analysis").performClick()
         composeRule.onNodeWithText("MARKETS · EURUSD").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-trade-levels").performClick()
-        composeRule.onNodeWithText("STRATEGY · SIGNAL EVIDENCE").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("APPROVED EURUSD BASELINE").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-performance").performClick()
-        composeRule.onNodeWithText("HISTORY · CLOSED TRADES").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("HISTORY · BROKER-VERIFIED RECORDS").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -74,29 +74,29 @@ class TradingDisplayInteractionTest {
         renderDashboard()
 
         composeRule.onNodeWithTag("isaac-risk-control").performScrollTo().performClick()
-        composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("isaac-account-protection").performScrollTo().performClick()
-        composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("isaac-market-news").performScrollTo().performClick()
         composeRule.onNodeWithText("MARKETS · EURUSD").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("isaac-open-positions").performScrollTo().performClick()
-        composeRule.onNodeWithText("HISTORY · CLOSED TRADES").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("HISTORY · BROKER-VERIFIED RECORDS").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("isaac-notifications").performScrollTo().performClick()
-        composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun settingsAndBottomNavigationRemainAvailable() {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
-        composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Order permission").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-HOME").performClick()
-        composeRule.onNodeWithText("ROBOT CONTROL").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("MONITOR CONTROLS · LOCAL").performScrollTo().assertIsDisplayed()
     }
 
     @Test
