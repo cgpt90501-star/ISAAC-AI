@@ -26,23 +26,23 @@ class TradingWorkspaceRenderingTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("isaac-approved-trading-screen").assertIsDisplayed()
-        composeRule.onNodeWithText("SMART TRADING ROBOT").assertIsDisplayed()
-        composeRule.onNodeWithText("NOT CONNECTED").assertIsDisplayed()
+        composeRule.onNodeWithText("SMART TRADING ROBOT").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("NOT CONNECTED").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-account-summary").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("ISAAC-AI assistant avatar").assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-market-chart").assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-trading-signal").assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-ai-observation").assertIsDisplayed()
-        composeRule.onNodeWithText("Euro / US Dollar").assertIsDisplayed()
-        composeRule.onNodeWithText("MARKET ANALYSIS").assertIsDisplayed()
-        composeRule.onNodeWithText("TRADE LEVELS").assertIsDisplayed()
-        composeRule.onNodeWithText("RISK CONTROL").assertIsDisplayed()
-        composeRule.onNodeWithText("ROBOT CONTROL").assertIsDisplayed()
-        composeRule.onNodeWithText("PERFORMANCE").assertIsDisplayed()
-        composeRule.onNodeWithText("OPEN POSITIONS").assertIsDisplayed()
-        composeRule.onNodeWithText("ACCOUNT PROTECTION").assertIsDisplayed()
-        composeRule.onNodeWithText("MARKET NEWS").assertIsDisplayed()
-        composeRule.onNodeWithText("NO TRADE").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("ISAAC-AI assistant avatar").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-market-chart").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-trading-signal").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-ai-observation").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Euro / US Dollar").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("MARKET ANALYSIS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("TRADE LEVELS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("RISK CONTROL").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("ROBOT CONTROL").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("PERFORMANCE").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("OPEN POSITIONS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("ACCOUNT PROTECTION").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("MARKET NEWS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("NO TRADE").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -59,8 +59,8 @@ class TradingWorkspaceRenderingTest {
             composeRule.onNodeWithTag("isaac-tab-$tab").assertIsDisplayed()
         }
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
-        composeRule.onNodeWithText("CONNECTION & SECURITY").assertIsDisplayed()
-        composeRule.onNodeWithText("Order permission").assertIsDisplayed()
+        composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Order permission").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -71,8 +71,8 @@ class TradingWorkspaceRenderingTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("EURUSD CANDLE CHART").assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-chart-status").assertIsDisplayed()
-        composeRule.onNodeWithText("WAITING FOR QUOTE").assertIsDisplayed()
+        composeRule.onNodeWithText("EURUSD CANDLE CHART").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-chart-status").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("WAITING FOR QUOTE").performScrollTo().assertIsDisplayed()
     }
 }
