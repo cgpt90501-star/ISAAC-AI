@@ -1,0 +1,8 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "isaac-ai-trusted-backend",
+  "main": "cloudflare_worker/worker.py",
+  "compatibility_date": "2026-12-12",
+  "compatibility_flags": ["python_workers"],
+  "workers_dev": true
+}
