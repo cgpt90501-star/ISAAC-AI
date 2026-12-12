@@ -72,6 +72,7 @@ class Intent:
     stop_loss_confirmed: bool = False
     take_profit_confirmed: bool = False
     close_confirmed: bool = False
+    broker_operation_id: str | None = None
 
 
 class ExecutionJournal:
