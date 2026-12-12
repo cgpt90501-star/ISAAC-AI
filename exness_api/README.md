@@ -51,3 +51,14 @@ history is ascending and validated for strictly increasing timestamps.
 
 
 The GitHub Actions workflow discovers all `test_*.py` files in `exness_api`, including the market-data validation suite. Builds on this branch are queued rather than cancelling the previous run, so the APK upload step can finish.
+
+## WebSocket message validation foundation
+
+`stream_validation.py` validates the documented live-tick message shape,
+checks instrument identity, finite positive bid/ask values and timezone-aware
+timestamps, and validates the initial `trading_state_snapshot` envelope.
+Transaction events are explicitly treated as deltas, not complete account
+snapshots. These validators do not create sockets or enable trading. A
+production stream client must reconnect with backoff, resubscribe, obtain a
+fresh snapshot, reconcile all broker orders and positions, and remain paused
+until reconciliation succeeds.
