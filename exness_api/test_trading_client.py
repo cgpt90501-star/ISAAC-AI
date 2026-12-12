@@ -97,6 +97,18 @@ class ExnessTradingClientTests(unittest.TestCase):
             )
         self.assertEqual(self.transport.calls, [])
 
+    def test_broker_account_disabled_blocks_mutation_before_transport(self):
+        self.read.read_account = lambda: {
+            "account_id": self.read.config.account_id,
+            "settings": {"trade_mode": "trading_disabled", "account_status": "active"},
+        }
+        with self.assertRaises(TradingDisabled):
+            self.client.open_position(
+                side="buy", volume="0.01", stop_loss_price="1.08000",
+                take_profit_price="1.09000", idempotency_key="idem-12345",
+            )
+        self.assertEqual(self.transport.calls, [])
+
     def test_missing_preflight_never_sends_request(self):
         client = ExnessTradingClient(
             self.read, demo_account_id="123456789", transport=self.transport,
