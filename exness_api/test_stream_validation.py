@@ -33,19 +33,28 @@ class ExnessStreamValidationTests(unittest.TestCase):
                 with self.assertRaises(StreamValidationError):
                     validate_tick(message, expected)
 
-    def test_snapshot_requires_expected_event_and_complete_arrays(self):
+    def test_snapshot_requires_expected_event_and_complete_state(self):
         snapshot = {
             "event_type": "trading_state_snapshot",
-            "payload": {"orders": [], "positions": [{"position_id": "p-1"}], "account_state": {}},
+            "payload": {
+                "orders": [],
+                "positions": [{"position_id": "p-1"}],
+                "account_state": {},
+            },
         }
         self.assertEqual(validate_trading_state_snapshot(snapshot), snapshot)
-        for bad in (
-            {"event_type": "transaction_event", "payload": {"orders": [], "positions": [], "account_state": {}}},
-            {"event_type": "trading_state_snapshot", "payload": {"orders": [], "positions": [], "account_state": {}}},
+        invalid = (
+            {"event_type": "transaction_event", "payload": {
+                "orders": [], "positions": [], "account_state": {}}},
+            {"event_type": "trading_state_snapshot", "payload": {
+                "orders": []}},
             {"event_type": "trading_state_snapshot", "payload": {
                 "orders": [None], "positions": [], "account_state": {}}},
-            {"event_type": "trading_state_snapshot", "payload": None},\n            {"event_type": "trading_state_snapshot", "payload": {"orders": [], "positions": []}},
-        ):
+            {"event_type": "trading_state_snapshot", "payload": None},
+            {"event_type": "trading_state_snapshot", "payload": {
+                "orders": [], "positions": []}},
+        )
+        for bad in invalid:
             with self.subTest(bad=bad):
                 with self.assertRaises(StreamValidationError):
                     validate_trading_state_snapshot(bad)
