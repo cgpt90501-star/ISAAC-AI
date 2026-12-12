@@ -154,3 +154,86 @@ The read-only bridge validates the incoming snapshot and derives its signal fiel
 The five-strategy portfolio is not yet fully implemented: strategies 2–5 remain research/test candidates. The engine does not place, modify or close orders. The Android Trading Display remains read-only. No broker execution adapter, order idempotency journal, broker-confirmed fill/position reconciliation or autonomous emergency recovery is currently enabled. DEMO-only execution remains blocked until a separately reviewed execution path passes the release gates in this document.
 
 No performance, profitability, win-rate or 24/7 uptime claim is made. Live trading remains prohibited by the project safety policy.
+
+## 14. API-first automation migration — engineering addendum (12 December 2026)
+
+This addendum changes the intended execution architecture from screen-driven order placement to a broker-API-driven system. It does not change the approved EURUSD entry strategy, candidate strategies, or risk limits.
+
+### 14.1 Source-of-truth boundary
+
+- Exness-authenticated market data and account state are authoritative.
+- The phone screen, OCR, chart pixels, accessibility events and locally cached values are never authoritative for prices, volume, account equity, positions or execution results.
+- The data adapter must identify the account, account mode, instrument, quote timestamp, candle timeframe and source. Reject wrong-account, wrong-symbol, stale, future-dated, incomplete or internally inconsistent data.
+- Use completed candles for strategy decisions. Forming candles may be displayed but must not silently satisfy closed-candle rules.
+- Reconnect must backfill missing candles and reconcile broker state before the strategy can resume.
+
+### 14.2 Broker adapter and API capabilities
+
+Implement a narrow Exness adapter only after confirming the exact account and region are eligible. It must separately expose:
+- account identity, mode, permissions and account access point;
+- instrument specifications, trading status and supported order types;
+- historical candles and live bid/ask stream;
+- balance, equity, margin, open positions, pending orders and deal history;
+- order create/modify/cancel operations and transaction-status events.
+
+Discover API limits from the broker and apply per-account/per-key throttling. Do not hardcode assumed limits or retry HTTP 429 in a tight loop. Treat API documentation and account-specific permissions as release dependencies, not assumptions.
+
+### 14.3 Mandatory order state machine
+
+Every intended order has a durable unique client intent ID and moves through:
+`DISABLED → OBSERVING → SETUP_CANDIDATE → PREFLIGHT → ORDER_PENDING → BROKER_CONFIRMED → POSITION_MONITORING → CLOSED`
+
+Any timeout, app restart, disconnect, duplicate event, unknown response or mismatch moves the execution coordinator to `RECONCILIATION_REQUIRED`; no new order may be submitted until broker orders, deals and positions have been reconciled. A request acknowledgement is not a fill. Partial fills, rejected orders, changed stop levels and broker-side closure must be represented explicitly.
+
+### 14.4 Preflight and position-protection invariants
+
+Immediately before each submission, independently re-check:
+- eligible DEMO account and explicit trading permission;
+- EURUSD instrument and current trading session;
+- fresh bid/ask, spread and permitted price deviation;
+- strategy evidence from completed candles;
+- account equity, floating and closed P/L, commissions, swaps and all active exposure;
+- existing position/trade/loss counters and daily/weekly reset boundaries;
+- broker tick size/value, contract size, account-currency conversion, min/max/step volume, stop/freeze distance and margin;
+- valid broker-acceptable stop loss and targets.
+
+Round volume down to the broker step. Reject if the minimum permitted volume breaches the risk budget. A position without its required protective stop triggers an immediate safe-pause, blocks new entries and invokes a separately tested recovery path. Emergency lock blocks new entries; it must not falsely claim to close or protect existing positions.
+
+### 14.5 Android runtime and credential-security gate
+
+The repository contains two conflicting architecture constraints: phone-only operation with no external server, and Exness documentation/approved dashboard contract requiring the private signing key to remain in a trusted server-side environment and not be embedded in a mobile app. Android Keystore encryption does not, by itself, make a mobile-held signing key compliant with a broker rule that prohibits mobile-app exposure.
+
+Therefore:
+- Do not implement or ship private-key signing in the Android app until Exness confirms in writing or in current official documentation that this deployment is permitted.
+- Do not introduce a VPS, cloud signer, external bridge or server dependency without revisiting the phone-only product decision with the owner.
+- Do not request secrets in chat, commit credentials, print them to logs, or include them in diagnostics.
+- Read-only endpoints/streams may be implemented only where the official API permits them without the prohibited signing flow and after account eligibility is confirmed.
+- Until the architecture conflict and account eligibility are resolved, keep all order submission disabled.
+
+### 14.6 Release gates
+
+A. **Eligibility and security:** confirm the exact account type/region, API access, key scopes and compliant signing arrangement.
+
+B. **Read-only data:** verify account identity, instrument metadata, historical candles, live quotes, WebSocket reconnect, timestamps, sequence gaps and rate-limit handling. No orders.
+
+C. **Strategy parity:** feed verified broker data into the existing deterministic strategy. Add golden-vector parity tests between Python reference calculations and Android implementation. Preserve all existing strategy rules.
+
+D. **Risk and broker preflight:** test broker-specific volume, tick-value, margin, stop-distance, exposure and daily/weekly loss calculations, including minimum-lot rejection.
+
+E. **Demo execution:** only after A–D pass, enable demo order submission behind a hard DEMO-account gate. Test idempotency, asynchronous confirmation, partial fills, rejected orders, timeouts, reconciliation, stop verification and recovery.
+
+F. **Phone reliability:** test process death, app restart, network loss, battery saver, Doze, thermal pressure and low-memory conditions on the target Android 11 device. Clearly report that phone power-off, force-stop, depleted battery or lost internet interrupts automation; do not promise 24/7 uptime.
+
+G. **Dashboard and release:** connect every displayed status to verified data/state, test every control and empty/error/stale state, run the complete CI workflow, then validate the APK on the physical phone. No live trading is authorised by this specification.
+
+### 14.7 Current repository findings at branch head 72d2d4d
+
+- `strategy/strategy_engine.py` is a deterministic analysis/risk module and explicitly does not submit, modify or close orders.
+- The dashboard hardcodes `apiConnected = false` and an empty candle list; robot buttons only update local UI state.
+- The V2 strategy document describes five strategy families, but the current engine implements only the primary H1/H4 + M15 baseline; strategies 2–5 remain research candidates.
+- Required strategy-context fields (including independently verified structure, retest, pattern and news clearance) are not yet wired end-to-end. Missing evidence correctly results in NO TRADE.
+- No Exness API adapter, authenticated market-data pipeline, durable order-intent journal, broker execution coordinator or broker-state reconciler is present in the inspected implementation.
+- The approved dashboard contract and phone-only architecture disagree on private signing-key custody. This is a genuine release blocker, not a detail to bypass.
+- GitHub Actions run 740 passed strategy/risk tests, Android unit tests and lint, but failed the Android display instrumentation test `approvedDashboardRendersReferenceLayoutAndHonestUnavailableStates` with “The component is not displayed”; APK build/upload steps were skipped.
+
+Status: architecture migration specified; implementation and broker eligibility/security gates remain pending. Demo-only policy remains in force.
