@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+from decimal import Decimal, InvalidOperation
 from datetime import datetime
 from urllib.parse import urlencode
 
@@ -128,6 +129,59 @@ class ExnessMarketData:
         ):
             raise MarketDataValidationError("Broker returned an invalid instrument list.")
         return instruments
+
+    def read_instrument_conditions(self, instrument: str) -> dict:
+        """Read and validate account-specific conditions; never infer missing limits."""
+        if not isinstance(instrument, str) or not _INSTRUMENT.fullmatch(instrument):
+            raise MarketDataValidationError("Instrument name is invalid.")
+        host = self.client._access_point or self.client.discover_access_point()
+        account = self.client.config.account_id
+        result = self.client._get_json(
+            host, f"/v1/configuration/accounts/{account}/instruments/{instrument}/conditions"
+        )
+        if not isinstance(result, dict) or result.get("instrument") != instrument:
+            raise MarketDataValidationError("Broker instrument conditions do not match the requested instrument.")
+
+        digits = result.get("point_digits")
+        if not isinstance(digits, int) or isinstance(digits, bool) or digits < 0:
+            raise MarketDataValidationError("Broker price precision is missing or invalid.")
+        trade_mode = result.get("trade_mode")
+        if trade_mode not in ("enabled", "trading_disabled"):
+            raise MarketDataValidationError("Broker instrument trade mode is missing or invalid.")
+
+        volume_fields = ("volume_min", "volume_max", "volume_step")
+        present = [field in result and result[field] is not None for field in volume_fields]
+        if any(present) and not all(present):
+            raise MarketDataValidationError("Broker volume constraints are incomplete.")
+        if all(present):
+            parsed = []
+            for field in volume_fields:
+                value = result[field]
+                if not isinstance(value, str) or not re.fullmatch(r"[+]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)", value):
+                    raise MarketDataValidationError(f"Broker {field} is malformed.")
+                try:
+                    number = Decimal(value)
+                except InvalidOperation:
+                    raise MarketDataValidationError(f"Broker {field} is malformed.") from None
+                if not number.is_finite() or number <= 0:
+                    raise MarketDataValidationError(f"Broker {field} must be finite and positive.")
+                parsed.append(number)
+            minimum, maximum, step = parsed
+            if minimum > maximum:
+                raise MarketDataValidationError("Broker volume minimum exceeds maximum.")
+            if step <= 0:
+                raise MarketDataValidationError("Broker volume step must be positive.")
+
+        sessions = result.get("trade_sessions")
+        if sessions is not None and not isinstance(sessions, list):
+            raise MarketDataValidationError("Broker trading sessions are malformed.")
+        if isinstance(sessions, list):
+            for session in sessions:
+                if not isinstance(session, dict) or session.get("trade_mode") not in ("enabled", "trading_disabled"):
+                    raise MarketDataValidationError("Broker trading session is malformed.")
+
+        # Preserve the broker's original decimal strings and optional fields.
+        return result
 
     def read_candles(self, *, instrument: str, timeframe: str, from_time: str,
                      count: int, price_type: str = "bid") -> list[dict]:
