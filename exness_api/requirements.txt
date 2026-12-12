@@ -1,1 +1,2 @@
 cryptography>=44,<47
+websocket-client>=1.8,<2
