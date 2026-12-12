@@ -20,7 +20,7 @@ Install dependencies and run tests:
 
 ```bash
 python -m pip install -r exness_api/requirements.txt
-python -m unittest exness_api.test_read_only_client exness_api.test_market_data
+python -m unittest discover -s exness_api -p 'test_*.py'
 ```
 
 Use `ExnessMarketData(client)` for read-only market data:
@@ -40,7 +40,7 @@ history is ascending and validated for strictly increasing timestamps.
 
 - Read-only REST operations only. No order placement, modification,
   cancellation, or position management exists.
-- No WebSocket client is implemented in this slice.
+- WebSocket transport is implemented for the separate ticks and server-events endpoints; it does not place orders or run a strategy.
 - No session/news gate is enabled by this module; strategy must remain
   NO TRADE until those independent evidence sources are implemented.
 - No account eligibility is assumed. Verify the exact Exness account platform
@@ -62,3 +62,27 @@ snapshots. These validators do not create sockets or enable trading. A
 production stream client must reconnect with backoff, resubscribe, obtain a
 fresh snapshot, reconcile all broker orders and positions, and remain paused
 until reconciliation succeeds.
+
+## Authenticated WebSocket transport
+
+`stream_client.py` opens the dedicated `/ws/ticks` and `/ws/events`
+connections using a signed GET handshake over the exact path. It sends the
+documented subscription messages and validates tick messages and trading
+snapshots. The events connection requires the caller to reconcile a fresh
+snapshot after reconnect. A transaction event is a delta; receiving one marks
+the local state as requiring reconciliation and blocks the strategy-ready
+flag until a caller supplies a validated REST snapshot through
+`mark_reconciled()`. The reconnect helper resubscribes and only returns to a
+ready state when the supplied reconciliation callback confirms success.
+
+The account-details API schema currently documents `trade_mode` and
+`account_status` as trading availability/restriction fields; it does not
+document a Real/Demo account-type field. Therefore neither
+`trade_mode=enabled` nor `account_status=active` proves that an account is
+Demo. This repository deliberately does not infer Demo status from the
+account name, balance, or those status fields. Order execution must remain
+disabled until Demo account identity can be independently verified and bound
+to the backend account configuration.
+
+The stream client uses `websocket-client` and must run only in the trusted
+backend. Do not move Exness signing credentials into the Android app.
