@@ -18,7 +18,7 @@ The backend remains fail-closed. It has no order-placement, position-management 
 4. Cloudflare bindings are read from the per-request ASGI `request.scope["env"]`, following Cloudflare's FastAPI example which accesses `request.scope["env"]`. Only the six named backend/Exness secrets are copied into the validated configuration mapping. Local development continues to use process environment variables.
 5. `exness_api/async_read_only_client.py` reuses the existing Ed25519 GET signing and HTTPS-origin validation. Its default transport uses `httpx.AsyncClient` with redirects disabled and environment proxy trust disabled.
 6. `exness_api/async_market_data.py` adds async instrument list, instrument conditions and candle reads, reusing the synchronous adapter's validation rules for instruments, candle limits, timestamps, OHLC values and volume.
-7. Unit tests cover request validation, malformed broker data, broker candle limits, auth boundaries, Cloudflare environment binding allowlisting and the absence of mutation routes. These tests are mocked/unit tests, not a Cloudflare runtime smoke test or a real Exness connection.
+7. Unit tests cover request validation, malformed broker data, broker candle limits, auth boundaries, Cloudflare environment binding allowlisting and the absence of mutation routes. `backend/test_cloudflare_asgi_scope.py` additionally injects fake bindings into the real FastAPI ASGI app and checks `/health` and authenticated `/v1/status`. This validates the ASGI scope adapter, but it is still a simulated ASGI test—not execution inside the Cloudflare workerd/Pyodide runtime and not a real Exness connection.
 8. `exness_api/stream_client.py` still uses a conventional Python WebSocket client. No Cloudflare-native persistent stream adapter or Durable Object reconciliation service exists.
 9. No end-to-end strategy-to-execution coordinator exists. The backend does not currently submit, modify or close orders.
 
@@ -52,7 +52,7 @@ Official references:
 ## Remaining engineering path
 
 1. Run the updated existing CI workflow and fix any test or packaging failures.
-2. Run the Worker locally with `uv run pywrangler dev` and test health/status/market-data route behavior using fake bindings and a mocked Exness transport. Do not include real secrets in CI.
+2. Run the Worker locally with `uv run pywrangler dev` (Cloudflare documents this as the local Python Worker command) and test health/status/market-data route behavior using fake bindings and a mocked Exness transport. Do not include real secrets in CI. The ASGI-scope unit test is not a substitute for this workerd/Pyodide runtime check.
 3. After the user securely configures Cloudflare secrets, perform a controlled read-only Exness discovery/account and market-data smoke test. This requires user action and must not be simulated.
 4. Prototype Cloudflare-native persistent broker stream handling and state reconciliation; do not assume the existing synchronous WebSocket client works in Workers.
 5. Complete trusted economic-news clearance, execution-price freshness and the approved maximum adverse slippage gate. Missing evidence must remain NO TRADE.
