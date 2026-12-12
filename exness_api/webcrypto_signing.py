@@ -1,0 +1,138 @@
+"""Ed25519 request signing through Cloudflare's native Web Crypto API.
+
+Only used by the async read-only backend inside Python Workers. Local CPython
+continues to use the audited cryptography implementation. No key material is
+logged, exported, or returned from this module.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import time
+
+from exness_api.read_only_client import (
+    ExnessApiError,
+    WorkerPrivateKeyMaterial,
+    signed_get_headers,
+)
+
+
+_PKCS8_ED25519_PREFIX = bytes.fromhex("302e020100300506032b657004220420")
+
+
+def _extract_ed25519_material(value: str) -> tuple[bytes, bytes | None]:
+    """Return a 32-byte Ed25519 seed and optional public half."""
+    if not isinstance(value, str):
+        raise ValueError("Ed25519 private key material is invalid.")
+    value = value.strip()
+    if re.fullmatch(r"[0-9a-fA-F]{128}", value):
+        raw = bytes.fromhex(value)
+        return raw[:32], raw[32:]
+    if not value.startswith("-----BEGIN PRIVATE KEY-----") or not value.endswith(
+        "-----END PRIVATE KEY-----"
+    ):
+        raise ValueError("Expected an Exness hex key or unencrypted Ed25519 PKCS#8 PEM.")
+    body = value.removeprefix("-----BEGIN PRIVATE KEY-----").removesuffix(
+        "-----END PRIVATE KEY-----"
+    )
+    try:
+        der = base64.b64decode(re.sub(r"\\s+", "", body), validate=True)
+    except (ValueError, base64.binascii.Error):
+        raise ValueError("Ed25519 PKCS#8 key encoding is invalid.") from None
+    if len(der) != len(_PKCS8_ED25519_PREFIX) + 32 or not der.startswith(
+        _PKCS8_ED25519_PREFIX
+    ):
+        raise ValueError("Expected an unencrypted Ed25519 PKCS#8 private key.")
+    return der[-32:], None
+
+
+async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None) -> bytes:
+    """Sign using Workers Web Crypto; verify Exness hex key's public half."""
+    try:
+        from js import Uint8Array, crypto
+    except ImportError:
+        raise ExnessApiError("Cloudflare Web Crypto is unavailable in this runtime.") from None
+
+    private_der = _PKCS8_ED25519_PREFIX + seed
+    try:
+        private_key = await crypto.subtle.importKey(
+            "pkcs8",
+            Uint8Array.new(list(private_der)),
+            {"name": "Ed25519"},
+            False,
+            ["sign"],
+        )
+        signature_buffer = await crypto.subtle.sign(
+            {"name": "Ed25519"},
+            private_key,
+            Uint8Array.new(list(payload)),
+        )
+        signature = bytes(Uint8Array.new(signature_buffer).to_py())
+        if len(signature) != 64:
+            raise ValueError("Unexpected Ed25519 signature length.")
+        if public_half is not None:
+            public_key = await crypto.subtle.importKey(
+                "raw",
+                Uint8Array.new(list(public_half)),
+                {"name": "Ed25519"},
+                False,
+                ["verify"],
+            )
+            valid = await crypto.subtle.verify(
+                {"name": "Ed25519"},
+                public_key,
+                Uint8Array.new(list(signature)),
+                Uint8Array.new(list(payload)),
+            )
+            if valid is not True:
+                raise ValueError("Exness key public half does not match its private seed.")
+        return signature
+    except Exception:
+        # Do not expose key data, payloads, signatures, or runtime internals.
+        raise ExnessApiError("Ed25519 request signing failed; request was not sent.") from None
+
+
+async def async_signed_get_headers(
+    api_key: str,
+    private_key: object,
+    path_with_query: str,
+    timestamp_ms: int | None = None,
+) -> dict[str, str]:
+    """Create the official Exness GET signature in local Python or Workers."""
+    if not isinstance(private_key, WorkerPrivateKeyMaterial):
+        return signed_get_headers(api_key, private_key, path_with_query, timestamp_ms)
+
+    if not isinstance(path_with_query, str) or not path_with_query.startswith("/") or "#" in path_with_query:
+        raise ValueError("A request path beginning with / is required.")
+    timestamp = timestamp_ms if timestamp_ms is not None else time.time_ns() // 1_000_000
+    if not isinstance(timestamp, int) or timestamp <= 0:
+        raise ValueError("Timestamp must be a positive Unix millisecond integer.")
+
+    payload = json.dumps(
+        {
+            "api_key": api_key,
+            "idempotency_key": "",
+            "timestamp": timestamp,
+            "sign_version": 1,
+            "method": "GET",
+            "path": path_with_query,
+            "body_hash": base64.urlsafe_b64encode(hashlib.sha256(b"").digest())
+            .decode("ascii")
+            .rstrip("="),
+        },
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    seed, public_half = _extract_ed25519_material(private_key.material)
+    signature = await _webcrypto_sign(seed, payload, public_half)
+    return {
+        "User-Agent": "ISAAC-AI-Exness-ReadOnly/1.0",
+        "EXN-API-KEY": api_key,
+        "EXN-IDEMPOTENCY-KEY": "",
+        "EXN-TIMESTAMP": str(timestamp),
+        "EXN-SIGN-VERSION": "1",
+        "EXN-DATA": base64.urlsafe_b64encode(payload).decode("ascii").rstrip("="),
+        "EXN-SIGN": base64.urlsafe_b64encode(signature).decode("ascii").rstrip("="),
+    }
