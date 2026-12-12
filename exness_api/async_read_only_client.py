@@ -1,7 +1,7 @@
-"""Async Exness read-only client for runtimes without blocking urllib transports.
+"""Async Exness read-only client for Cloudflare Workers and local CPython.
 
-The signing format and validation rules are shared with read_only_client.py.
-This client exposes discovery and account reads only; it has no order methods.
+Cloudflare Python Workers use the platform fetch API through workers-runtime-sdk;
+local CPython uses httpx. Redirects are never followed and all reads remain GET.
 """
 from __future__ import annotations
 
@@ -27,7 +27,37 @@ async def _https_transport(
     body: bytes | None,
     timeout: float,
 ) -> bytes:
-    """Use httpx's async transport; redirects are deliberately disabled."""
+    """Use native Workers fetch in Pyodide, otherwise httpx in local Python."""
+    try:
+        from workers import fetch as worker_fetch
+        from js import Uint8Array
+    except ImportError:
+        worker_fetch = None
+
+    if worker_fetch is not None:
+        try:
+            options = {
+                "method": method,
+                "headers": headers,
+                "redirect": "manual",
+                "cache": "no-store",
+            }
+            if body is not None:
+                options["body"] = body
+            response = await worker_fetch(url, **options)
+            if response.status < 200 or response.status >= 300:
+                raise ExnessApiError(
+                    f"Exness request failed with HTTP {response.status}."
+                )
+            raw_buffer = await response.arrayBuffer()
+            return bytes(Uint8Array.new(raw_buffer).to_py())
+        except ExnessApiError:
+            raise
+        except Exception:
+            raise ExnessApiError(
+                "Exness request failed or timed out; reconcile before retrying."
+            ) from None
+
     try:
         import httpx
     except ImportError:
