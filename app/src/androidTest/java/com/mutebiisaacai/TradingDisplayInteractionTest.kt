@@ -51,6 +51,14 @@ class TradingDisplayInteractionTest {
 
 
     @Test
+    fun pauseDoesNotClaimMonitoringIsActiveWhenItIsStopped() {
+        renderDashboard()
+        composeRule.onNodeWithTag("isaac-monitor-pause").performClick()
+        composeRule.onNodeWithTag("isaac-robot-status").performScrollTo()
+        composeRule.onNodeWithText("Cannot pause: monitoring is not running").assertIsDisplayed()
+    }
+
+    @Test
     fun informationPanelsOpenTheirRelatedSections() {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-market-analysis").performClick()
