@@ -65,8 +65,8 @@ class TradingDisplayInteractionTest {
     fun settingsAndBottomNavigationRemainAvailable() {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
-        composeRule.onNodeWithText("CONNECTION & SECURITY").assertIsDisplayed()
-        composeRule.onNodeWithText("Order permission").assertIsDisplayed()
+        composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Order permission").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-HOME").performClick()
         composeRule.onNodeWithText("ROBOT CONTROL").performScrollTo().assertIsDisplayed()
     }
