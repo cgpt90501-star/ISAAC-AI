@@ -37,7 +37,7 @@ class TradingWorkspaceRenderingTest {
         composeRule.onNodeWithText("MARKET ANALYSIS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("TRADE LEVELS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("RISK CONTROL").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("ROBOT CONTROL").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("MONITOR CONTROLS · LOCAL").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("PERFORMANCE").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("OPEN POSITIONS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("ACCOUNT PROTECTION").performScrollTo().assertIsDisplayed()
@@ -59,7 +59,7 @@ class TradingWorkspaceRenderingTest {
             composeRule.onNodeWithTag("isaac-tab-$tab").assertIsDisplayed()
         }
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
-        composeRule.onNodeWithText("SETTINGS · CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Order permission").performScrollTo().assertIsDisplayed()
     }
 
