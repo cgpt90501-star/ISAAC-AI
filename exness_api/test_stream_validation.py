@@ -2,7 +2,7 @@ import unittest
 
 from exness_api.stream_validation import (
     StreamValidationError, validate_tick, validate_trading_state_snapshot,
-    validate_transaction_event,
+    validate_transaction_event, transaction_matches_ack,
 )
 
 
@@ -58,6 +58,30 @@ class ExnessStreamValidationTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(StreamValidationError):
                     validate_trading_state_snapshot(bad)
+
+    def test_transaction_event_preserves_ack_correlation_and_matches(self):
+        event = validate_transaction_event({
+            "event_type": "transaction_event",
+            "operation_id": "12345",
+            "client_request_id": "idem-12345",
+            "status": "success",
+            "payload": {"positions": [{"position_id": "p-1"}]},
+        })
+        self.assertEqual(event["operation_id"], "12345")
+        self.assertEqual(event["client_request_id"], "idem-12345")
+        self.assertTrue(transaction_matches_ack(event, {
+            "operation_id": "12345", "client_request_id": "idem-12345"
+        }))
+        self.assertTrue(transaction_matches_ack(event, {
+            "operation_id": "99999", "client_request_id": "idem-12345"
+        }))
+        self.assertFalse(transaction_matches_ack(event, {
+            "operation_id": "99999", "client_request_id": "other-12345"
+        }))
+        with self.assertRaises(StreamValidationError):
+            validate_transaction_event({
+                "event_type": "transaction_event", "status": "unknown", "payload": {}
+            })
 
     def test_transaction_event_is_a_delta_not_a_snapshot(self):
         event = {"event_type": "transaction_event", "payload": {"changed": []}}
