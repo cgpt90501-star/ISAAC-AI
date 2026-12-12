@@ -174,6 +174,13 @@ class ExnessTradingClientTests(unittest.TestCase):
         ))
         self.assertEqual(signed["path"], "/v1/trading/accounts/123456789/positions/45678?volume=0.01")
 
+    def test_zero_partial_close_volume_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.client.close_position(
+                position_id="45678", idempotency_key="idem-12345", volume="0"
+            )
+        self.assertEqual(self.transport.calls, [])
+
     def test_operation_status_requires_terminal_or_pending_schema(self):
         self.transport.response = {
             "operation_id": "987654321", "status": "confirmed",
