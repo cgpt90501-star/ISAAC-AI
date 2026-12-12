@@ -36,15 +36,15 @@ class ExnessStreamValidationTests(unittest.TestCase):
     def test_snapshot_requires_expected_event_and_complete_arrays(self):
         snapshot = {
             "event_type": "trading_state_snapshot",
-            "payload": {"orders": [], "positions": [{"position_id": "p-1"}]},
+            "payload": {"orders": [], "positions": [{"position_id": "p-1"}], "account_state": {}},
         }
         self.assertEqual(validate_trading_state_snapshot(snapshot), snapshot)
         for bad in (
-            {"event_type": "transaction_event", "payload": {"orders": [], "positions": []}},
-            {"event_type": "trading_state_snapshot", "payload": {"orders": []}},
+            {"event_type": "transaction_event", "payload": {"orders": [], "positions": [], "account_state": {}}},
+            {"event_type": "trading_state_snapshot", "payload": {"orders": [], "positions": [], "account_state": {}}},
             {"event_type": "trading_state_snapshot", "payload": {
-                "orders": [None], "positions": []}},
-            {"event_type": "trading_state_snapshot", "payload": None},
+                "orders": [None], "positions": [], "account_state": {}}},
+            {"event_type": "trading_state_snapshot", "payload": None},\n            {"event_type": "trading_state_snapshot", "payload": {"orders": [], "positions": []}},
         ):
             with self.subTest(bad=bad):
                 with self.assertRaises(StreamValidationError):
@@ -56,7 +56,7 @@ class ExnessStreamValidationTests(unittest.TestCase):
         with self.assertRaises(StreamValidationError):
             validate_transaction_event({
                 "event_type": "trading_state_snapshot",
-                "payload": {"orders": [], "positions": []},
+                "payload": {"orders": [], "positions": [], "account_state": {}},
             })
         with self.assertRaises(StreamValidationError):
             validate_transaction_event({
