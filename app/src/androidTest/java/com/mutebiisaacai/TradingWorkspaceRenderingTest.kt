@@ -29,7 +29,7 @@ class TradingWorkspaceRenderingTest {
         composeRule.onNodeWithText("SMART TRADING ROBOT").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("NOT CONNECTED").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-account-summary").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("ISAAC-AI assistant avatar").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("ISAAC-AI assistant avatar", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-market-chart").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-trading-signal").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-ai-observation").performScrollTo().assertIsDisplayed()
@@ -72,7 +72,7 @@ class TradingWorkspaceRenderingTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("EURUSD CANDLE CHART").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-chart-status").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-chart-status", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("WAITING FOR QUOTE").performScrollTo().assertIsDisplayed()
     }
 }
