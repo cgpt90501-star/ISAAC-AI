@@ -10,19 +10,22 @@ journal for the future Exness execution service.
 - Only EURUSD DEMO intents can be created.
 - Every preflight gate must explicitly pass before an intent can enter
   ORDER_PENDING.
-- ORDER_PENDING is not a fill. BROKER_CONFIRMED requires an explicit broker
-  confirmation and broker order identifier.
+- ORDER_PENDING is not a fill. Exness ACK `operation_id` and matching
+  `client_request_id` are durably recorded while the intent remains pending.
+- BROKER_CONFIRMED requires a final broker confirmation, broker order and
+  position identifiers, and positive filled volume.
 - Ambiguous outcomes require reconciliation before returning to OBSERVING.
 - Duplicate intent IDs and idempotency keys are rejected by database constraints.
 
 ## Required next integration
 
-Implement a separately reviewed server-side Exness adapter using the current
-official API specification. It must discover the account Access Point, use
-least-privilege API scopes, sign requests without exposing private signing
-material to the Android client, observe dynamic rate limits, and reconcile
-broker orders/deals/positions. No Android order submission path should be
-added until that service exists and is verified.
+The separate `exness_api` package now contains authenticated tick/event
+streams and a signed demo-gated trading transport. It is not yet wired to this
+journal as a production execution service. The remaining integration must
+correlate each ACK and transaction event with the journal, reconcile final
+fills and broker-confirmed SL/TP, observe dynamic rate limits and margin/HMR,
+and bind a verified operator-confirmed demo account. No production preflight
+provider, session/news feed, or trusted backend deployment is configured.
 
 The Android app remains a control/display client. The Figma display will later
 bind to the service's authenticated state and event stream; it must not invent
@@ -37,4 +40,5 @@ python -m unittest discover -s strategy -p "test_*.py"
 python -m unittest discover -s execution -p "test_*.py"
 ```
 
-No live or demo order can be placed by this package.
+This package itself cannot send orders. The separate Exness trading transport
+remains disabled unless the demo binding and independent preflight are present.
