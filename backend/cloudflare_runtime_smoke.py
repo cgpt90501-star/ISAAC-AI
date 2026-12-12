@@ -58,7 +58,7 @@ def main() -> int:
                         print("Cloudflare workerd runtime started; FastAPI /health returned expected 503/not_configured with no secrets.")
                         return 0
                     last_error = f"Unexpected health response: HTTP {status}, body={body[:500]!r}"
-                except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+                except (OSError, json.JSONDecodeError) as error:
                     last_error = str(error)
                 time.sleep(2)
 
