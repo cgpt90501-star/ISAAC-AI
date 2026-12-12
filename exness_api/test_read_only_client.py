@@ -1,0 +1,90 @@
+import base64
+import json
+import unittest
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from exness_api.read_only_client import (
+    ExnessApiError, ExnessReadOnlyClient, ExnessReadOnlyConfig,
+    _b64url, _load_private_key, _https_origin, signed_get_headers,
+)
+
+
+class ExnessReadOnlyClientTests(unittest.TestCase):
+    def setUp(self):
+        self.key = Ed25519PrivateKey.generate()
+        seed = self.key.private_bytes(
+            serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
+            serialization.NoEncryption())
+        public = self.key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        self.hex_key = (seed + public).hex()
+        self.config = ExnessReadOnlyConfig(
+            "exnsk-test-public-id", self.key, "123456",
+            "https://gateway.example", 2.0,
+        )
+
+    def test_signed_get_headers_match_documented_payload_and_signature(self):
+        path = "/v1/configuration/accounts/123456/account"
+        headers = signed_get_headers(self.config.api_key, self.key, path, 1773656070123)
+        payload_bytes = base64.urlsafe_b64decode(headers["EXN-DATA"] + "==")
+        payload = json.loads(payload_bytes)
+        self.key.public_key().verify(
+            base64.urlsafe_b64decode(headers["EXN-SIGN"] + "=="), payload_bytes)
+        self.assertEqual(payload["method"], "GET")
+        self.assertEqual(payload["path"], path)
+        self.assertEqual(payload["idempotency_key"], "")
+        self.assertEqual(payload["timestamp"], 1773656070123)
+        self.assertEqual(headers["EXN-SIGN-VERSION"], "1")
+        self.assertEqual(payload["body_hash"], _b64url(__import__("hashlib").sha256(b"").digest()))
+
+    def test_private_key_hex_integrity_is_checked(self):
+        loaded = _load_private_key(self.hex_key)
+        self.assertEqual(
+            loaded.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw),
+            self.key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw),
+        )
+        bad = self.hex_key[:-2] + ("00" if self.hex_key[-2:] != "00" else "01")
+        with self.assertRaises(ValueError):
+            _load_private_key(bad)
+
+    def test_base_url_must_be_https_origin(self):
+        self.assertEqual(_https_origin("https://gateway.example/"), "https://gateway.example")
+        for value in ("http://gateway.example", "https://user:pass@gateway.example",
+                      "https://gateway.example/path", "https://gateway.example/?x=1"):
+            with self.assertRaises(ValueError):
+                _https_origin(value)
+
+    def test_read_only_flow_discovers_host_then_reads_account(self):
+        calls = []
+        def transport(method, url, headers, body, timeout):
+            calls.append((method, url, headers, body, timeout))
+            if "access-point?" in url:
+                return b'{"access_point":"https://account-ap.example"}'
+            return b'{"account_id":"123456","currency":"USD","mode":"DEMO"}'
+        client = ExnessReadOnlyClient(self.config, transport)
+        result = client.read_account()
+        self.assertEqual(result["account_id"], "123456")
+        self.assertEqual(len(calls), 2)
+        self.assertIn("gateway.example/v1/trading/access-point?", calls[0][1])
+        self.assertIn("account-ap.example/v1/configuration/accounts/123456/account", calls[1][1])
+        self.assertTrue(all(call[0] == "GET" and call[3] is None for call in calls))
+
+    def test_invalid_access_point_is_rejected(self):
+        client = ExnessReadOnlyClient(
+            self.config,
+            lambda *args: b'{"access_point":"http://not-secure.example"}',
+        )
+        with self.assertRaises(ExnessApiError):
+            client.discover_access_point()
+
+    def test_no_order_methods_are_exposed(self):
+        client = ExnessReadOnlyClient(self.config, lambda *args: b"{}")
+        self.assertFalse(hasattr(client, "place_order"))
+        self.assertFalse(hasattr(client, "modify_order"))
+        self.assertFalse(hasattr(client, "close_position"))
+
+
+if __name__ == "__main__":
+    unittest.main()
