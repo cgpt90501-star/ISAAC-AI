@@ -24,6 +24,22 @@ class StrategyEngineTests(unittest.TestCase):
         self.assertIsNone(_ema([1.0], 200))
         self.assertIsNone(_rsi([1.0] * 14, 14))
 
+    def test_approved_eat_sessions_use_server_timestamp_and_reject_boundaries_weekends(self):
+        from datetime import datetime, timezone
+        from strategy_engine import approved_eat_session
+        def stamp(year, month, day, hour, minute):
+            return int(datetime(year, month, day, hour, minute, tzinfo=timezone.utc).timestamp() * 1000)
+        # Monday 14 December 2026: UTC+3 = Africa/Kampala.
+        self.assertTrue(approved_eat_session(stamp(2026, 12, 14, 7, 0)))   # 10:00 EAT
+        self.assertTrue(approved_eat_session(stamp(2026, 12, 14, 9, 59)))  # 12:59 EAT
+        self.assertFalse(approved_eat_session(stamp(2026, 12, 14, 10, 0))) # 13:00 EAT
+        self.assertTrue(approved_eat_session(stamp(2026, 12, 14, 12, 30))) # 15:30 EAT
+        self.assertTrue(approved_eat_session(stamp(2026, 12, 14, 15, 59)))# 18:59 EAT
+        self.assertFalse(approved_eat_session(stamp(2026, 12, 14, 16, 0)))# 19:00 EAT
+        self.assertFalse(approved_eat_session(stamp(2026, 12, 12, 7, 0)))  # Saturday
+        self.assertFalse(approved_eat_session(None))
+        self.assertFalse(approved_eat_session(True))
+
     def test_strategy_context_requires_attested_closed_candles_and_derives_indicators(self):
         from strategy_engine import derive_strategy_context
         def candles(count, offset=0):
