@@ -52,6 +52,7 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
     """Sign using Workers Web Crypto; verify Exness hex key's public half."""
     try:
         from js import Uint8Array, crypto
+        from pyodide.ffi import to_js
     except ImportError:
         raise ExnessApiError("Cloudflare Web Crypto is unavailable in this runtime.") from None
 
@@ -60,7 +61,7 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
     try:
         private_key = await crypto.subtle.importKey(
             "pkcs8",
-            Uint8Array.new(list(private_der)),
+            Uint8Array.new(to_js(list(private_der))),
             {"name": "Ed25519"},
             False,
             ["sign"],
@@ -69,7 +70,7 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
         signature_buffer = await crypto.subtle.sign(
             {"name": "Ed25519"},
             private_key,
-            Uint8Array.new(list(payload)),
+            Uint8Array.new(to_js(list(payload))),
         )
         stage = "read-signature"
         signature = bytes(Uint8Array.new(signature_buffer).to_py())
@@ -79,7 +80,7 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
             stage = "import-public-key"
             public_key = await crypto.subtle.importKey(
                 "raw",
-                Uint8Array.new(list(public_half)),
+                Uint8Array.new(to_js(list(public_half))),
                 {"name": "Ed25519"},
                 False,
                 ["verify"],
@@ -88,7 +89,7 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
             valid = await crypto.subtle.verify(
                 {"name": "Ed25519"},
                 public_key,
-                Uint8Array.new(list(signature)),
+                Uint8Array.new(to_js(list(signature))),
                 Uint8Array.new(list(payload)),
             )
             if valid is not True:
