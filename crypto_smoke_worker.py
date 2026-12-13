@@ -38,4 +38,4 @@ class Default(WorkerEntrypoint):
             return Response("Ed25519 Web Crypto smoke test passed.")
         except Exception as error:
             # Report only the exception class; never expose key or payload material.
-            return Response(f"Ed25519 Web Crypto smoke test failed ({type(error).__name__}).", {"status": 500})
+            return Response(f"Ed25519 Web Crypto smoke test failed: {error}.", status=500)
