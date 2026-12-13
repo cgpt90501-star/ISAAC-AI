@@ -92,6 +92,20 @@ jobs:
             fi
           done
 
+      - name: Preserve Android lint and unit-test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ISAAC-Android-Lint-and-Unit-Test-Reports
+          path: |
+            validation.log
+            app/build/reports/lint-results-*.html
+            app/build/reports/lint-results-*.xml
+            app/build/reports/lint-results-*.txt
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+
       - name: Enable KVM or select software emulator fallback
         shell: bash
         run: |
