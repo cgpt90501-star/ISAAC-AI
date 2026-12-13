@@ -36,7 +36,7 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         self.config = SimpleNamespace(
             api_token=TOKEN,
             demo_account_verified=True,
-            exness=object(),
+            exness=SimpleNamespace(account_id="123456789"),
         )
 
     def request(self, method, path, **kwargs):
