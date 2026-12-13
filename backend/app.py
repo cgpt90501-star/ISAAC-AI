@@ -75,9 +75,12 @@ def _require_config(request: Request, authorization: str | None) -> BackendConfi
     return config
 
 
+def _read_only_client(config: BackendConfig) -> AsyncExnessReadOnlyClient:
+    return AsyncExnessReadOnlyClient(config.exness)
+
+
 def _market_data_client(config: BackendConfig) -> AsyncExnessMarketData:
-    client = AsyncExnessReadOnlyClient(config.exness)
-    return AsyncExnessMarketData(client)
+    return AsyncExnessMarketData(_read_only_client(config))
 
 
 @app.get("/health", include_in_schema=False)
@@ -106,6 +109,42 @@ def status(
         "automated_trading_enabled": False,
         "account_mode": "DEMO_ONLY",
         "reason": "Broker reachability and all safety gates have not yet been verified.",
+    }
+
+
+@app.get("/v1/account/verification", include_in_schema=False)
+async def verify_demo_account(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """Read broker account identity and DEMO mode; this endpoint never trades."""
+    config = _require_config(request, authorization)
+    try:
+        account = await _read_only_client(config).read_account()
+    except ExnessApiError:
+        raise HTTPException(
+            status_code=502,
+            detail="Exness account verification is unavailable.",
+        ) from None
+
+    if (not isinstance(account, dict)
+            or str(account.get("account_id", "")) != config.exness.account_id
+            or not isinstance(account.get("is_demo"), bool)):
+        raise HTTPException(
+            status_code=502,
+            detail="Exness account identity or DEMO mode was not verifiable.",
+        )
+    if account["is_demo"] is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="The configured Exness account is not verified as DEMO.",
+        )
+    return {
+        "account_verified": True,
+        "account_mode": "DEMO",
+        "account_id": config.exness.account_id,
+        "source": "EXNESS_SIGNED_READ_ONLY",
+        "order_execution_enabled": False,
     }
 
 
