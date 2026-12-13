@@ -18,8 +18,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.temporal.ChronoUnit
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 
 private val ConnectionCyan = Color(0xFF24C8FF)
 private val ConnectionGold = Color(0xFFFFD33D)
@@ -61,7 +64,8 @@ internal fun IsaacTradingConnectionPanel() {
                         val safeDemo = verified.verified && verified.demo && verified.source == "EXNESS_SIGNED_READ_ONLY" && !verified.orderExecutionEnabled
                         account = if (safeDemo) "Verified DEMO · read-only" else "NOT VERIFIED · LOCKED"
                         if (safeDemo) {
-                            val from = Instant.now().minus(7, ChronoUnit.DAYS).toString()
+                            val utcFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                            val from = utcFormat.format(Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)))
                             val candles = client.readCandles("M15", from, 20)
                             market = "Verified " + candles.size + " EURUSD M15 candles"
                             status = "Authenticated backend, DEMO identity and signed market data verified. Orders remain disabled."
