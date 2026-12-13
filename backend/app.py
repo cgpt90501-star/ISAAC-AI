@@ -83,7 +83,6 @@ def _market_data_client(config: BackendConfig) -> AsyncExnessMarketData:
     return AsyncExnessMarketData(_read_only_client(config))
 
 
-@app.get("/health", include_in_schema=False)
 async def _journal_ready(request: Request) -> bool:
     """Probe the single account journal; missing bindings always fail closed."""
     env = request.scope.get("env")

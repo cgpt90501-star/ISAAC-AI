@@ -105,7 +105,8 @@ class CloudflareAsgiBindingSmokeTests(unittest.TestCase):
         bindings = _fake_bindings()
         bindings["ISAAC_EXECUTION_JOURNAL"] = _FakeJournalNamespace()
         response = self.request("GET", "/health", bindings)
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "configured")
         self.assertTrue(response.json()["journal_ready"])
 
     def test_authenticated_status_reports_journal_readiness(self):
