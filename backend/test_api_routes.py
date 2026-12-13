@@ -14,6 +14,11 @@ from exness_api.read_only_client import ExnessApiError
 TOKEN = "unit-test-backend-token-with-at-least-32-characters"
 
 
+class _FakeAccountClient:
+    async def read_account(self):
+        return {"account_id": "123456789", "is_demo": True, "currency": "USD"}
+
+
 class _FakeMarketData:
     async def read_instruments(self):
         return ["EURUSD", "GBPUSD"]
@@ -63,6 +68,41 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         self.assertFalse(payload["automated_trading_enabled"])
         self.assertEqual(payload["account_mode"], "DEMO_ONLY")
         self.assertNotIn(TOKEN, valid.text)
+
+    def test_account_verification_requires_broker_confirmed_demo_identity(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(backend_module, "_read_only_client", return_value=_FakeAccountClient()),
+        ):
+            denied = self.request("GET", "/v1/account/verification")
+            allowed = self.request("GET", "/v1/account/verification", headers=headers)
+
+        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(allowed.json()["account_mode"], "DEMO")
+        self.assertTrue(allowed.json()["account_verified"])
+        self.assertFalse(allowed.json()["order_execution_enabled"])
+
+    def test_account_verification_blocks_non_demo_and_malformed_identity(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+
+        class NonDemo:
+            async def read_account(self):
+                return {"account_id": "123456789", "is_demo": False}
+
+        class UnknownMode:
+            async def read_account(self):
+                return {"account_id": "123456789"}
+
+        for fake, expected in ((NonDemo(), 403), (UnknownMode(), 502)):
+            with (
+                patch.object(backend_module, "_load_config", return_value=self.config),
+                patch.object(backend_module, "_read_only_client", return_value=fake),
+            ):
+                response = self.request("GET", "/v1/account/verification", headers=headers)
+            self.assertEqual(response.status_code, expected)
+            self.assertNotIn("currency", response.text)
 
     def test_instruments_route_returns_only_authenticated_read_only_data(self):
         with (
