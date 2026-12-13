@@ -56,6 +56,7 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
         raise ExnessApiError("Cloudflare Web Crypto is unavailable in this runtime.") from None
 
     private_der = _PKCS8_ED25519_PREFIX + seed
+    stage = "import-private-key"
     try:
         private_key = await crypto.subtle.importKey(
             "pkcs8",
@@ -64,15 +65,18 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
             False,
             ["sign"],
         )
+        stage = "sign-payload"
         signature_buffer = await crypto.subtle.sign(
             {"name": "Ed25519"},
             private_key,
             Uint8Array.new(list(payload)),
         )
+        stage = "read-signature"
         signature = bytes(Uint8Array.new(signature_buffer).to_py())
         if len(signature) != 64:
             raise ValueError("Unexpected Ed25519 signature length.")
         if public_half is not None:
+            stage = "import-public-key"
             public_key = await crypto.subtle.importKey(
                 "raw",
                 Uint8Array.new(list(public_half)),
@@ -80,6 +84,7 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
                 False,
                 ["verify"],
             )
+            stage = "verify-signature"
             valid = await crypto.subtle.verify(
                 {"name": "Ed25519"},
                 public_key,
@@ -92,7 +97,7 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
     except Exception as error:
         # Expose only the exception class for diagnostics; never key/payload/signature data.
         raise ExnessApiError(
-            f"Ed25519 request signing failed ({type(error).__name__}); request was not sent."
+            f"Ed25519 request signing failed at {stage} ({type(error).__name__}); request was not sent."
         ) from None
 
 
