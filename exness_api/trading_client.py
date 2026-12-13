@@ -1,11 +1,11 @@
 """Fail-closed Exness trading transport for an operator-bound DEMO account.
 
-This client is backend-only. The Exness account-info API does not expose a
-Real/Demo discriminator, so EXN_DEMO_ACCOUNT_ID is an operator-maintained
-allowlist binding after checking the account in the Exness Personal Area.
-A mandatory preflight callback must independently approve each order. Missing
-binding or preflight means no mutation is sent. Never package credentials in
-the Android application.
+This client is backend-only. Exness account details include the authoritative
+``is_demo`` flag; every mutation requires that flag to be exactly True as well
+as an operator-maintained EXN_DEMO_ACCOUNT_ID allowlist match. A mandatory
+preflight callback must independently approve each order. Missing binding,
+verified DEMO status, or preflight means no mutation is sent. Never package
+credentials in the Android application.
 """
 from __future__ import annotations
 
