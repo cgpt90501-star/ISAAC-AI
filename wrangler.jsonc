@@ -3,6 +3,25 @@
   "name": "isaac-ai-trusted-backend",
   "main": "worker.py",
   "compatibility_date": "2026-12-12",
-  "compatibility_flags": ["python_workers", "python_process_pth_files"],
-  "workers_dev": true
+  "compatibility_flags": [
+    "python_workers",
+    "python_process_pth_files"
+  ],
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ISAAC_EXECUTION_JOURNAL",
+        "class_name": "IsaacExecutionJournal"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "IsaacExecutionJournal"
+      ]
+    }
+  ]
 }

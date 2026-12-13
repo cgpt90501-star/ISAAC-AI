@@ -84,20 +84,40 @@ def _market_data_client(config: BackendConfig) -> AsyncExnessMarketData:
 
 
 @app.get("/health", include_in_schema=False)
-def health(request: Request):
+async def _journal_ready(request: Request) -> bool:
+    """Probe the single account journal; missing bindings always fail closed."""
+    env = request.scope.get("env")
+    namespace = getattr(env, "ISAAC_EXECUTION_JOURNAL", None) if env is not None else None
+    if namespace is None:
+        return False
+    try:
+        object_id = namespace.idFromName("isaac-eurusd-demo-primary")
+        journal = namespace.get(object_id)
+        result = await journal.health()
+        return isinstance(result, dict) and result.get("ready") is True and result.get("storage") == "SQLITE"
+    except Exception:
+        return False
+
+
+@app.get("/health", include_in_schema=False)
+async def health(request: Request):
     config = _load_config(request)
+    journal_ready = await _journal_ready(request)
     return JSONResponse(
         status_code=200 if config is not None else 503,
-        content={"service": "ISAAC-AI", "status": "configured" if config else "not_configured"},
+        content={"service": "ISAAC-AI",
+                 "status": "configured" if config else "not_configured",
+                 "journal_ready": journal_ready},
     )
 
 
 @app.get("/v1/status", include_in_schema=False)
-def status(
+async def status(
     request: Request,
     authorization: str | None = Header(default=None),
 ):
     config = _require_config(request, authorization)
+    journal_ready = await _journal_ready(request)
     return {
         "service": "ISAAC-AI",
         "backend_configured": True,
@@ -107,6 +127,7 @@ def status(
         "news_clearance_ready": False,
         "execution_preflight_ready": False,
         "automated_trading_enabled": False,
+        "durable_journal_ready": journal_ready,
         "account_mode": "DEMO_ONLY",
         "reason": "Broker reachability and all safety gates have not yet been verified.",
     }

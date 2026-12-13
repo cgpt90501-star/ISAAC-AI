@@ -84,7 +84,7 @@ def main() -> int:
             "--ip", "127.0.0.1", "--port", "18787", "--inspector-port", "19287",
         ],
         "http://127.0.0.1:18787/health",
-        lambda status, body: status == 503 and json.loads(body).get("status") == "not_configured",
+        lambda status, body: status == 503 and json.loads(body).get("status") == "not_configured" and json.loads(body).get("journal_ready") is True,
         "Cloudflare FastAPI worker booted and returned expected 503/not_configured with no secrets.",
     )
     if not production_boot_ok:

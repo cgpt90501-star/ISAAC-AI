@@ -34,6 +34,19 @@ def _fake_bindings():
     }
 
 
+class _FakeJournalStub:
+    async def health(self):
+        return {"ready": True, "storage": "SQLITE", "mode": "DEMO_ONLY"}
+
+
+class _FakeJournalNamespace:
+    def idFromName(self, name):
+        return name
+
+    def get(self, object_id):
+        return _FakeJournalStub()
+
+
 class _CloudflareScope:
     def __init__(self, bindings):
         for name, value in bindings.items():
@@ -86,6 +99,25 @@ class CloudflareAsgiBindingSmokeTests(unittest.TestCase):
         response = self.request("GET", "/health", {})
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["status"], "not_configured")
+        self.assertFalse(response.json()["journal_ready"])
+
+    def test_health_checks_durable_sqlite_journal_binding(self):
+        bindings = _fake_bindings()
+        bindings["ISAAC_EXECUTION_JOURNAL"] = _FakeJournalNamespace()
+        response = self.request("GET", "/health", bindings)
+        self.assertEqual(response.status_code, 503)
+        self.assertTrue(response.json()["journal_ready"])
+
+    def test_authenticated_status_reports_journal_readiness(self):
+        bindings = _fake_bindings()
+        bindings["ISAAC_EXECUTION_JOURNAL"] = _FakeJournalNamespace()
+        response = self.request(
+            "GET", "/v1/status", bindings,
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["durable_journal_ready"])
+        self.assertFalse(response.json()["automated_trading_enabled"])
 
 
 if __name__ == "__main__":

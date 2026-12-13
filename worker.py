@@ -8,6 +8,7 @@ mutations stay disabled until the complete DEMO execution system is reviewed.
 from workers import asgi
 
 from backend.app import app
+from backend.cloudflare_journal import IsaacExecutionJournal
 
 
 Default = asgi.entrypoint(app)
