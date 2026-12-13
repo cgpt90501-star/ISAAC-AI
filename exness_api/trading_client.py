@@ -101,9 +101,16 @@ class ExnessTradingClient:
         try:
             account = self.client.read_account()
             settings = account.get("settings")
+            # The configured DEMO ID is only an operator allowlist. It is
+            # not proof of the broker account's actual environment. Require
+            # Exness' authoritative is_demo flag before every mutation so a
+            # mistaken binding can never route an order to a REAL account.
             if (account.get("account_id") != self.client.config.account_id
+                    or account.get("is_demo") is not True
                     or not isinstance(settings, dict)):
-                raise TradingDisabled("Broker account identity/settings could not be verified.")
+                raise TradingDisabled(
+                    "Broker account identity, DEMO status or settings could not be verified."
+                )
             if settings.get("trade_mode") != "enabled":
                 raise TradingDisabled("Broker account trading is disabled.")
             status = settings.get("account_status")
