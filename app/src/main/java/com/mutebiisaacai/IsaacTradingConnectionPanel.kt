@@ -74,7 +74,21 @@ internal fun IsaacTradingConnectionPanel() {
         Text("Backend: $status", color = ConnectionMuted, fontSize = 9.sp)
         Text("Exness account: $account", color = ConnectionGold, fontSize = 9.sp)
         Text("EURUSD market feed: $market", color = ConnectionMuted, fontSize = 9.sp)
-        Text("Order permission: DISABLED · DEMO ONLY", color = ConnectionRed, fontSize = 10.sp)
+        Text("Order permission", color = ConnectionMuted, fontSize = 9.sp)
+        Text("DISABLED", color = ConnectionRed, fontSize = 10.sp)
+        Text("Development mode: DEMO ONLY", color = ConnectionMuted, fontSize = 9.sp)
+
+        Text("ACCOUNT PROTECTION POLICY", color = ConnectionGold, fontSize = 11.sp)
+        Text("Risk per trade", color = ConnectionMuted, fontSize = 9.sp)
+        Text("1% maximum", color = ConnectionGold, fontSize = 9.sp)
+        Text("Maximum open positions: 2", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Maximum trades per day: 3", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Daily loss stop: −3%", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Daily profit stop: +4%", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Weekly loss stop: −6%", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Consecutive-loss stop: 4 losses", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Martingale / grid: OFF", color = ConnectionMuted, fontSize = 9.sp)
+
         Text("Exness API key and private signing key belong in Cloudflare secrets only—not here, GitHub, or ChatGPT.", color = ConnectionMuted, fontSize = 9.sp)
     }
 }
