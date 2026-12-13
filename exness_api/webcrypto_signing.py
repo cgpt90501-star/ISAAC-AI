@@ -38,7 +38,7 @@ def _extract_ed25519_material(value: str) -> tuple[bytes, bytes | None]:
         "-----END PRIVATE KEY-----"
     )
     try:
-        der = base64.b64decode(re.sub(r"\\s+", "", body), validate=True)
+        der = base64.b64decode(re.sub(r"\s+", "", body), validate=True)
     except (ValueError, base64.binascii.Error):
         raise ValueError("Ed25519 PKCS#8 key encoding is invalid.") from None
     if len(der) != len(_PKCS8_ED25519_PREFIX) + 32 or not der.startswith(
@@ -64,7 +64,7 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
             Uint8Array.new(to_js(list(private_der))),
             {"name": "Ed25519"},
             False,
-            ["sign"],
+            to_js(["sign"]),
         )
         stage = "sign-payload"
         signature_buffer = await crypto.subtle.sign(
@@ -83,7 +83,7 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
                 Uint8Array.new(to_js(list(public_half))),
                 {"name": "Ed25519"},
                 False,
-                ["verify"],
+                to_js(["verify"]),
             )
             stage = "verify-signature"
             valid = await crypto.subtle.verify(
