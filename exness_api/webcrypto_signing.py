@@ -89,9 +89,11 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
             if valid is not True:
                 raise ValueError("Exness key public half does not match its private seed.")
         return signature
-    except Exception:
-        # Do not expose key data, payloads, signatures, or runtime internals.
-        raise ExnessApiError("Ed25519 request signing failed; request was not sent.") from None
+    except Exception as error:
+        # Expose only the exception class for diagnostics; never key/payload/signature data.
+        raise ExnessApiError(
+            f"Ed25519 request signing failed ({type(error).__name__}); request was not sent."
+        ) from None
 
 
 async def async_signed_get_headers(
