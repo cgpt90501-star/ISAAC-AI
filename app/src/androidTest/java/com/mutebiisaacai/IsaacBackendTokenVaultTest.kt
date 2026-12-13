@@ -34,4 +34,15 @@ class IsaacBackendTokenVaultTest {
         assertNull(vault.read())
         assertFalse(vault.hasToken())
     }
+
+    @Test
+    fun generatedTokenIsStrongAndPersisted() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vault = IsaacBackendTokenVault(context)
+        vault.clear()
+        val generated = vault.generateAndSaveToken()
+        assertTrue(generated.length >= 40)
+        assertTrue(generated.none(Char::isWhitespace))
+        assertEquals(generated, vault.read())
+    }
 }

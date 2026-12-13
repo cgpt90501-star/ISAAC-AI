@@ -275,7 +275,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             }
 
             if (selectedTab != "HOME") {
-                TradingTabContent(selectedTab)
+                if (selectedTab == "SETTINGS") IsaacTradingConnectionPanel() else TradingTabContent(selectedTab)
             }
 
             Text(robotMessage, Modifier.fillMaxWidth().testTag("isaac-robot-status"), color = AiMuted, fontSize = 8.sp)

@@ -1,0 +1,80 @@
+package com.mutebi.isaacai
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
+private val ConnectionCyan = Color(0xFF24C8FF)
+private val ConnectionGold = Color(0xFFFFD33D)
+private val ConnectionRed = Color(0xFFFF263C)
+private val ConnectionMuted = Color(0xFFB7C9DF)
+
+@Composable
+internal fun IsaacTradingConnectionPanel() {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val vault = remember(context) { IsaacBackendTokenVault(context) }
+    val scope = rememberCoroutineScope()
+    var token by remember { mutableStateOf(vault.read().orEmpty()) }
+    var status by remember { mutableStateOf("Pairing has not been tested.") }
+    var account by remember { mutableStateOf("Not verified") }
+    var market by remember { mutableStateOf("Not connected") }
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("CONNECTION & SECURITY", color = ConnectionCyan, fontSize = 12.sp)
+        Text("Generate a private phone-to-backend pairing token. It is encrypted with Android Keystore. Never enter your Exness private signing key in this app.", color = ConnectionMuted, fontSize = 9.sp)
+        OutlinedTextField(value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Backend pairing token") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(enabled = !busy, onClick = { try { token = vault.generateAndSaveToken(); status = "Pairing token generated and saved. Copy it into Cloudflare secret ISAAC_BACKEND_BEARER_TOKEN." } catch (_: Exception) { status = "Secure token generation failed on this device." } }) { Text("GENERATE TOKEN", fontSize = 9.sp) }
+            Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace) && !busy, onClick = { try { vault.save(token); status = "Pairing token encrypted and saved on this phone." } catch (_: Exception) { status = "Token format invalid or secure storage unavailable." } }) { Text("SAVE SECURELY", fontSize = 9.sp) }
+        }
+        Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace), onClick = { clipboard.setText(AnnotatedString(token)); status = "Pairing token copied. Treat it like a password." }) { Text("COPY TOKEN", fontSize = 9.sp) }
+        Button(enabled = !busy && vault.hasToken(), onClick = {
+            scope.launch {
+                busy = true
+                status = "Checking authenticated backend…"
+                try {
+                    val savedToken = vault.read() ?: throw IllegalStateException("No saved token.")
+                    val client = IsaacTrustedBackendClient(bearerToken = savedToken)
+                    val backend = client.readStatus()
+                    if (!backend.backendConfigured || !backend.demoBindingConfigured) {
+                        account = "Backend configuration incomplete"; market = "Not connected"; status = backend.reason
+                    } else {
+                        val verified = client.verifyDemoAccount()
+                        val safeDemo = verified.verified && verified.demo && verified.source == "EXNESS_SIGNED_READ_ONLY" && !verified.orderExecutionEnabled
+                        account = if (safeDemo) "Verified DEMO · read-only" else "NOT VERIFIED · LOCKED"
+                        if (safeDemo) {
+                            val from = Instant.now().minus(7, ChronoUnit.DAYS).toString()
+                            val candles = client.readCandles("M15", from, 20)
+                            market = "Verified " + candles.size + " EURUSD M15 candles"
+                            status = "Authenticated backend, DEMO identity and signed market data verified. Orders remain disabled."
+                        } else { market = "Not connected"; status = "DEMO verification failed. Trading remains locked." }
+                    }
+                } catch (_: Exception) { account = "Not verified"; market = "Not connected"; status = "Connection failed. Check Cloudflare configuration and network; no order was sent." }
+                finally { busy = false }
+            }
+        }) { Text(if (busy) "CHECKING…" else "TEST READ-ONLY CONNECTION", fontSize = 9.sp) }
+        Text("Backend: $status", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Exness account: $account", color = ConnectionGold, fontSize = 9.sp)
+        Text("EURUSD market feed: $market", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Order permission: DISABLED · DEMO ONLY", color = ConnectionRed, fontSize = 10.sp)
+        Text("Exness API key and private signing key belong in Cloudflare secrets only—not here, GitHub, or ChatGPT.", color = ConnectionMuted, fontSize = 9.sp)
+    }
+}

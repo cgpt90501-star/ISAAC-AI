@@ -148,12 +148,16 @@ class IsaacTrustedBackendClient(
             for (index in 0 until length()) {
                 val item = optJSONObject(index)
                     ?: throw IOException("Broker candle record is malformed.")
+                // Exness bid/ask candles contain nested price objects. This client
+                // requests bid explicitly and refuses an unlabelled or missing bid side.
+                val bid = item.optJSONObject("bid")
+                    ?: throw IOException("Verified bid candle data is unavailable.")
                 val candle = BrokerCandle(
                     time = item.optString("time"),
-                    open = item.optDouble("open", Double.NaN),
-                    high = item.optDouble("high", Double.NaN),
-                    low = item.optDouble("low", Double.NaN),
-                    close = item.optDouble("close", Double.NaN),
+                    open = bid.optDouble("open", Double.NaN),
+                    high = bid.optDouble("high", Double.NaN),
+                    low = bid.optDouble("low", Double.NaN),
+                    close = bid.optDouble("close", Double.NaN),
                     volume = item.optDouble("volume", Double.NaN)
                 )
                 require(candle.isValid()) { "Broker candle values failed validation." }
