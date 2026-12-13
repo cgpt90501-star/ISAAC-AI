@@ -62,7 +62,35 @@ jobs:
         run: python -m unittest discover -s backend -p "test_*.py"
 
       - name: Run unit tests and Android lint
-        run: gradle testDebugUnitTest lintDebug --stacktrace
+        shell: bash
+        run: |
+          set -o pipefail
+
+          for attempt in 1 2 3 4; do
+            echo "Android unit tests and lint attempt $attempt of 4"
+            set +e
+            gradle testDebugUnitTest lintDebug --stacktrace 2>&1 | tee validation.log
+            validation_status=${PIPESTATUS[0]}
+            set -e
+
+            if [ "$validation_status" -eq 0 ]; then
+              echo "Android unit tests and lint passed."
+              exit 0
+            fi
+
+            if grep -Eiq 'HTTP 429|Too Many Requests|status code.?429' validation.log; then
+              if [ "$attempt" -eq 4 ]; then
+                echo "Maven Central rate limiting persisted after 4 validation attempts."
+                exit "$validation_status"
+              fi
+              delay=$((30 * attempt))
+              echo "Temporary Maven Central rate limit detected; retrying in ${delay}s."
+              sleep "$delay"
+            else
+              echo "Android validation failed for a reason other than HTTP 429."
+              exit "$validation_status"
+            fi
+          done
 
       - name: Enable KVM or select software emulator fallback
         shell: bash
