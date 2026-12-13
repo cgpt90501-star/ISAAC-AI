@@ -38,7 +38,7 @@ def _extract_ed25519_material(value: str) -> tuple[bytes, bytes | None]:
         "-----END PRIVATE KEY-----"
     )
     try:
-        der = base64.b64decode(re.sub(r"\s+", "", body), validate=True)
+        der = base64.b64decode(re.sub(r"\\s+", "", body), validate=True)
     except (ValueError, base64.binascii.Error):
         raise ValueError("Ed25519 PKCS#8 key encoding is invalid.") from None
     if len(der) != len(_PKCS8_ED25519_PREFIX) + 32 or not der.startswith(
@@ -90,15 +90,17 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
                 {"name": "Ed25519"},
                 public_key,
                 Uint8Array.new(to_js(list(signature))),
-                Uint8Array.new(list(payload)),
+                Uint8Array.new(to_js(list(payload))),
             )
             if valid is not True:
                 raise ValueError("Exness key public half does not match its private seed.")
         return signature
     except Exception as error:
-        # Expose only the exception class for diagnostics; never key/payload/signature data.
+        # Web Crypto DOMException messages describe the operation, not the key bytes.
+        detail = str(getattr(error, "message", "") or type(error).__name__)
+        detail = re.sub(r"[^A-Za-z0-9 _-]", "", detail)[:120]
         raise ExnessApiError(
-            f"Ed25519 request signing failed at {stage} ({type(error).__name__}); request was not sent."
+            f"Ed25519 request signing failed at {stage} ({detail}); request was not sent."
         ) from None
 
 
