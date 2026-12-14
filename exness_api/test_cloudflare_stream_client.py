@@ -111,6 +111,13 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.stream.ready_for_strategy)
 
         self.socket.emit("message", json.dumps({
+            "event_type": "account_state_event", "payload": {"equity": "100.00"}
+        }))
+        await self.stream.receive_event()
+        self.assertFalse(self.stream.ready_for_strategy)
+        await self.stream.mark_reconciled({"source": "EXNESS_SIGNED_READ_ONLY", "snapshot": snapshot["payload"]})
+
+        self.socket.emit("message", json.dumps({
             "event_type": "transaction_event", "status": "success", "payload": {}
         }))
         await self.stream.receive_event()
