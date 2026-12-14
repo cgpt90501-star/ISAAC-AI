@@ -138,6 +138,48 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         self.assertEqual(payload["source"], "EXNESS_SIGNED_READ_ONLY")
         self.assertEqual(payload["snapshot"]["open_positions"][0]["instrument"], "EURUSD")
 
+    def test_news_clearance_route_is_authenticated_and_never_enables_orders(self):
+        class ClearCalendar:
+            async def clearance(self, *, now_ms):
+                return {
+                    "status": "clear", "source": "trusted-calendar",
+                    "checked_at_ms": now_ms - 1000,
+                    "coverage_start_ms": now_ms - 3_600_000,
+                    "coverage_end_ms": now_ms + 86_400_000,
+                    "relevant_event_count": 0, "blocking_events": [],
+                }
+
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(backend_module, "_calendar_gate", return_value=ClearCalendar()),
+        ):
+            denied = self.request("GET", "/v1/news/clearance")
+            allowed = self.request("GET", "/v1/news/clearance", headers=headers)
+
+        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(allowed.json()["status"], "clear")
+        self.assertFalse(allowed.json()["order_execution_enabled"])
+
+    def test_news_clearance_provider_failure_returns_no_clearance(self):
+        class BrokenCalendar:
+            async def clearance(self, *, now_ms):
+                raise backend_module.CalendarProviderError("private provider detail")
+
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(backend_module, "_calendar_gate", return_value=BrokenCalendar()),
+        ):
+            response = self.request(
+                "GET", "/v1/news/clearance",
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("no-trade required", response.text)
+        self.assertNotIn("private provider detail", response.text)
+
     def test_instruments_route_returns_only_authenticated_read_only_data(self):
         with (
             patch.object(backend_module, "_load_config", return_value=self.config),
