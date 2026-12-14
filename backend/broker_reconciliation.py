@@ -120,3 +120,37 @@ def extract_position_closed(response, position_id, *, checked_at_ms, now_ms):
         "position_id": position_id,
         "position_absent": True,
     }
+
+
+
+class ExnessBrokerSnapshotVerifier:
+    """Concrete verifier backed by the signed Exness read-only client."""
+
+    def __init__(self, read_only_client, *, clock_ms=None):
+        if not callable(getattr(read_only_client, "read_trading_snapshot", None)):
+            raise ValueError("A signed Exness read-only trading snapshot client is required.")
+        self.read_only_client = read_only_client
+        self.clock_ms = clock_ms or (lambda: __import__("time").time_ns() // 1_000_000)
+
+    async def _read(self):
+        snapshot = await self.read_only_client.read_trading_snapshot()
+        if not isinstance(snapshot, dict):
+            raise BrokerReconciliationError("Exness returned an invalid trading snapshot.")
+        return {"source": "EXNESS_SIGNED_READ_ONLY", "snapshot": snapshot}, self.clock_ms()
+
+    async def verify_protection(self, position_id, intent):
+        response, checked_at = await self._read()
+        return extract_position_protection(
+            response, position_id,
+            expected_instrument=intent.get("instrument"),
+            expected_stop_loss=intent.get("stop_loss_price"),
+            expected_take_profit=intent.get("take_profit_price"),
+            checked_at_ms=checked_at, now_ms=self.clock_ms(),
+        )
+
+    async def verify_closed(self, position_id, _transaction_event):
+        response, checked_at = await self._read()
+        return extract_position_closed(
+            response, position_id,
+            checked_at_ms=checked_at, now_ms=self.clock_ms(),
+        )
