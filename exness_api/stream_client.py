@@ -61,6 +61,9 @@ class ExnessWebSocketClient:
         headers = signed_get_headers(
             self.client.config.api_key, self.client.config.private_key, path
         )
+        # This socket carries market ticks and account events only; it has no
+        # order-mutation capability, so retain the explicit read-only identity.
+        headers["User-Agent"] = "ISAAC-AI-Exness-ReadOnly/1.0"
         return url, [f"{key}: {value}" for key, value in headers.items()]
 
     def _open(self, path: str):
