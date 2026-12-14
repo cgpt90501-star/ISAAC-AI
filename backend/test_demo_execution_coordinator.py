@@ -58,7 +58,9 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         }
 
         async def preflight(_intent):
-            return {"passed": True, "source": "ISAAC_TRUSTED_PREFLIGHT",\n                    "checked_at_ms": time.time_ns() // 1_000_000,\n                    "gates": {name: True for name in _REQUIRED_GATES}}
+            return {"passed": True, "source": "ISAAC_TRUSTED_PREFLIGHT",
+                    "checked_at_ms": time.time_ns() // 1_000_000,
+                    "gates": {name: True for name in _REQUIRED_GATES}}
 
         async def wait_for_transaction(ack):
             return {
@@ -74,7 +76,9 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
 
         async def verify_protection(position_id, _intent):
             return {
-                "source": "EXNESS_SIGNED_TRADING_SNAPSHOT",\n                "checked_at_ms": time.time_ns() // 1_000_000,\n                "position_id": position_id, "stop_loss": True, "take_profit": True,
+                "source": "EXNESS_SIGNED_TRADING_SNAPSHOT",
+                "checked_at_ms": time.time_ns() // 1_000_000,
+                "position_id": position_id, "stop_loss": True, "take_profit": True,
                 "stop_loss_order_id": "30001", "take_profit_order_id": "30002",
                 "stop_loss_price": "1.080000", "take_profit_price": "1.090000",
             }
@@ -97,7 +101,9 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_preflight_gate_blocks_before_journal_or_broker(self):
         async def fail_preflight(_intent):
-            return {"passed": True, "source": "ISAAC_TRUSTED_PREFLIGHT",\n                    "checked_at_ms": time.time_ns() // 1_000_000,\n                    "gates": {"demo_account_verified": True}}
+            return {"passed": True, "source": "ISAAC_TRUSTED_PREFLIGHT",
+                    "checked_at_ms": time.time_ns() // 1_000_000,
+                    "gates": {"demo_account_verified": True}}
 
         self.coordinator.preflight = fail_preflight
         with self.assertRaises(DemoExecutionBlocked):
