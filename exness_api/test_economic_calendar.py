@@ -59,7 +59,7 @@ class EconomicCalendarTests(unittest.IsolatedAsyncioTestCase):
 
     def test_stale_future_dated_or_short_coverage_is_rejected(self):
         for patch in (
-            {"fetched_at_ms": self.NOW - 900_001},
+            {"fetched_at_ms": self.NOW - 300_001},
             {"fetched_at_ms": self.NOW + 1},
             {"coverage_end_ms": self.NOW + 86_399_999},
             {"coverage_start_ms": self.NOW - 3_599_999},
