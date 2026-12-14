@@ -30,7 +30,7 @@ class FakeJournal:
         return {"recorded": True}
 
     async def get_intent(self, intent_id):
-        return {"state": self.state}
+        return {"state": self.state, "events": [\n            {"event_type": name, "payload": payload} for name, payload in self.events\n        ]}
 
 
 class FakeTradingClient:
@@ -45,6 +45,11 @@ class FakeTradingClient:
             "operation_id": "123456789",
             "client_request_id": kwargs["idempotency_key"],
         }
+
+    async def close_position(self, **kwargs):
+        self.calls.append({"action": "close", **kwargs})
+        return {"status": "accepted", "operation_id": "987654321",
+                "client_request_id": kwargs["idempotency_key"]}
 
 
 class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
@@ -83,10 +88,18 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
                 "stop_loss_price": "1.080000", "take_profit_price": "1.090000",
             }
 
+        async def verify_closed(position_id, _event):
+            return {
+                "source": "EXNESS_SIGNED_TRADING_SNAPSHOT",
+                "checked_at_ms": time.time_ns() // 1_000_000,
+                "position_id": position_id, "position_absent": True,
+            }
+
         self.coordinator = DemoExecutionCoordinator(
             journal=self.journal, trading_client=self.trader,
             preflight=preflight, wait_for_transaction=wait_for_transaction,
-            verify_protection=verify_protection, enabled=True,
+            verify_protection=verify_protection, verify_closed=verify_closed,
+            enabled=True,
         )
 
     async def test_disabled_coordinator_never_calls_broker(self):
@@ -128,6 +141,43 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
             "PREFLIGHT_RESULT", "BROKER_ACK", "BROKER_FILL", "PROTECTION_CONFIRMED",
         ])
         self.assertFalse(result["live_trading"])
+
+    async def test_full_close_requires_correlated_ack_and_fresh_absent_snapshot(self):
+        opened = await self.coordinator.open_position(
+            intent_id="intent-0001", idempotency_key="idem-00001",
+            plan=self.plan, requested_volume="0.01",
+            entry_price="1.08500", deviation="0",
+        )
+        closed = await self.coordinator.close_position(
+            intent_id="intent-0001", position_id=opened["position_id"],
+            idempotency_key="close-00001", close_price="1.08600", deviation="2",
+        )
+        self.assertEqual(closed["state"], "CLOSED")
+        self.assertEqual(self.journal.state, "CLOSED")
+        self.assertIn(("CLOSE_CONFIRMED", {
+            "closed": True, "position_id": "20001",
+            "close_operation_id": "987654321", "client_request_id": "close-00001",
+        }), self.journal.events)
+
+    async def test_close_without_fresh_snapshot_confirmation_requires_reconciliation(self):
+        await self.coordinator.open_position(
+            intent_id="intent-0001", idempotency_key="idem-00001",
+            plan=self.plan, requested_volume="0.01",
+            entry_price="1.08500", deviation="0",
+        )
+
+        async def unverifiable(_position_id, _event):
+            return {"source": "EXNESS_SIGNED_TRADING_SNAPSHOT",
+                    "checked_at_ms": time.time_ns() // 1_000_000,
+                    "position_id": "20001", "position_absent": False}
+
+        self.coordinator.verify_closed = unverifiable
+        with self.assertRaises(DemoExecutionBlocked):
+            await self.coordinator.close_position(
+                intent_id="intent-0001", position_id="20001",
+                idempotency_key="close-00001", close_price="1.08600", deviation="2",
+            )
+        self.assertEqual(self.journal.state, "RECONCILIATION_REQUIRED")
 
     async def test_uncertain_submission_is_paused_for_reconciliation_not_retried(self):
         async def missing_event(_ack):
