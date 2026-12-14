@@ -100,16 +100,24 @@ class StrategyEngineTests(unittest.TestCase):
                 "candles_h4": candles(205, 0.02), "candles_closed": True,
                 "bid": 1.0001, "ask": 1.0002, "timestamp_ms": stamp}
         self.assertFalse(derive_strategy_context(snap)["news_clear"])
+        fresh_calendar = {
+            "source": "configured-calendar",
+            "fetched_at_ms": stamp - 60_000,
+            "coverage_start_ms": stamp - 3_600_000,
+            "coverage_end_ms": stamp + 86_400_000,
+            "events": [],
+        }
         allowed = derive_strategy_context(
-            snap, news_clearance={"status": "clear", "source": "configured-calendar",
-                                  "checked_at_ms": stamp - 60_000},
+            snap, news_clearance=fresh_calendar,
+            expected_news_source="configured-calendar",
             execution_price_valid=True,
         )
         self.assertTrue(allowed["news_clear"])
         self.assertTrue(allowed["execution_price_valid"])
+        stale_calendar = {**fresh_calendar, "fetched_at_ms": stamp - 600_000}
         stale = derive_strategy_context(
-            snap, news_clearance={"status": "clear", "source": "configured-calendar",
-                                  "checked_at_ms": stamp - 600_000},
+            snap, news_clearance=stale_calendar,
+            expected_news_source="configured-calendar",
         )
         self.assertFalse(stale["news_clear"])
     def test_approved_eat_sessions_use_server_timestamp_and_reject_boundaries_weekends(self):
