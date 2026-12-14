@@ -3,9 +3,11 @@ import asyncio
 import unittest
 from types import SimpleNamespace
 
+from fastapi import HTTPException
 from starlette.requests import Request
 
-from backend.app import app, _authorized, _journal_ready, _request_environment
+from backend.app import app, _authorized, _calendar_gate, _journal_ready, _request_environment
+from backend.calendar_client import PublicEconomicCalendar
 
 
 class BackendApiBoundaryTests(unittest.TestCase):
@@ -61,6 +63,27 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertEqual(values["EXN_ACCOUNT_ID"], "123456")
         self.assertEqual(values["ECONOMIC_CALENDAR_SOURCE"], "trusted-calendar")
         self.assertNotIn("UNRELATED_SECRET", values)
+
+    def test_free_calendar_is_default_without_paid_secrets(self):
+        request = Request({
+            "type": "http", "method": "GET", "path": "/v1/news/clearance",
+            "headers": [], "query_string": b"", "scheme": "https",
+            "server": ("example.com", 443), "client": ("127.0.0.1", 1),
+            "http_version": "1.1", "env": {},
+        })
+        self.assertIsInstance(_calendar_gate(request), PublicEconomicCalendar())
+
+    def test_partial_custom_calendar_configuration_fails_closed(self):
+        request = Request({
+            "type": "http", "method": "GET", "path": "/v1/news/clearance",
+            "headers": [], "query_string": b"", "scheme": "https",
+            "server": ("example.com", 443), "client": ("127.0.0.1", 1),
+            "http_version": "1.1",
+            "env": {"ECONOMIC_CALENDAR_URL": "https://calendar.example/feed"},
+        })
+        with self.assertRaises(HTTPException) as raised:
+            _calendar_gate(request)
+        self.assertEqual(raised.exception.status_code, 503)
 
     def test_journal_health_uses_request_scope_binding(self):
         class Journal:
