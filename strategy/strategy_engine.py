@@ -422,7 +422,12 @@ def _normalize_broker_candles(raw: object) -> list[dict]:
 def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = None,
                             expected_news_source: str | None = None,
                             execution_price_valid: bool = False) -> dict:
-    """Derive technical context from verified closed broker candles; external gates fail closed."""
+    """Derive technical context only from signed DEMO candles and a signed live tick."""
+    if (not isinstance(snapshot, dict) or snapshot.get("symbol") != "EURUSD"
+            or snapshot.get("account_mode") != "DEMO"
+            or snapshot.get("source") != "EXNESS_SIGNED_READ_ONLY"
+            or snapshot.get("quote_source") != "EXNESS_SIGNED_TICKS"):
+        return {}
     m15 = _normalize_broker_candles(snapshot.get("candles"))
     h1 = _normalize_broker_candles(snapshot.get("candles_h1"))
     h4 = _normalize_broker_candles(snapshot.get("candles_h4"))
