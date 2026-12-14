@@ -38,7 +38,8 @@ class DemoPreflightTests(unittest.TestCase):
                 "allowed": True, "symbol": "EURUSD", "account_mode": "DEMO",
                 "side": "buy", "stop_loss": 1.08400, "take_profit_1": 1.08720,
             },
-            "strategy_context": {"session_allowed": True, "source": "EXNESS_SIGNED_READ_ONLY",\n                                "quote_source": "EXNESS_SIGNED_TICKS", "timestamp_ms": self.NOW - 1000},
+            "strategy_context": {"session_allowed": True, "source": "EXNESS_SIGNED_READ_ONLY",
+                                "quote_source": "EXNESS_SIGNED_TICKS", "timestamp_ms": self.NOW - 1000},
             "news_calendar": {
                 "source": "trusted-calendar",
                 "fetched_at_ms": self.NOW - 1000,
