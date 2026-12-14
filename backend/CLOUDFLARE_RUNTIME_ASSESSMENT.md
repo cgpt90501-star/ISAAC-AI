@@ -1,6 +1,6 @@
 # Cloudflare Runtime Assessment — ISAAC-AI
 
-Assessment date: 2026-12-12  
+Assessment date: 2026-12-14  
 Repository: `cgpt90501-star/ISAAC-AI`  
 Approved branch: `isaac-reliable-agent-dev-2026-12-09`
 
@@ -15,7 +15,7 @@ The backend remains fail-closed. It has no order-placement, position-management 
 1. `cloudflare_worker/worker.py` exposes the existing FastAPI app through Cloudflare's ASGI entrypoint.
 2. `backend/app.py` exposes `/health`, authenticated `/v1/status`, authenticated read-only `/v1/market-data/instruments`, and authenticated read-only `/v1/market-data/candles`.
 3. The two market-data routes create a fresh async Exness client for each request. They return instrument metadata or validated candle data only. They do not place orders or publish strategy signals.
-4. Cloudflare bindings are read from the per-request ASGI `request.scope["env"]`, following Cloudflare's FastAPI example which accesses `request.scope["env"]`. Only the six named backend/Exness secrets are copied into the validated configuration mapping. Local development continues to use process environment variables.
+4. Cloudflare bindings are read from the per-request ASGI `request.scope["env"]`, following Cloudflare's FastAPI example which accesses `request.scope["env"]`. Only the explicitly allowlisted backend/Exness secrets and economic-calendar configuration bindings are copied into the validated configuration mapping. Local development continues to use process environment variables.
 5. `exness_api/async_read_only_client.py` reuses the existing Ed25519 GET signing and HTTPS-origin validation. Its default transport uses `httpx.AsyncClient` with redirects disabled and environment proxy trust disabled.
 6. `exness_api/async_market_data.py` adds async instrument list, instrument conditions and candle reads, reusing the synchronous adapter's validation rules for instruments, candle limits, timestamps, OHLC values and volume.
 7. Unit tests cover request validation, malformed broker data, broker candle limits, auth boundaries, Cloudflare environment binding allowlisting and the absence of mutation routes. `backend/test_cloudflare_asgi_scope.py` additionally injects fake bindings into the real FastAPI ASGI app and checks `/health` and authenticated `/v1/status`. This validates the ASGI scope adapter, but it is still a simulated ASGI test—not execution inside the Cloudflare workerd/Pyodide runtime and not a real Exness connection.
