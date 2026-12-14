@@ -9,13 +9,11 @@ from __future__ import annotations
 
 import inspect
 import re
+import time
 import uuid
 from decimal import Decimal, InvalidOperation
 
-from exness_api.stream_validation import (
-    StreamValidationError,
-    extract_confirmed_open_fill,
-)
+from exness_api.stream_validation import extract_confirmed_open_fill
 
 _REQUIRED_GATES = (
     "demo_account_verified", "account_permission_verified", "symbol_verified",
@@ -128,10 +126,17 @@ class DemoExecutionCoordinator:
         journal_created = False
         try:
             evidence = await _resolve(self.preflight(dict(intent)))
+            now_ms = time.time_ns() // 1_000_000
+            checked_at = evidence.get("checked_at_ms") if isinstance(evidence, dict) else None
             if (not isinstance(evidence, dict) or evidence.get("passed") is not True
+                    or evidence.get("source") != "ISAAC_TRUSTED_PREFLIGHT"
+                    or not isinstance(checked_at, int) or isinstance(checked_at, bool)
+                    or checked_at > now_ms or now_ms - checked_at > 10_000
                     or not isinstance(evidence.get("gates"), dict)
                     or any(evidence["gates"].get(name) is not True for name in _REQUIRED_GATES)):
-                raise DemoExecutionBlocked("Independent preflight did not pass every required gate.")
+                raise DemoExecutionBlocked(
+                    "Independent preflight is missing, stale, untrusted or failed a required gate."
+                )
 
             created = await self.journal.create_intent(
                 intent_id, "EURUSD", "DEMO", idempotency_key,
@@ -191,7 +196,14 @@ class DemoExecutionCoordinator:
             protection = await _resolve(self.verify_protection(
                 fill["position_id"], dict(intent),
             ))
+            protection_checked = protection.get("checked_at_ms") if isinstance(protection, dict) else None
+            protection_now = time.time_ns() // 1_000_000
             if (not isinstance(protection, dict)
+                    or protection.get("source") != "EXNESS_SIGNED_TRADING_SNAPSHOT"
+                    or not isinstance(protection_checked, int)
+                    or isinstance(protection_checked, bool)
+                    or protection_checked > protection_now
+                    or protection_now - protection_checked > 10_000
                     or protection.get("position_id") != fill["position_id"]
                     or protection.get("stop_loss") is not True
                     or protection.get("take_profit") is not True
