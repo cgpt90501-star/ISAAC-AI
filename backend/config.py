@@ -29,6 +29,15 @@ def _gateway_origin(value: str) -> str:
     hostname = parsed.hostname.lower()
     if hostname in _REVIEW_ONLY_GATEWAYS:
         raise ValueError("The configured Exness host is a documentation example, not a DNS-widget Gateway.")
+    # This host receives signed requests and API-key headers. Never permit an
+    # arbitrary HTTPS origin: a misconfigured or malicious hostname could
+    # receive broker credentials. DNS-widget Access Points are Exness-owned
+    # subdomains; the bare domains and lookalike suffixes are not accepted.
+    if not (
+        hostname.endswith(".exness.com")
+        or hostname.endswith(".exness-api.com")
+    ):
+        raise ValueError("The Exness Gateway must be an Exness-owned DNS-widget subdomain.")
     try:
         port = parsed.port
     except ValueError:
