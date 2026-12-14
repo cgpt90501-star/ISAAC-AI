@@ -116,8 +116,16 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
             payload = {}
             gates["broker_state_reconciled"] = False
 
+        strategy_stamp = context.get("timestamp_ms") if isinstance(context, dict) else None
+        strategy_fresh = (
+            isinstance(context, dict)
+            and context.get("source") == "EXNESS_SIGNED_READ_ONLY"
+            and context.get("quote_source") == "EXNESS_SIGNED_TICKS"
+            and isinstance(strategy_stamp, int) and not isinstance(strategy_stamp, bool)
+            and 0 < strategy_stamp <= now and now - strategy_stamp <= 10_000
+        )
         gates["strategy_signal_valid"] = (
-            isinstance(plan, dict) and isinstance(intent, dict)
+            strategy_fresh and isinstance(plan, dict) and isinstance(intent, dict)
             and plan.get("allowed") is True
             and plan.get("symbol") == "EURUSD" and plan.get("account_mode") == "DEMO"
             and plan.get("side") == intent.get("side")
