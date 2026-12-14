@@ -109,6 +109,7 @@ class CloudflareExnessStream:
             raise CloudflareStreamError("Signed Exness WebSocket handshake failed.") from None
 
         self._queue = asyncio.Queue(maxsize=512)
+        stream_queue = self._queue
 
         def push(queue, item):
             try:
@@ -124,9 +125,7 @@ class CloudflareExnessStream:
                     pass
 
         def on_message(event):
-            queue = self._queue
-            if queue is None:
-                return
+            queue = stream_queue
             try:
                 data = event.data
                 if not isinstance(data, str):
@@ -140,14 +139,10 @@ class CloudflareExnessStream:
                 push(queue, ("error", "Stream message could not be received."))
 
         def on_close(_event):
-            queue = self._queue
-            if queue is not None:
-                push(queue, ("closed", "Exness stream closed."))
+            push(stream_queue, ("closed", "Exness stream closed."))
 
         def on_error(_event):
-            queue = self._queue
-            if queue is not None:
-                push(queue, ("error", "Exness stream transport error."))
+            push(stream_queue, ("error", "Exness stream transport error."))
 
         try:
             for event_name, callback in (
