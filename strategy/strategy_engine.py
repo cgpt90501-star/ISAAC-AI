@@ -522,6 +522,8 @@ def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = Non
         except CalendarEvidenceError:
             news_ok = False
     return {
+        "source": "EXNESS_SIGNED_READ_ONLY", "timestamp_ms": stamp,
+        "quote_source": "EXNESS_SIGNED_TICKS",
         "h1_close": float(h1[-1]["close"]), "h4_close": float(h4[-1]["close"]),
         "ema50_h1": ema50, "ema200_h1": float(ema200_h1),
         "ema50_h4": float(ema50_h4), "ema200_h4": float(ema200_h4),
