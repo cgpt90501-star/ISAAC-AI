@@ -180,7 +180,9 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         )
         await self.journal.append_event(
             "event-protection", "intent-001", "PROTECTION_CONFIRMED",
-            {"stop_loss": True, "take_profit": True},
+            {"position_id": "12345", "stop_loss": True, "take_profit": True,
+             "stop_loss_order_id": "30001", "take_profit_order_id": "30002",
+             "stop_loss_price": "1.08000", "take_profit_price": "1.09000"},
         )
         await self.journal.transition_intent("intent-001", "POSITION_MONITORING")
         with self.assertRaises(ValueError):
@@ -267,7 +269,9 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
             await self.journal.transition_intent("intent-001", "POSITION_MONITORING")
         await self.journal.append_event(
             "event-protection-true", "intent-001", "PROTECTION_CONFIRMED",
-            {"stop_loss": True, "take_profit": True},
+            {"position_id": "12345", "stop_loss": True, "take_profit": True,
+             "stop_loss_order_id": "30001", "take_profit_order_id": "30002",
+             "stop_loss_price": "1.08000", "take_profit_price": "1.09000"},
         )
         await self.journal.transition_intent("intent-001", "POSITION_MONITORING")
         await self.journal.append_event(
