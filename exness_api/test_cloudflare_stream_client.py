@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import unittest
@@ -38,6 +39,7 @@ class FakeSocket:
 
     def close(self):
         self.closed = True
+        self.listeners = {}
 
     def emit(self, name, data=None):
         event = SimpleNamespace(data=data)
@@ -141,25 +143,39 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
             "event_type": "trading_state_snapshot",
             "payload": {"orders": [], "positions": [], "account_state": {}},
         }
-        self.socket.emit("message", json.dumps(snapshot))
+        async def emit_after_reconnect():
+            while "message" not in self.socket.listeners:
+                await asyncio.sleep(0)
+            self.socket.emit("message", json.dumps(snapshot))
+
+        sender = asyncio.create_task(emit_after_reconnect())
         restored = await self.stream.reconnect_events(
             reconcile=lambda state: state["event_type"] == "trading_state_snapshot",
             attempts=1,
         )
+        await sender
         self.assertEqual(restored["event_type"], "trading_state_snapshot")
         self.assertTrue(self.stream.ready_for_strategy)
 
     async def test_reconnect_without_journal_approval_stays_blocked(self):
         await self.stream.connect_events(("transactions",))
         await self.stream.close()
-        self.socket.emit("message", json.dumps({
+        snapshot = {
             "event_type": "trading_state_snapshot",
             "payload": {"orders": [], "positions": [], "account_state": {}},
-        }))
+        }
+
+        async def emit_after_reconnect():
+            while "message" not in self.socket.listeners:
+                await asyncio.sleep(0)
+            self.socket.emit("message", json.dumps(snapshot))
+
+        sender = asyncio.create_task(emit_after_reconnect())
         with self.assertRaises(CloudflareStreamError):
             await self.stream.reconnect_events(
                 reconcile=lambda _state: False, attempts=1,
             )
+        await sender
         self.assertFalse(self.stream.ready_for_strategy)
 
     async def test_invalid_subscription_is_rejected_before_network(self):
