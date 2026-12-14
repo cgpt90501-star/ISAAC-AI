@@ -1,6 +1,6 @@
 import unittest
 
-from backend.demo_preflight import build_demo_preflight, _REQUIRED_GATES
+from backend.demo_preflight import (\n    DemoPreflightError, TrustedDemoPreflight, build_demo_preflight, _REQUIRED_GATES,\n)
 
 
 class DemoPreflightTests(unittest.TestCase):
@@ -56,6 +56,27 @@ class DemoPreflightTests(unittest.TestCase):
             evidence, expected_account_id="123456789",
             expected_news_source="trusted-calendar", now_ms=self.NOW,
         )
+
+    async def test_async_preflight_adapter_fetches_evidence_and_fails_closed(self):
+        provider = TrustedDemoPreflight(
+            lambda _intent: self.evidence(),
+            expected_account_id="123456789",
+            expected_news_source="trusted-calendar",
+            clock_ms=lambda: self.NOW,
+        )
+        result = await provider({"side": "buy"})
+        self.assertTrue(result["passed"])
+
+        async def broken(_intent):
+            raise RuntimeError("private provider error")
+
+        unavailable = TrustedDemoPreflight(
+            broken, expected_account_id="123456789",
+            expected_news_source="trusted-calendar",
+            clock_ms=lambda: self.NOW,
+        )
+        with self.assertRaises(DemoPreflightError):
+            await unavailable({"side": "buy"})
 
     def test_all_independent_evidence_gates_must_pass(self):
         result = self.evaluate(self.evidence())
