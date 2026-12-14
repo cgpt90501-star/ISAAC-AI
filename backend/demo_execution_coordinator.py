@@ -102,7 +102,6 @@ class DemoExecutionCoordinator:
             raise DemoExecutionBlocked("Close preflight, transaction waiter and broker snapshot verifier are required.")
 
         submitted = False
-        record_created = False
         try:
             record = await self.journal.get_intent(intent_id)
             if not isinstance(record, dict) or record.get("state") != "POSITION_MONITORING":
@@ -178,11 +177,12 @@ class DemoExecutionCoordinator:
                 "live_trading": False,
             }
         except Exception:
-            if submitted or record_created:
+            if submitted:
                 await self._mark_uncertain(intent_id)
-            raise DemoExecutionBlocked(
-                "Position close outcome is incomplete or uncertain; reconcile broker state before retrying."
-            ) from None
+                raise DemoExecutionBlocked(
+                    "Position close outcome is incomplete or uncertain; reconcile broker state before retrying."
+                ) from None
+            raise
 
     async def open_position(self, *, intent_id, idempotency_key, plan,
                             requested_volume, entry_price, deviation):
