@@ -102,34 +102,64 @@ class ExnessReadOnlyConfig:
         return cls(api_key, _load_private_key(private_text), account_id, _https_origin(gateway))
 
 
-def signed_get_headers(api_key: str, private_key: object,
-                       path_with_query: str, timestamp_ms: int | None = None) -> dict[str, str]:
-    """Create a fresh local-CPython signature over exact request metadata."""
+def signed_request_headers(
+    api_key: str,
+    private_key: object,
+    method: str,
+    path_with_query: str,
+    body: bytes | None = None,
+    idempotency_key: str = "",
+    timestamp_ms: int | None = None,
+) -> dict[str, str]:
+    """Sign exact Exness request metadata for GET and mutation methods."""
     if isinstance(private_key, WorkerPrivateKeyMaterial):
         raise ExnessApiError("Worker signing is asynchronous; use the async Exness client.")
-    if not path_with_query.startswith("/") or "#" in path_with_query:
+    method = method.upper() if isinstance(method, str) else ""
+    if method not in {"GET", "POST", "PATCH", "DELETE"}:
+        raise ValueError("Unsupported Exness request method.")
+    if not isinstance(path_with_query, str) or not path_with_query.startswith("/") or "#" in path_with_query:
         raise ValueError("A request path beginning with / is required.")
+    if method == "GET":
+        if idempotency_key != "" or body not in (None, b""):
+            raise ValueError("Signed GET requests require an empty body and idempotency key.")
+    elif (not isinstance(idempotency_key, str)
+          or not re.fullmatch(r"[A-Za-z0-9._~-]{5,128}", idempotency_key)):
+        raise ValueError("Mutating requests require a valid idempotency key.")
+    if body is not None and not isinstance(body, bytes):
+        raise ValueError("Signed request body must be bytes or None.")
+    raw_body = body or b""
     timestamp = timestamp_ms if timestamp_ms is not None else time.time_ns() // 1_000_000
     if not isinstance(timestamp, int) or timestamp <= 0:
         raise ValueError("Timestamp must be a positive Unix millisecond integer.")
     payload = json.dumps({
         "api_key": api_key,
-        "idempotency_key": "",
+        "idempotency_key": idempotency_key,
         "timestamp": timestamp,
         "sign_version": 1,
-        "method": "GET",
+        "method": method,
         "path": path_with_query,
-        "body_hash": _b64url(hashlib.sha256(b"").digest()),
+        "body_hash": _b64url(hashlib.sha256(raw_body).digest()),
     }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    return {
-        "User-Agent": "ISAAC-AI-Exness-ReadOnly/1.0",
+    headers = {
+        "User-Agent": "ISAAC-AI-Exness/1.0",
         "EXN-API-KEY": api_key,
-        "EXN-IDEMPOTENCY-KEY": "",
+        "EXN-IDEMPOTENCY-KEY": idempotency_key,
         "EXN-TIMESTAMP": str(timestamp),
         "EXN-SIGN-VERSION": "1",
         "EXN-DATA": _b64url(payload),
         "EXN-SIGN": _b64url(private_key.sign(payload)),
     }
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    return headers
+
+
+def signed_get_headers(api_key: str, private_key: object,
+                       path_with_query: str, timestamp_ms: int | None = None) -> dict[str, str]:
+    """Backward-compatible signed GET helper."""
+    return signed_request_headers(
+        api_key, private_key, "GET", path_with_query, None, "", timestamp_ms
+    )
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
