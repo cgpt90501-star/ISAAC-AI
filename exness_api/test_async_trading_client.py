@@ -177,7 +177,7 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancel_order_uses_signed_delete_and_close_only_account(self):
         self.read.account["settings"]["account_status"] = "close_only"
         result = await self.client.cancel_order(
-            order_id="12345", idempotency_key="idem-cancel-1",
+            order_id="12345", idempotency_key="idem-12345",
         )
         self.assertEqual(result["status"], "accepted")
         method, url, headers, body, timeout = self.transport.calls[-1]
@@ -187,7 +187,7 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_close_position_supports_partial_close_and_requires_price_for_deviation(self):
         result = await self.client.close_position(
-            position_id="12345", idempotency_key="idem-close-1",
+            position_id="12345", idempotency_key="idem-12345",
             volume="0.01", price="1.08500", deviation="2",
         )
         self.assertEqual(result["status"], "accepted")
@@ -200,7 +200,7 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(body)
         with self.assertRaises(ValueError):
             await self.client.close_position(
-                position_id="12345", idempotency_key="idem-close-2",
+                position_id="12345", idempotency_key="idem-12345",
                 deviation="2",
             )
 
@@ -208,7 +208,7 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
         self.read.account["settings"]["account_status"] = "close_only"
         with self.assertRaises(AsyncTradingDisabled):
             await self.client.modify_order(
-                order_id="12345", idempotency_key="idem-modify-1",
+                order_id="12345", idempotency_key="idem-12345",
                 stop_loss_price="1.08100",
             )
         self.assertEqual(self.transport.calls, [])
