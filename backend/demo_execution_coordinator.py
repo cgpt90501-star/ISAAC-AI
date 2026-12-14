@@ -249,6 +249,10 @@ class DemoExecutionCoordinator:
             remaining_volume = original_volume - close_volume
             if remaining_volume <= 0:
                 raise DemoExecutionBlocked("Partial-close volume must leave a positive runner position.")
+            if close_volume * Decimal("2") != original_volume:
+                raise DemoExecutionBlocked(
+                    "The approved management rule requires exactly 50% closed at 1:2 and 50% left for 1:4."
+                )
             if Decimal(_decimal_text(protection.get("take_profit_price"))) != Decimal(_decimal_text(plan["take_profit_2"])):
                 raise DemoExecutionBlocked("The broker's protective take-profit is not the planned 1:4 runner target.")
             partial_intent = {
