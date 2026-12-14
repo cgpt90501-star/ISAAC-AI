@@ -67,7 +67,7 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         async def preflight(_intent):
             return {"passed": True, "source": "ISAAC_TRUSTED_PREFLIGHT",
                     "checked_at_ms": time.time_ns() // 1_000_000,
-                    "gates": {name: True for name in _REQUIRED_GATES}}
+                    "gates": {name: True for name in (*_REQUIRED_GATES, "position_verified")}}
 
         async def wait_for_transaction(ack):
             state = "closed" if ack["client_request_id"].startswith("close-") else "open"
