@@ -464,7 +464,10 @@ class TrustedDemoPreflight:
                     or any(not isinstance(risk_input.get(name), int)
                            or isinstance(risk_input.get(name), bool)
                            or risk_input.get(name) < 0
-                           for name in ("trades_today", "daily_losses", "consecutive_losses"))):
+                           for name in ("trades_today", "daily_losses", "consecutive_losses"))
+                    or any(_decimal(risk_input.get(name)) < 0
+                           for name in ("daily_loss_pct", "daily_profit_pct",
+                                        "weekly_loss_pct", "drawdown_pct"))):
                 raise DemoPreflightError("Persistent risk recovery requires a fresh signed account snapshot and fresh broker trade counters.")
             now = self.clock_ms()
             balance = account_state.get("balance")
@@ -493,10 +496,25 @@ class TrustedDemoPreflight:
                 merged_reasons.append("Broker-reported daily loss limit reached.")
             if risk_state["consecutive_losses"] >= 4:
                 merged_reasons.append("Broker-reported consecutive-loss limit reached.")
+            for name in ("daily_loss_pct", "daily_profit_pct", "weekly_loss_pct", "drawdown_pct"):
+                risk_state[name] = format(max(_decimal(risk_state[name]), _decimal(risk_input[name])), "f")
+            if _decimal(risk_state["daily_loss_pct"]) >= Decimal("3"):
+                merged_reasons.append("Broker-reported daily equity loss limit reached.")
+            if _decimal(risk_state["daily_profit_pct"]) >= Decimal("4"):
+                merged_reasons.append("Broker-reported daily profit target reached.")
+            if _decimal(risk_state["weekly_loss_pct"]) >= Decimal("6"):
+                merged_reasons.append("Broker-reported weekly equity loss limit reached.")
+            if _decimal(risk_state["drawdown_pct"]) >= Decimal("10"):
+                merged_reasons.append("Broker-reported maximum drawdown reached.")
             risk_state["reasons"] = merged_reasons
             risk_state["allowed"] = risk_state.get("allowed") is True and not any(
                 risk_state[name] >= limit for name, limit in (
                     ("trades_today", 3), ("daily_losses", 2), ("consecutive_losses", 4)
+                )
+            ) and not any(
+                _decimal(risk_state[name]) >= Decimal(limit) for name, limit in (
+                    ("daily_loss_pct", "3"), ("daily_profit_pct", "4"),
+                    ("weekly_loss_pct", "6"), ("drawdown_pct", "10"),
                 )
             )
             evidence["risk"] = risk_state

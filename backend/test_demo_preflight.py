@@ -51,7 +51,7 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
             "risk": {"allowed": True, "checked_at_ms": self.NOW,
                       "trades_today": 1, "daily_losses": 0, "consecutive_losses": 0,
                       "daily_loss_pct": "0.5", "daily_profit_pct": "0.5",
-                      "weekly_loss_pct": "1.0", "risk_pct": "1.0",
+                      "weekly_loss_pct": "1.0", "drawdown_pct": "0", "risk_pct": "1.0",
                       "martingale_detected": False},
             "margin": {"sufficient": True, "checked_at_ms": self.NOW},
             "intent": {
@@ -76,7 +76,7 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
                 return {"allowed": True, "checked_at_ms": now,
                         "trades_today": 1, "daily_losses": 0,
                         "consecutive_losses": 0, "daily_loss_pct": "0",
-                        "daily_profit_pct": "0", "weekly_loss_pct": "0",
+                        "daily_profit_pct": "0", "weekly_loss_pct": "0", "drawdown_pct": "0",
                         "risk_pct": 1.0, "martingale_detected": False}
         ledger = RiskLedger()
         provider = TrustedDemoPreflight(
