@@ -33,7 +33,7 @@ class StrategyEngineTests(unittest.TestCase):
     def test_trade_plan_rejects_structure_stop_outside_user_risk_window(self):
         from strategy_engine import build_trade_plan
         data = self.snapshot()
-        plan = build_trade_plan(data, {"bid": 1.1000, "ask": 1.1002}, now_ms=1000500)
+        plan = build_trade_plan(data, {"bid": 1.1000, "ask": 1.1002, "source": "EXNESS_SIGNED_TICKS", "timestamp_ms": 1000000}, now_ms=1000500)
         self.assertFalse(plan["allowed"])
         self.assertIn("12 and 18 pips", plan["reason"])
 
