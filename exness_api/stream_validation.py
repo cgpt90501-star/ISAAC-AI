@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+from decimal import Decimal, InvalidOperation
 from datetime import datetime
 
 
@@ -91,6 +92,76 @@ def validate_transaction_event(message: object) -> dict:
     result = dict(message)
     result["payload"] = dict(payload)
     return result
+
+
+
+def extract_confirmed_open_fill(
+    event: object,
+    ack: object,
+    *,
+    expected_instrument: str,
+    expected_side: str,
+    expected_volume: str,
+) -> dict:
+    """Extract a confirmed open-position proof from one correlated Exness event.
+
+    A successful event envelope alone is not a fill. The event must correlate
+    to the saved ACK and contain exactly one matching open position at the
+    exact requested volume. Ambiguous or partial results fail closed.
+    """
+    if not isinstance(event, dict) or event.get("event_type") != "transaction_event":
+        raise StreamValidationError("A transaction event is required for fill confirmation.")
+    if event.get("status") != "success" or not transaction_matches_ack(event, ack):
+        raise StreamValidationError("Transaction event is not a successful match for this ACK.")
+    if (not isinstance(expected_instrument, str)
+            or not _INSTRUMENT.fullmatch(expected_instrument)
+            or expected_side not in {"buy", "sell"}):
+        raise StreamValidationError("Expected position instrument or side is invalid.")
+    try:
+        requested_volume = Decimal(expected_volume)
+    except (InvalidOperation, TypeError):
+        raise StreamValidationError("Expected position volume is invalid.") from None
+    if not requested_volume.is_finite() or requested_volume <= 0:
+        raise StreamValidationError("Expected position volume must be positive.")
+
+    payload = event.get("payload")
+    positions = payload.get("positions") if isinstance(payload, dict) else None
+    if not isinstance(positions, list):
+        raise StreamValidationError("Transaction event contains no position changes.")
+    matches = []
+    for position in positions:
+        if not isinstance(position, dict):
+            continue
+        if (position.get("instrument") != expected_instrument
+                or position.get("direction") != expected_side
+                or position.get("state") != "open"):
+            continue
+        position_id = position.get("position_id")
+        volume = position.get("volume")
+        try:
+            filled_volume = Decimal(volume) if isinstance(volume, str) else Decimal("NaN")
+        except InvalidOperation:
+            continue
+        if (not isinstance(position_id, str)
+                or not re.fullmatch(r"[1-9][0-9]{0,19}", position_id)
+                or not filled_volume.is_finite()
+                or filled_volume != requested_volume):
+            continue
+        matches.append((position_id, volume))
+    if len(matches) != 1:
+        raise StreamValidationError(
+            "Transaction event does not prove exactly one matching full-volume open position."
+        )
+    position_id, filled_volume = matches[0]
+    operation_id = event.get("operation_id")
+    request_id = event.get("client_request_id")
+    return {
+        "operation_id": operation_id,
+        "client_request_id": request_id,
+        "position_id": position_id,
+        "filled_volume": filled_volume,
+        "confirmed": True,
+    }
 
 
 def transaction_matches_ack(event: object, ack: object) -> bool:
