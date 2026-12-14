@@ -135,30 +135,6 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
                 target_1 = _decimal(plan.get("take_profit_1"))
                 target_2 = _decimal(plan.get("take_profit_2"))
                 risk_distance = abs(entry_price - stop_price)
-                target_1_distance = abs(target_1 - entry_price)
-                target_2_distance = abs(target_2 - entry_price)
-                correct_direction = (
-                    stop_price < entry_price < target_1 < target_2
-                    if intent.get("side") == "buy" else
-                    target_2 < target_1 < entry_price < stop_price
-                    if intent.get("side") == "sell" else False
-                )
-                targets_match = (
-                    risk_distance > 0 and correct_direction
-                    and _decimal(intent.get("take_profit_price")) == target_2
-                    and abs(target_1_distance - risk_distance * 2) <= Decimal("0.00000001")
-                    and abs(target_2_distance - risk_distance * 4) <= Decimal("0.00000001")
-                )
-            except (InvalidOperation, TypeError, ValueError):
-                targets_match = False
-        targets_match = False
-        if isinstance(plan, dict) and isinstance(intent, dict):
-            try:
-                entry_price = _decimal(intent.get("price"))
-                stop_price = _decimal(intent.get("stop_loss_price"))
-                target_1 = _decimal(plan.get("take_profit_1"))
-                target_2 = _decimal(plan.get("take_profit_2"))
-                risk_distance = abs(entry_price - stop_price)
                 correct_direction = (
                     stop_price < entry_price < target_1 < target_2
                     if intent.get("side") == "buy" else
