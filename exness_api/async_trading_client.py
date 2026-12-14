@@ -289,10 +289,27 @@ class AsyncExnessTradingClient:
                 raise ValueError("Close price is invalid.")
             query["price"] = price
         if deviation is not None:
-            if not isinstance(deviation, str) or not re.fullmatch(r"^[+-]?[0-9]+(?:\.[0-9]+)?$", deviation):
-                raise ValueError("Deviation is invalid.")
+            if (not isinstance(deviation, str)
+                    or not re.fullmatch(r"^[0-9]+(?:\.[0-9]+)?$", deviation)):
+                raise ValueError("Deviation must be a non-negative decimal string.")
             if price is None:
                 raise ValueError("Deviation is only valid when a requested close price is supplied.")
+            try:
+                deviation_value = Decimal(deviation)
+            except InvalidOperation:
+                raise ValueError("Deviation is invalid.") from None
+            if not deviation_value.is_finite() or deviation_value < 0:
+                raise ValueError("Deviation must be finite and non-negative.")
+            conditions = await AsyncExnessMarketData(self.client).read_instrument_conditions("EURUSD")
+            if conditions.get("exec_mode") != "instant":
+                raise AsyncTradingDisabled(
+                    "A capped close price requires instant execution; no close request was sent."
+                )
+            digits = conditions.get("point_digits")
+            if not isinstance(digits, int) or isinstance(digits, bool) or digits < 0:
+                raise AsyncTradingDisabled("Broker close-price precision is unavailable.")
+            if len(price.partition(".")[2]) > digits:
+                raise ValueError("Close price precision exceeds broker specification.")
             query["deviation"] = deviation
         suffix = "?" + urlencode(query) if query else ""
         await self._assert_preflight({"action": "close_position", "position_id": position_id, **query})
