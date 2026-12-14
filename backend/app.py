@@ -38,16 +38,44 @@ _SECRET_NAMES = (
 )
 
 
-def _request_environment(request: Request) -> dict[str, str] | None:
-    """Copy only named bindings from Cloudflare's per-request ASGI env scope."""
-    bindings = request.scope.get("env")
+def _binding_value(bindings, name):
+    """Read a named binding from a Cloudflare env object without exposing it."""
     if bindings is None:
         return None
-    values = {}
-    for name in _SECRET_NAMES:
+    try:
         value = getattr(bindings, name, None)
+    except Exception:
+        value = None
+    if value is None and isinstance(bindings, dict):
+        value = bindings.get(name)
+    return value
+
+
+def _request_environment(request: Request) -> dict[str, str] | None:
+    """Read only approved secrets from Cloudflare's official Worker env object.
+
+    ASGI adapters may expose a request-scope env; Python Workers also provide
+    the canonical global env object. Merge both so bindings remain available
+    across adapter/runtime versions, with request-scope values taking priority.
+    """
+    scope_bindings = request.scope.get("env")
+    values = {}
+
+    # Cloudflare's documented Python Workers binding access path.
+    try:
+        from workers import env as worker_env
+    except (ImportError, AttributeError):
+        worker_env = None
+
+    for name in _SECRET_NAMES:
+        value = _binding_value(scope_bindings, name)
+        if value is None or value == "":
+            value = _binding_value(worker_env, name)
         if value is not None:
             values[name] = str(value)
+
+    if scope_bindings is None and worker_env is None:
+        return None
     return values
 
 
