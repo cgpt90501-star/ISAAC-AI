@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from exness_api.read_only_client import (
     ExnessApiError, ExnessReadOnlyClient, ExnessReadOnlyConfig,
     _b64url, _load_private_key, _https_origin, signed_get_headers,
+    signed_request_headers,
 )
 
 
@@ -38,6 +39,33 @@ class ExnessReadOnlyClientTests(unittest.TestCase):
         self.assertEqual(payload["timestamp"], 1773656070123)
         self.assertEqual(headers["EXN-SIGN-VERSION"], "1")
         self.assertEqual(payload["body_hash"], _b64url(__import__("hashlib").sha256(b"").digest()))
+
+    def test_signed_mutation_headers_bind_method_body_and_idempotency(self):
+        path = "/v1/trading/accounts/123456/positions"
+        body = b'{"instrument":"EURUSD","side":"buy","volume":"0.01"}'
+        key = "isaac-demo-order-0001"
+        headers = signed_request_headers(
+            self.config.api_key, self.key, "POST", path, body, key, 1773656070123
+        )
+        payload_bytes = base64.urlsafe_b64decode(headers["EXN-DATA"] + "==")
+        payload = json.loads(payload_bytes)
+        self.key.public_key().verify(
+            base64.urlsafe_b64decode(headers["EXN-SIGN"] + "=="), payload_bytes
+        )
+        self.assertEqual(payload["method"], "POST")
+        self.assertEqual(payload["path"], path)
+        self.assertEqual(payload["idempotency_key"], key)
+        self.assertEqual(payload["body_hash"], _b64url(__import__("hashlib").sha256(body).digest()))
+        self.assertEqual(headers["EXN-IDEMPOTENCY-KEY"], key)
+        self.assertEqual(headers["Content-Type"], "application/json")
+
+    def test_signed_mutations_reject_missing_or_malformed_idempotency_keys(self):
+        for key in ("", "bad key", "x" * 129):
+            with self.assertRaises(ValueError):
+                signed_request_headers(
+                    self.config.api_key, self.key, "POST",
+                    "/v1/trading/accounts/123456/positions", b"{}", key,
+                )
 
     def test_private_key_hex_integrity_is_checked(self):
         loaded = _load_private_key(self.hex_key)
