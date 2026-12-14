@@ -1,6 +1,8 @@
 import unittest
 
-from backend.demo_preflight import (\n    DemoPreflightError, TrustedDemoPreflight, build_demo_preflight, _REQUIRED_GATES,\n)
+from backend.demo_preflight import (
+    DemoPreflightError, TrustedDemoPreflight, build_demo_preflight, _REQUIRED_GATES,
+)
 
 
 class DemoPreflightTests(unittest.TestCase):
