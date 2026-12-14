@@ -142,11 +142,19 @@ def build_trade_plan(snapshot: dict, quote: dict, *, stop_buffer_pips: float = 1
         return {"allowed": False, "reason": signal.get("reason", "No valid setup.")}
     if snapshot.get("account_mode") != "DEMO" or snapshot.get("symbol") != "EURUSD":
         return {"allowed": False, "reason": "Only EURUSD DEMO plans are permitted."}
-    if not isinstance(quote, dict):
-        return {"allowed": False, "reason": "A verified live quote is required."}
+    if not isinstance(quote, dict) or quote.get("source") != "EXNESS_SIGNED_TICKS":
+        return {"allowed": False, "reason": "A signed Exness live tick is required."}
     bid, ask = quote.get("bid"), quote.get("ask")
-    if not _finite_number(bid) or not _finite_number(ask) or bid <= 0 or ask < bid:
-        return {"allowed": False, "reason": "The live quote is missing or invalid."}
+    quote_stamp = quote.get("timestamp_ms")
+    current_stamp = now_ms if now_ms is not None else time.time_ns() // 1_000_000
+    snapshot_stamp = snapshot.get("timestamp_ms")
+    if (not _finite_number(bid) or not _finite_number(ask) or bid <= 0 or ask < bid
+            or not isinstance(quote_stamp, int) or isinstance(quote_stamp, bool)
+            or not isinstance(snapshot_stamp, int) or isinstance(snapshot_stamp, bool)
+            or quote_stamp <= 0 or quote_stamp > current_stamp
+            or current_stamp - quote_stamp > 3_000
+            or abs(snapshot_stamp - quote_stamp) > 3_000):
+        return {"allowed": False, "reason": "The signed live quote is missing, stale or out of sync with strategy data."}
     if not _finite_number(stop_buffer_pips) or not 0 < stop_buffer_pips <= 3:
         return {"allowed": False, "reason": "Protective stop buffer is outside safe bounds."}
     context = snapshot.get("strategy_context")
