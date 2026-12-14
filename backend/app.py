@@ -15,7 +15,10 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from backend.config import BackendConfig
-from backend.calendar_client import (\n    CalendarProviderError, PublicEconomicCalendar, PUBLIC_CALENDAR_SOURCE,\n    TrustedEconomicCalendar,\n)
+from backend.calendar_client import (
+    CalendarProviderError, PublicEconomicCalendar, PUBLIC_CALENDAR_SOURCE,
+    TrustedEconomicCalendar,
+)
 from exness_api.async_market_data import AsyncExnessMarketData
 from exness_api.async_read_only_client import AsyncExnessReadOnlyClient
 from exness_api.market_data import MarketDataValidationError
