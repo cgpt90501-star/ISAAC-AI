@@ -1,7 +1,7 @@
 import unittest
 
 from exness_api.stream_validation import (
-    StreamValidationError, validate_tick, validate_trading_state_snapshot,
+    StreamValidationError, validate_tick, normalize_tick_quote, validate_trading_state_snapshot,
     validate_transaction_event, transaction_matches_ack,
     extract_confirmed_open_fill,
 )
@@ -14,6 +14,10 @@ class ExnessStreamValidationTests(unittest.TestCase):
             "timestamp": "2026-12-14T10:15:00.123Z",
         }
         self.assertEqual(validate_tick(tick, "EURUSD", now_ms=1797243300123), tick)
+        quote = normalize_tick_quote(tick, "EURUSD", now_ms=1797243300123)
+        self.assertEqual(quote["source"], "EXNESS_SIGNED_TICKS")
+        self.assertEqual(quote["timestamp_ms"], 1797243300123)
+        self.assertEqual(quote["bid"], tick["bid"])
 
     def test_tick_rejects_wrong_symbol_bad_prices_and_bad_time(self):
         valid = {
