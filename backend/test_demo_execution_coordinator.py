@@ -115,6 +115,17 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(self.trader.calls, [])
 
+    async def test_two_target_strategy_plan_is_blocked_until_split_management_exists(self):
+        plan = {**self.plan, "take_profit_2": 1.09500}
+        with self.assertRaisesRegex(DemoExecutionBlocked, "Two-target"):
+            await self.coordinator.open_position(
+                intent_id="intent-0001", idempotency_key="idem-00001",
+                plan=plan, requested_volume="0.01",
+                entry_price="1.08500", deviation="0",
+            )
+        self.assertFalse(self.journal.created)
+        self.assertEqual(self.trader.calls, [])
+
     async def test_missing_preflight_gate_blocks_before_journal_or_broker(self):
         async def fail_preflight(_intent):
             return {"passed": True, "source": "ISAAC_TRUSTED_PREFLIGHT",
