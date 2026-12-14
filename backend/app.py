@@ -59,6 +59,36 @@ def _load_config(request: Request | None = None):
         return None
 
 
+def _configuration_issue(request: Request) -> str:
+    """Return a safe diagnostic category without exposing secret values."""
+    env = _request_environment(request)
+    if env is None:
+        return "cloudflare_environment_unavailable"
+    missing = [name for name in _SECRET_NAMES if not env.get(name)]
+    if missing:
+        return "missing_required_bindings:" + ",".join(missing)
+    try:
+        BackendConfig.from_environment(env)
+        return "none"
+    except TypeError:
+        return "binding_value_format_invalid"
+    except ValueError as error:
+        message = str(error)
+        if "bearer token is missing or too short" in message:
+            return "backend_bearer_token_too_short"
+        if "bearer token format is invalid" in message:
+            return "backend_bearer_token_format_invalid"
+        if "private key" in message.lower() or "ed25519" in message.lower():
+            return "exness_private_key_invalid"
+        if "account ID format" in message:
+            return "exness_account_id_invalid"
+        if "HTTPS base URL" in message:
+            return "exness_discovery_url_invalid"
+        if "DEMO account binding" in message:
+            return "demo_account_id_missing_or_mismatched"
+        return "configuration_value_invalid"
+
+
 def _authorized(authorization: str | None, config: BackendConfig) -> bool:
     if not isinstance(authorization, str) or not authorization.startswith("Bearer "):
         return False
@@ -102,12 +132,14 @@ async def _journal_ready(request: Request) -> bool:
 async def health(request: Request):
     config = _load_config(request)
     journal_ready = await _journal_ready(request)
-    return JSONResponse(
-        status_code=200 if config is not None else 503,
-        content={"service": "ISAAC-AI",
-                 "status": "configured" if config else "not_configured",
-                 "journal_ready": journal_ready},
-    )
+    payload = {
+        "service": "ISAAC-AI",
+        "status": "configured" if config else "not_configured",
+        "journal_ready": journal_ready,
+    }
+    if config is None:
+        payload["configuration_issue"] = _configuration_issue(request)
+    return JSONResponse(status_code=200 if config is not None else 503, content=payload)
 
 
 @app.get("/v1/status", include_in_schema=False)
