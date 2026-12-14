@@ -140,8 +140,10 @@ def build_trade_plan(snapshot: dict, quote: dict, *, stop_buffer_pips: float = 1
     signal = evaluate_eurusd(snapshot, now_ms=now_ms)
     if signal.get("label") not in {"BUY SETUP", "SELL SETUP"}:
         return {"allowed": False, "reason": signal.get("reason", "No valid setup.")}
-    if snapshot.get("account_mode") != "DEMO" or snapshot.get("symbol") != "EURUSD":
-        return {"allowed": False, "reason": "Only EURUSD DEMO plans are permitted."}
+    if (snapshot.get("account_mode") != "DEMO" or snapshot.get("symbol") != "EURUSD"
+            or snapshot.get("source") != "EXNESS_SIGNED_READ_ONLY"
+            or snapshot.get("quote_source") != "EXNESS_SIGNED_TICKS"):
+        return {"allowed": False, "reason": "Only signed EURUSD DEMO market data can form a plan."}
     if not isinstance(quote, dict) or quote.get("source") != "EXNESS_SIGNED_TICKS":
         return {"allowed": False, "reason": "A signed Exness live tick is required."}
     bid, ask = quote.get("bid"), quote.get("ask")
