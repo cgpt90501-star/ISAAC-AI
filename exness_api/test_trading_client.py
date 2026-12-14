@@ -210,7 +210,9 @@ class ExnessTradingClientTests(unittest.TestCase):
 
     def test_rest_snapshot_reconciles_events_stream_before_ready(self):
         self.transport.response = {
-            "orders": [], "positions": [], "account_state": {"balance": "1000.00"}
+            "orders": [], "positions": [], "account_state": {
+                "balance": "1000.00", "equity": "1000.00", "used_margin": "0"
+            }
         }
 
         class FakeStream:
