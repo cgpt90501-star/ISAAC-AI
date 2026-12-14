@@ -200,6 +200,10 @@ class DemoExecutionCoordinator:
             raise DemoExecutionBlocked("A fully approved strategy plan is required.")
         if plan.get("symbol") != "EURUSD" or plan.get("account_mode") != "DEMO":
             raise DemoExecutionBlocked("Only EURUSD DEMO plans are permitted.")
+        if "take_profit_2" in plan:
+            raise DemoExecutionBlocked(
+                "Two-target 1:2/1:4 position management is not integrated; no order was sent."
+            )
         side = plan.get("side")
         if side not in {"buy", "sell"}:
             raise DemoExecutionBlocked("Strategy direction is invalid.")
