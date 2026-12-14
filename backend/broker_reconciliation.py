@@ -72,7 +72,7 @@ def extract_position_protection(response, position_id, *, expected_instrument,
     active_sltp = [
         item for item in orders
         if item.get("order_type") == "sltp"
-        and item.get("state") in {"placed", "pending_new"}
+        and item.get("state") == "placed"
         and item.get("position_id") == position_id
         and isinstance(item.get("order_id"), str)
         and _ORDER_ID.fullmatch(item.get("order_id"))
