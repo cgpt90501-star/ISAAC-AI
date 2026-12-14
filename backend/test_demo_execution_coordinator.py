@@ -203,6 +203,20 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
                 close_price="1.08800", deviation="2",
             )
 
+    async def test_partial_close_rejects_anything_other_than_exactly_half(self):
+        opened = await self.coordinator.open_position(
+            intent_id="intent-0001", idempotency_key="idem-00001",
+            plan=self.plan, requested_volume="0.01",
+            entry_price="1.08500", deviation="0",
+        )
+        with self.assertRaisesRegex(DemoExecutionBlocked, "exactly 50%"):
+            await self.coordinator.partial_close_position(
+                intent_id="intent-0001", position_id=opened["position_id"],
+                idempotency_key="partial-00003", partial_volume="0.004",
+                close_price="1.08800", deviation="2",
+            )
+        self.assertEqual(len([call for call in self.trader.calls if call.get("action") == "close"]), 0)
+
     async def test_full_close_requires_correlated_ack_and_fresh_absent_snapshot(self):
         opened = await self.coordinator.open_position(
             intent_id="intent-0001", idempotency_key="idem-00001",
