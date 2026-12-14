@@ -19,8 +19,8 @@ The backend remains fail-closed. It has no order-placement, position-management 
 5. `exness_api/async_read_only_client.py` reuses the existing Ed25519 GET signing and HTTPS-origin validation. Its default transport uses `httpx.AsyncClient` with redirects disabled and environment proxy trust disabled.
 6. `exness_api/async_market_data.py` adds async instrument list, instrument conditions and candle reads, reusing the synchronous adapter's validation rules for instruments, candle limits, timestamps, OHLC values and volume.
 7. Unit tests cover request validation, malformed broker data, broker candle limits, auth boundaries, Cloudflare environment binding allowlisting and the absence of mutation routes. `backend/test_cloudflare_asgi_scope.py` additionally injects fake bindings into the real FastAPI ASGI app and checks `/health` and authenticated `/v1/status`. This validates the ASGI scope adapter, but it is still a simulated ASGI test—not execution inside the Cloudflare workerd/Pyodide runtime and not a real Exness connection.
-8. `exness_api/stream_client.py` still uses a conventional Python WebSocket client. No Cloudflare-native persistent stream adapter or Durable Object reconciliation service exists.
-9. No end-to-end strategy-to-execution coordinator exists. The backend does not currently submit, modify or close orders.
+8. `exness_api/cloudflare_stream_client.py` now provides a Cloudflare fetch-Upgrade/Pyodide callback transport for signed Exness ticks and server events, with bounded reconnect and fresh-snapshot reconciliation callbacks. It is covered by injectable unit-test fixtures but has not been run in workerd/Pyodide or against Exness. The legacy `stream_client.py` remains a local conventional-socket implementation.
+9. `backend/demo_execution_coordinator.py` now contains a disabled-by-default, injectable EURUSD DEMO open lifecycle coordinator. It requires all journal gates, a signed broker adapter, a correlated transaction event and position-bound SL/TP proof. It is not wired to a public route, has not been integrated with real preflight/stream/DO callbacks, and has not submitted a DEMO order.
 
 ## What CI dry-run proves
 
@@ -54,9 +54,9 @@ Official references:
 1. Run the updated existing CI workflow and fix any test or packaging failures.
 2. Run the Worker locally with `uv run pywrangler dev` (Cloudflare documents this as the local Python Worker command) and test health/status/market-data route behavior using fake bindings and a mocked Exness transport. Do not include real secrets in CI. The ASGI-scope unit test is not a substitute for this workerd/Pyodide runtime check.
 3. After the user securely configures Cloudflare secrets, perform a controlled read-only Exness discovery/account and market-data smoke test. This requires user action and must not be simulated.
-4. Prototype Cloudflare-native persistent broker stream handling and state reconciliation; do not assume the existing synchronous WebSocket client works in Workers.
-5. Complete trusted economic-news clearance, execution-price freshness and the approved maximum adverse slippage gate. Missing evidence must remain NO TRADE.
-6. Build the independent execution coordinator around the existing journal and signed DEMO-only client, with idempotency, operation ACK/event correlation, fill and SL/TP confirmation, position management and restart recovery.
+4. Run the new Cloudflare-native stream adapter inside workerd/Pyodide and verify signed tick/event subscriptions, event callbacks, reconnect and REST snapshot reconciliation. Do not treat unit fakes as runtime proof.
+5. Configure the authenticated normalized economic-calendar provider (`ECONOMIC_CALENDAR_URL`, `ECONOMIC_CALENDAR_TOKEN`, `ECONOMIC_CALENDAR_SOURCE`) and verify fresh provider responses, event coverage and blackout behavior. Complete execution-price freshness and the approved maximum adverse slippage gate. Missing evidence must remain NO TRADE.
+6. Integrate and independently review `backend/demo_execution_coordinator.py` with the real Cloudflare Durable Object, trusted preflight provider, stream transaction waiter, broker snapshot reconciler and position-protection verifier. Add modify/close lifecycle and restart recovery before enabling any order mutation.
 7. Keep all order mutations unavailable until the complete system passes isolated DEMO end-to-end testing.
 8. Connect the Android display to authenticated backend data and verify it on the user's Samsung device.
 
