@@ -91,9 +91,13 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
 
         try:
             payload = snapshot_response.get("snapshot") if isinstance(snapshot_response, dict) else None
+            snapshot_checked = snapshot_response.get("checked_at_ms") if isinstance(snapshot_response, dict) else None
             if (not isinstance(snapshot_response, dict)
-                    or snapshot_response.get("source") != "EXNESS_SIGNED_READ_ONLY"):
-                raise StreamValidationError("Signed broker snapshot required.")
+                    or snapshot_response.get("source") != "EXNESS_SIGNED_READ_ONLY"
+                    or not isinstance(snapshot_checked, int) or isinstance(snapshot_checked, bool)
+                    or snapshot_checked <= 0 or snapshot_checked > now
+                    or now - snapshot_checked > 10_000):
+                raise StreamValidationError("Fresh signed broker snapshot required.")
             validate_trading_state_snapshot({
                 "event_type": "trading_state_snapshot", "payload": payload,
             })
