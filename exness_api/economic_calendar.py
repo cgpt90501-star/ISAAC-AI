@@ -9,7 +9,7 @@ from __future__ import annotations
 
 CURRENCIES = {"EUR", "USD"}
 IMPACTS = {"low", "medium", "high"}
-MAX_AGE_MS = 300_000
+MAX_AGE_MS = 900_000  # public calendar feed is cached for up to 15 minutes
 REQUIRED_LOOKAHEAD_MS = 86_400_000
 REQUIRED_LOOKBACK_MS = 3_600_000
 
