@@ -20,6 +20,7 @@ class BackendApiBoundaryTests(unittest.TestCase):
         routes = {route.path: route for route in app.routes}
         self.assertIn("/health", routes)
         self.assertIn("/v1/status", routes)
+        self.assertIn("/v1/news/clearance", routes)
         self.assertIn("/v1/market-data/instruments", routes)
         self.assertIn("/v1/market-data/instruments/{instrument}/conditions", routes)
         self.assertIn("/v1/market-data/candles", routes)
@@ -39,6 +40,9 @@ class BackendApiBoundaryTests(unittest.TestCase):
             EXN_ACCOUNT_ID="123456",
             EXN_DEMO_ACCOUNT_ID="123456",
             EXN_DISCOVERY_BASE_URL="https://api.example",
+            ECONOMIC_CALENDAR_URL="https://calendar.example/feed",
+            ECONOMIC_CALENDAR_TOKEN="calendar-secret",
+            ECONOMIC_CALENDAR_SOURCE="trusted-calendar",
             UNRELATED_SECRET="must-not-be-copied",
         )
         request = Request({
@@ -55,6 +59,7 @@ class BackendApiBoundaryTests(unittest.TestCase):
         })
         values = _request_environment(request)
         self.assertEqual(values["EXN_ACCOUNT_ID"], "123456")
+        self.assertEqual(values["ECONOMIC_CALENDAR_SOURCE"], "trusted-calendar")
         self.assertNotIn("UNRELATED_SECRET", values)
 
     def test_journal_health_uses_request_scope_binding(self):
