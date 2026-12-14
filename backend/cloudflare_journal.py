@@ -15,10 +15,19 @@ _EVENT_TYPES = {
     "PROTECTION_CONFIRMED", "POSITION_SNAPSHOT", "CLOSE_CONFIRMED",
     "RECONCILIATION", "SAFE_PAUSE",
 }
-_FORBIDDEN_KEYS = {
-    "api_key", "private_key", "secret", "password", "authorization",
-    "bearer_token", "access_token", "signature", "credential",
-}
+_FORBIDDEN_KEY_FRAGMENTS = (
+    "apikey", "privatekey", "secret", "password", "authorization",
+    "bearertoken", "accesstoken", "signature", "credential",
+)
+
+
+def _is_credential_key(key: object) -> bool:
+    """Reject credential names across snake_case, camelCase and punctuation variants."""
+    if not isinstance(key, str):
+        return True
+    normalized = re.sub(r"[^a-z0-9]", "", key.casefold())
+    return any(fragment in normalized for fragment in _FORBIDDEN_KEY_FRAGMENTS)
+
 
 def _safe_payload(value: object) -> str:
     if not isinstance(value, dict):
@@ -26,7 +35,7 @@ def _safe_payload(value: object) -> str:
     def inspect(item):
         if isinstance(item, dict):
             for key, child in item.items():
-                if not isinstance(key, str) or key.lower() in _FORBIDDEN_KEYS:
+                if _is_credential_key(key):
                     raise ValueError("Credential-like journal fields are forbidden.")
                 inspect(child)
         elif isinstance(item, list):

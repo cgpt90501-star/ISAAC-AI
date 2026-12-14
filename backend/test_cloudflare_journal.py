@@ -191,12 +191,22 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         result = await self.journal.transition_intent("intent-001", "CLOSED")
         self.assertEqual(result["state"], "CLOSED")
 
-    async def test_journal_rejects_credential_fields(self):
-        with self.assertRaises(ValueError):
-            await self.journal.append_event(
-                "event-secret", "intent-001", "SAFE_PAUSE",
-                {"nested": {"private_key": "never-store-this"}},
-            )
+    async def test_journal_rejects_credential_fields_in_common_naming_styles(self):
+        unsafe_payloads = (
+            {"nested": {"private_key": "never-store-this"}},
+            {"nested": {"privateKey": "never-store-this"}},
+            {"nested": {"apiKey": "never-store-this"}},
+            {"nested": {"access-token": "never-store-this"}},
+            {"nested": {"client_secret": "never-store-this"}},
+            {"nested": {"Authorization": "Bearer never-store-this"}},
+            {"nested": {"signature_value": "never-store-this"}},
+        )
+        for index, payload in enumerate(unsafe_payloads):
+            with self.subTest(payload=payload):
+                with self.assertRaises(ValueError):
+                    await self.journal.append_event(
+                        f"event-secret-{index}", "intent-001", "SAFE_PAUSE", payload,
+                    )
 
 
 if __name__ == "__main__":
