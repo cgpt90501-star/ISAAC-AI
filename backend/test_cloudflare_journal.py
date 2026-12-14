@@ -178,7 +178,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         proof = await self._pass_preflight()
         await self.journal.transition_intent("intent-001", "ORDER_PENDING", proof)
         await self.journal.append_event(
-            "event-ack", "intent-001", "BROKER_ACK", {"operation_id": "123456789", "client_request_id": "idem-00001"}
+            "event-ack", "intent-001", "BROKER_ACK", {"action": "open", "operation_id": "123456789", "client_request_id": "idem-00001"}
         )
         await self.journal.append_event(
             "event-fill", "intent-001", "BROKER_FILL",
@@ -238,7 +238,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         proof = await self._pass_preflight()
         await self.journal.transition_intent("intent-001", "ORDER_PENDING", proof)
         await self.journal.append_event(
-            "event-ack", "intent-001", "BROKER_ACK", {"operation_id": "123456789", "client_request_id": "idem-00001"}
+            "event-ack", "intent-001", "BROKER_ACK", {"action": "open", "operation_id": "123456789", "client_request_id": "idem-00001"}
         )
         await self.journal.append_event(
             "event-fill", "intent-001", "BROKER_FILL",
@@ -278,7 +278,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         proof = await self._pass_preflight()
         await self.journal.transition_intent("intent-001", "ORDER_PENDING", proof)
         await self.journal.append_event(
-            "event-ack", "intent-001", "BROKER_ACK", {"operation_id": "123456789", "client_request_id": "idem-00001"}
+            "event-ack", "intent-001", "BROKER_ACK", {"action": "open", "operation_id": "123456789", "client_request_id": "idem-00001"}
         )
         await self.journal.append_event(
             "event-fill", "intent-001", "BROKER_FILL",
