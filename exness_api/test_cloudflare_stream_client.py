@@ -78,6 +78,8 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
             url, "https://access.example.test/v1/server-events/accounts/123456789/ws/ticks"
         )
         self.assertEqual(init["headers"]["Upgrade"], "websocket")
+        self.assertEqual(init["redirect"], "manual")
+        self.assertEqual(init["cache"], "no-store")
         self.assertEqual(init["headers"]["User-Agent"], "ISAAC-AI-Cloudflare-Stream/1.0")
         signed = json.loads(base64.urlsafe_b64decode(
             init["headers"]["EXN-DATA"] + "=" * (-len(init["headers"]["EXN-DATA"]) % 4)
