@@ -9,7 +9,7 @@ import time
 from workers import DurableObject
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9._~-]{5,128}$")
-_POSITIVE_DECIMAL = re.compile(r"^[+]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)$")
+_POSITIVE_DECIMAL = re.compile(r"^[+]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$")
 _EVENT_TYPES = {
     "ORDER_INTENT", "PREFLIGHT_RESULT", "BROKER_ACK", "BROKER_FILL",
     "PROTECTION_CONFIRMED", "POSITION_SNAPSHOT", "CLOSE_CONFIRMED",
