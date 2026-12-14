@@ -97,7 +97,7 @@ class CloudflareExnessStream:
         headers["User-Agent"] = "ISAAC-AI-Cloudflare-Stream/1.0"
         fetch_impl, proxy_factory, to_js = await self._runtime()
         try:
-            init = to_js({"method": "GET", "headers": headers})
+            init = to_js({"method": "GET", "headers": headers, "redirect": "manual", "cache": "no-store"})
             response = await fetch_impl(url, init)
             socket = response.webSocket
             if socket is None:
