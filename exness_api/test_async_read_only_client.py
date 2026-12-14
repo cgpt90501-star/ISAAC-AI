@@ -26,7 +26,7 @@ class AsyncExnessReadOnlyClientTests(unittest.TestCase):
                 self.assertIn("EXN-SIGN", headers)
                 self.assertIn("EXN-DATA", headers)
                 if "access-point?" in url:
-                    return b'{"access_point":"https://account.example"}'
+                    return b'{"access_point":"https://account.example","account_id":"123456"}'
                 return b'{"account_id":"123456","currency":"USD"}'
 
             client = AsyncExnessReadOnlyClient(self.config, transport)
@@ -44,6 +44,17 @@ class AsyncExnessReadOnlyClientTests(unittest.TestCase):
         async def scenario():
             async def transport(*args):
                 return b'{"access_point":"http://unsafe.example"}'
+
+            client = AsyncExnessReadOnlyClient(self.config, transport)
+            with self.assertRaises(ExnessApiError):
+                await client.discover_access_point()
+
+        asyncio.run(scenario())
+
+    def test_discovery_rejects_mismatched_account_id(self):
+        async def scenario():
+            async def transport(*args):
+                return b'{"access_point":"https://account.example","account_id":"999999"}'
 
             client = AsyncExnessReadOnlyClient(self.config, transport)
             with self.assertRaises(ExnessApiError):

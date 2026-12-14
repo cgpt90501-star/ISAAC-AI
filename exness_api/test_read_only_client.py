@@ -89,7 +89,7 @@ class ExnessReadOnlyClientTests(unittest.TestCase):
         def transport(method, url, headers, body, timeout):
             calls.append((method, url, headers, body, timeout))
             if "access-point?" in url:
-                return b'{"access_point":"https://account-ap.example"}'
+                return b'{"access_point":"https://account-ap.example","account_id":"123456"}'
             return b'{"account_id":"123456","currency":"USD","mode":"DEMO"}'
         client = ExnessReadOnlyClient(self.config, transport)
         result = client.read_account()
@@ -103,6 +103,14 @@ class ExnessReadOnlyClientTests(unittest.TestCase):
         client = ExnessReadOnlyClient(
             self.config,
             lambda *args: b'{"access_point":"http://not-secure.example"}',
+        )
+        with self.assertRaises(ExnessApiError):
+            client.discover_access_point()
+
+    def test_discovery_rejects_mismatched_account_id(self):
+        client = ExnessReadOnlyClient(
+            self.config,
+            lambda *args: b'{"access_point":"https://account-ap.example","account_id":"999999"}',
         )
         with self.assertRaises(ExnessApiError):
             client.discover_access_point()

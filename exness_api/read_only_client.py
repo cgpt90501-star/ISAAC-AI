@@ -207,6 +207,9 @@ class ExnessReadOnlyClient:
         path = f"/v1/trading/access-point?account_id={self.config.account_id}"
         result = self._get_json(self.config.discovery_base_url, path)
         access_point = result.get("access_point")
+        if (not isinstance(result.get("account_id"), str)
+                or result.get("account_id") != self.config.account_id):
+            raise ExnessApiError("Access Point discovery did not confirm the requested account ID.")
         if not isinstance(access_point, str):
             raise ExnessApiError("Access Point discovery did not return a valid host.")
         try:
