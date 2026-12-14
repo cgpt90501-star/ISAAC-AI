@@ -95,7 +95,7 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
             async def read_account(self):
                 return {"account_id": "123456789"}
 
-        for fake, expected in ((NonDemo(), 403), (UnknownMode(), 502)):
+        for fake, expected in ((NonDemo(), 403), (UnknownMode(), 200)):
             with (
                 patch.object(backend_module, "_load_config", return_value=self.config),
                 patch.object(backend_module, "_read_only_client", return_value=fake),
@@ -103,6 +103,11 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
                 response = self.request("GET", "/v1/account/verification", headers=headers)
             self.assertEqual(response.status_code, expected)
             self.assertNotIn("currency", response.text)
+            if expected == 200:
+                payload = response.json()
+                self.assertEqual(payload["demo_mode_evidence"], "OPERATOR_CONFIRMED_ACCOUNT_ID_ALLOWLIST")
+                self.assertTrue(payload["broker_account_identity_verified"])
+                self.assertFalse(payload["order_execution_enabled"])
 
     def test_instruments_route_returns_only_authenticated_read_only_data(self):
         with (
