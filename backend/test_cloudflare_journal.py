@@ -94,7 +94,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
 
     async def _pass_preflight(self):
         await self.journal.append_event(
-            "event-preflight", "intent-001", "PREFLIGHT_RESULT", {"passed": True}
+            "event-preflight", "intent-001", "PREFLIGHT_RESULT", {"action": "open", "passed": True}
         )
         gates = {
             "demo_account_verified", "account_permission_verified", "symbol_verified",
