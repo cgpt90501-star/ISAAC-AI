@@ -175,7 +175,7 @@ class DemoExecutionCoordinator:
 
             await self.journal.append_event(
                 uuid.uuid4().hex, intent_id, "BROKER_ACK",
-                {"operation_id": ack["operation_id"], "client_request_id": idempotency_key},
+                {"action": "open", "operation_id": ack["operation_id"], "client_request_id": idempotency_key},
             )
             event = await _resolve(self.wait_for_transaction(dict(ack)))
             fill = extract_confirmed_open_fill(
