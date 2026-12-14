@@ -32,7 +32,7 @@ def _fake_bindings():
         "EXN_PRIVATE_KEY": private_pem,
         "EXN_ACCOUNT_ID": "123456789",
         "EXN_DEMO_ACCOUNT_ID": "123456789",
-        "EXN_DISCOVERY_BASE_URL": "https://example.invalid",
+        "EXN_DISCOVERY_BASE_URL": "https://test-gateway.exness.com",
         "UNRELATED_SECRET": "must-never-be-copied",
     }
 
