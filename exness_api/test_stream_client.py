@@ -85,6 +85,8 @@ class ExnessWebSocketClientTests(unittest.TestCase):
             {"event_type": "transaction_event", "status": "success", "payload": {}},
         ])
         self.assertTrue(self.stream.receive_event()["event_type"] == "trading_state_snapshot")
+        self.assertFalse(self.stream.ready_for_strategy)
+        self.stream.mark_reconciled(snapshot["payload"])
         self.assertTrue(self.stream.ready_for_strategy)
         self.assertEqual(self.stream.receive_event()["event_type"], "transaction_event")
         self.assertFalse(self.stream.ready_for_strategy)
