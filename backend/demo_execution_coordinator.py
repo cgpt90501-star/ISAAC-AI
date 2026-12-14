@@ -113,12 +113,15 @@ class DemoExecutionCoordinator:
         if side == "sell" and not target < price < stop:
             raise DemoExecutionBlocked("SELL order levels are not correctly ordered.")
 
-        if not callable(getattr(self.trading_client, "preflight", None)):
-            raise DemoExecutionBlocked("Broker adapter has no independent preflight callback.")
+        if (not callable(getattr(self.trading_client, "preflight", None))
+                or not callable(self.preflight)
+                or not callable(self.wait_for_transaction)
+                or not callable(self.verify_protection)):
+            raise DemoExecutionBlocked("Independent preflight, broker adapter, event waiter and protection verifier are all required.")
 
         intent = {
             "instrument": "EURUSD", "side": side, "volume": requested_volume,
-            "price": entry_price, "deviation": deviation,
+            "price": entry_price, "deviation": deviation_text,
             "stop_loss_price": stop_text,
             "take_profit_price": target_text,
         }
