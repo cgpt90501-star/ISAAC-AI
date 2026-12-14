@@ -2,6 +2,7 @@ import unittest
 
 from backend.broker_reconciliation import (
     BrokerReconciliationError,
+    ExnessBrokerSnapshotVerifier,
     extract_position_closed,
     extract_position_protection,
 )
@@ -102,6 +103,42 @@ class BrokerSnapshotReconciliationTests(unittest.TestCase):
                 self.response([], [self.position()]), "20001",
                 checked_at_ms=self.NOW, now_ms=self.NOW,
             )
+
+
+
+class BrokerSnapshotVerifierTests(unittest.IsolatedAsyncioTestCase):
+    async def test_signed_client_verifier_builds_protection_and_close_proofs(self):
+        now = 1_800_000_000_000
+        snapshot = {
+            "orders": [{
+                "order_id": "30001", "position_id": "20001",
+                "order_type": "sltp", "state": "placed",
+                "stop_loss_price": "1.08000", "take_profit_price": "1.09000",
+            }],
+            "positions": [{
+                "position_id": "20001", "instrument": "EURUSD",
+                "direction": "buy", "volume": "0.01", "state": "open",
+            }],
+            "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"},
+        }
+
+        class FakeReadOnly:
+            async def read_trading_snapshot(self):
+                return snapshot
+
+        verifier = ExnessBrokerSnapshotVerifier(
+            FakeReadOnly(), clock_ms=lambda: now,
+        )
+        protection = await verifier.verify_protection("20001", {
+            "instrument": "EURUSD", "stop_loss_price": "1.08000",
+            "take_profit_price": "1.09000",
+        })
+        self.assertTrue(protection["stop_loss"])
+        self.assertTrue(protection["take_profit"])
+
+        snapshot["positions"] = []
+        closed = await verifier.verify_closed("20001", {"status": "success"})
+        self.assertTrue(closed["position_absent"])
 
 
 if __name__ == "__main__":
