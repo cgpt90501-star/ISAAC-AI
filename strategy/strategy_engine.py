@@ -10,6 +10,8 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from exness_api.economic_calendar import CalendarEvidenceError, validate_calendar_clearance
+
 
 PIP = 0.0001
 ENGINE_VERSION = "1.0.0"
@@ -417,7 +419,7 @@ def _normalize_broker_candles(raw: object) -> list[dict]:
     return normalized
 
 
-def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = None, execution_price_valid: bool = False) -> dict:
+def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = None,\n                            expected_news_source: str | None = None,\n                            execution_price_valid: bool = False) -> dict:
     """Derive technical context from verified closed broker candles; external gates fail closed."""
     m15 = _normalize_broker_candles(snapshot.get("candles"))
     h1 = _normalize_broker_candles(snapshot.get("candles_h1"))
@@ -482,16 +484,15 @@ def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = Non
     if not retest: pattern = "NONE"
     ema50 = float(ema50_h1)
     stamp = snapshot.get("timestamp_ms")
-    news_ok = (
-        isinstance(news_clearance, dict)
-        and news_clearance.get("status") == "clear"
-        and isinstance(news_clearance.get("source"), str)
-        and bool(news_clearance.get("source").strip())
-        and isinstance(news_clearance.get("checked_at_ms"), int)
-        and not isinstance(news_clearance.get("checked_at_ms"), bool)
-        and isinstance(stamp, int) and not isinstance(stamp, bool)
-        and 0 <= stamp - news_clearance["checked_at_ms"] <= 300_000
-    )
+    news_ok = False
+    if isinstance(stamp, int) and not isinstance(stamp, bool):
+        try:
+            news_result = validate_calendar_clearance(
+                news_clearance, now_ms=stamp, expected_source=expected_news_source,
+            )
+            news_ok = news_result.get("status") == "clear"
+        except CalendarEvidenceError:
+            news_ok = False
     return {
         "h1_close": float(h1[-1]["close"]), "h4_close": float(h4[-1]["close"]),
         "ema50_h1": ema50, "ema200_h1": float(ema200_h1),
