@@ -20,6 +20,7 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertIn("/health", routes)
         self.assertIn("/v1/status", routes)
         self.assertIn("/v1/market-data/instruments", routes)
+        self.assertIn("/v1/market-data/instruments/{instrument}/conditions", routes)
         self.assertIn("/v1/market-data/candles", routes)
         for path, route in routes.items():
             if path.startswith("/v1/"):
