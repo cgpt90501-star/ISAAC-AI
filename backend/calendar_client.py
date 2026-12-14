@@ -12,7 +12,8 @@ class CalendarProviderError(RuntimeError):
 
 
 def _validate_provider_config(url, token, source):
-    parsed = urlsplit(url.strip() if isinstance(url, str) else "")
+    clean_url = url.strip() if isinstance(url, str) else ""
+    parsed = urlsplit(clean_url)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username
             or parsed.password or parsed.fragment):
         raise CalendarProviderError("Economic calendar endpoint must be a valid HTTPS URL.")
@@ -21,7 +22,7 @@ def _validate_provider_config(url, token, source):
         raise CalendarProviderError("Economic calendar authentication is not configured.")
     if not isinstance(source, str) or not source.strip() or len(source) > 128:
         raise CalendarProviderError("Economic calendar provider identity is not configured.")
-    return url, token, source
+    return clean_url, token, source.strip()
 
 
 async def _fetch_normalized_payload(url, token):
