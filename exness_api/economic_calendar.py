@@ -9,7 +9,7 @@ from __future__ import annotations
 
 CURRENCIES = {"EUR", "USD"}
 IMPACTS = {"low", "medium", "high"}
-MAX_AGE_MS = 900_000  # public calendar feed is cached for up to 15 minutes
+MAX_AGE_MS = 300_000
 REQUIRED_LOOKAHEAD_MS = 86_400_000
 REQUIRED_LOOKBACK_MS = 3_600_000
 
@@ -25,7 +25,8 @@ def _timestamp_ms(value, field):
 
 
 def validate_calendar_clearance(payload, *, now_ms, expected_source,
-                                 high_impact_minutes=30, medium_impact_minutes=15):
+                                 high_impact_minutes=30, medium_impact_minutes=15,
+                                 max_age_ms=MAX_AGE_MS):
     """Validate normalized calendar data and derive a fail-closed EUR/USD blackout.
 
     Provider payload schema:
@@ -43,10 +44,13 @@ def validate_calendar_clearance(payload, *, now_ms, expected_source,
         raise CalendarEvidenceError("A configured calendar provider identity is required.")
     if not isinstance(payload, dict) or payload.get("source") != expected_source:
         raise CalendarEvidenceError("Calendar provider identity does not match configuration.")
+    if (not isinstance(max_age_ms, int) or isinstance(max_age_ms, bool)
+            or not 1 <= max_age_ms <= 3_600_000):
+        raise CalendarEvidenceError("Economic calendar freshness policy is invalid.")
     fetched = _timestamp_ms(payload.get("fetched_at_ms"), "fetch time")
     coverage_start = _timestamp_ms(payload.get("coverage_start_ms"), "coverage start")
     coverage_end = _timestamp_ms(payload.get("coverage_end_ms"), "coverage end")
-    if fetched > now_ms or now_ms - fetched > MAX_AGE_MS:
+    if fetched > now_ms or now_ms - fetched > max_age_ms:
         raise CalendarEvidenceError("Economic calendar data is future-dated or stale.")
     if coverage_start > now_ms - REQUIRED_LOOKBACK_MS:
         raise CalendarEvidenceError("Economic calendar does not cover the recent past.")
@@ -113,13 +117,17 @@ def validate_calendar_clearance(payload, *, now_ms, expected_source,
 class EconomicCalendarGate:
     """Provider-neutral adapter around an injected authenticated async fetcher."""
 
-    def __init__(self, fetch_payload, *, source):
+    def __init__(self, fetch_payload, *, source, max_age_ms=MAX_AGE_MS):
         if not callable(fetch_payload):
             raise ValueError("An authenticated economic-calendar fetcher is required.")
         if not isinstance(source, str) or not source.strip():
             raise ValueError("A stable configured calendar source is required.")
+        if (not isinstance(max_age_ms, int) or isinstance(max_age_ms, bool)
+                or not 1 <= max_age_ms <= 3_600_000):
+            raise ValueError("A valid calendar freshness limit is required.")
         self.fetch_payload = fetch_payload
         self.source = source
+        self.max_age_ms = max_age_ms
 
     async def clearance(self, *, now_ms):
         try:
@@ -128,6 +136,7 @@ class EconomicCalendarGate:
                 payload = await payload
             return validate_calendar_clearance(
                 payload, now_ms=now_ms, expected_source=self.source,
+                max_age_ms=self.max_age_ms,
             )
         except CalendarEvidenceError:
             raise
