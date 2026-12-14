@@ -66,6 +66,33 @@ class BackendConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             BackendConfig.from_environment(env)
 
+    def test_rejects_non_exness_and_lookalike_gateway_hosts(self):
+        for host in (
+            "https://api.example.test",
+            "https://exness.com",
+            "https://exness-api.com",
+            "https://api.exness.com.evil.test",
+            "https://api.exness-api.com.evil.test",
+            "https://notexness.com",
+        ):
+            with self.subTest(host=host):
+                env = _environment()
+                env["EXN_DISCOVERY_BASE_URL"] = host
+                with self.assertRaises(ValueError):
+                    BackendConfig.from_environment(env)
+
+    def test_rejects_credentials_and_paths_in_gateway_url(self):
+        for host in (
+            "https://user:pass@mainapi.exness.com",
+            "https://mainapi.exness.com/untrusted/path",
+            "https://mainapi.exness.com:8443",
+        ):
+            with self.subTest(host=host):
+                env = _environment()
+                env["EXN_DISCOVERY_BASE_URL"] = host
+                with self.assertRaises(ValueError):
+                    BackendConfig.from_environment(env)
+
 
 if __name__ == "__main__":
     unittest.main()
