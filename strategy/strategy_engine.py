@@ -434,6 +434,18 @@ def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = Non
             and isinstance(h1, list) and len(h1) >= 200
             and isinstance(h4, list) and len(h4) >= 200):
         return {}
+    stamp = snapshot.get("timestamp_ms")
+    if not isinstance(stamp, int) or isinstance(stamp, bool) or stamp <= 0:
+        return {}
+    # A caller-supplied "closed" flag is not sufficient. Check the final
+    # candle interval against the broker timestamp and reject stale/future bars.
+    for candles, interval_ms in ((m15, 15 * 60_000), (h1, 60 * 60_000),
+                                 (h4, 4 * 60 * 60_000)):
+        last_open = candles[-1].get("time")
+        if (not isinstance(last_open, int) or isinstance(last_open, bool)
+                or last_open + interval_ms > stamp
+                or stamp - (last_open + interval_ms) > interval_ms * 2):
+            return {}
     for candles in (m15, h1, h4):
         times = [c.get("time") if isinstance(c, dict) else None for c in candles]
         if any(not isinstance(ts, int) or isinstance(ts, bool) or ts <= 0 for ts in times):
@@ -485,7 +497,6 @@ def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = Non
     retest = buy_retest or sell_retest
     if not retest: pattern = "NONE"
     ema50 = float(ema50_h1)
-    stamp = snapshot.get("timestamp_ms")
     news_ok = False
     if isinstance(stamp, int) and not isinstance(stamp, bool):
         try:
