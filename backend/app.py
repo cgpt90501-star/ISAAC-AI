@@ -110,7 +110,7 @@ def _configuration_issue(request: Request) -> str:
             return "exness_private_key_invalid"
         if "account ID format" in message:
             return "exness_account_id_invalid"
-        if "HTTPS base URL" in message:
+        if "HTTPS base URL" in message or "HTTPS Gateway" in message or "Gateway host" in message:
             return "exness_discovery_url_invalid"
         if "DEMO account binding" in message:
             return "demo_account_id_missing_or_mismatched"
