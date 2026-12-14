@@ -200,3 +200,39 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
         "gates": gates,
         "reason": "all_required_gates_passed" if passed else "one_or_more_safety_gates_failed",
     }
+
+
+
+class TrustedDemoPreflight:
+    """Async coordinator callback around a trusted live-evidence provider."""
+
+    def __init__(self, evidence_provider, *, expected_account_id,
+                 expected_news_source, clock_ms=None):
+        if not callable(evidence_provider):
+            raise ValueError("A trusted live evidence provider is required.")
+        if not isinstance(expected_account_id, str) or not expected_account_id.isdigit():
+            raise ValueError("A verified DEMO account ID is required.")
+        if not isinstance(expected_news_source, str) or not expected_news_source.strip():
+            raise ValueError("A configured economic-calendar source is required.")
+        self.evidence_provider = evidence_provider
+        self.expected_account_id = expected_account_id
+        self.expected_news_source = expected_news_source
+        self.clock_ms = clock_ms or (lambda: time.time_ns() // 1_000_000)
+
+    async def __call__(self, intent):
+        try:
+            evidence = self.evidence_provider(dict(intent))
+            if hasattr(evidence, "__await__"):
+                evidence = await evidence
+            return build_demo_preflight(
+                evidence,
+                expected_account_id=self.expected_account_id,
+                expected_news_source=self.expected_news_source,
+                now_ms=self.clock_ms(),
+            )
+        except DemoPreflightError:
+            raise
+        except Exception:
+            raise DemoPreflightError(
+                "Trusted live preflight evidence is unavailable; no-trade required."
+            ) from None
