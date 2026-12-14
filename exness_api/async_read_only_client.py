@@ -142,3 +142,9 @@ class AsyncExnessReadOnlyClient:
             f"/v1/configuration/accounts/{self.config.account_id}/account"
         )
         return await self._get_json(host, path)
+
+    async def read_trading_snapshot(self) -> dict:
+        """Read current open orders, open positions and account state."""
+        host = self._access_point or await self.discover_access_point()
+        path = f"/v1/trading/accounts/{self.config.account_id}/snapshot"
+        return await self._get_json(host, path)
