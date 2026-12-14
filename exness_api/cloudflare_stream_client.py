@@ -251,8 +251,11 @@ class CloudflareExnessStream:
             kind = message.get("event_type")
             if kind == "trading_state_snapshot":
                 snapshot = validate_trading_state_snapshot(message)
-                self.snapshot_ready = True
-                self.reconciliation_required = False
+                # A syntactically valid snapshot is not yet a reconciled state.
+                # Only mark_reconciled (or reconnect_events after its callback)
+                # may enable strategy readiness.
+                self.snapshot_ready = False
+                self.reconciliation_required = True
                 return snapshot
             if kind == "transaction_event":
                 self.reconciliation_required = True
