@@ -198,14 +198,47 @@ class IsaacExecutionJournal(DurableObject):
                     or not isinstance(volume, str) or not _POSITIVE_DECIMAL.fullmatch(volume)):
                 raise ValueError("A matching broker ACK and independently confirmed fill are required.")
         if target_state == "POSITION_MONITORING":
+            fills = recorded.get("BROKER_FILL", [])
+            fill_position_ids = {
+                item.get("position_id") for item in fills
+                if item.get("confirmed") is True
+                and isinstance(item.get("position_id"), str)
+                and _IDENTIFIER.fullmatch(item.get("position_id"))
+            }
             protections = recorded.get("PROTECTION_CONFIRMED", [])
-            if not any(item.get("stop_loss") is True and item.get("take_profit") is True
-                       for item in protections):
-                raise ValueError("Broker-confirmed protective SL and TP are required.")
+            matching_protection = any(
+                item.get("position_id") in fill_position_ids
+                and item.get("stop_loss") is True
+                and item.get("take_profit") is True
+                and isinstance(item.get("stop_loss_order_id"), str)
+                and _IDENTIFIER.fullmatch(item.get("stop_loss_order_id"))
+                and isinstance(item.get("take_profit_order_id"), str)
+                and _IDENTIFIER.fullmatch(item.get("take_profit_order_id"))
+                and isinstance(item.get("stop_loss_price"), str)
+                and _POSITIVE_DECIMAL.fullmatch(item.get("stop_loss_price"))
+                and isinstance(item.get("take_profit_price"), str)
+                and _POSITIVE_DECIMAL.fullmatch(item.get("take_profit_price"))
+                for item in protections
+            )
+            if not matching_protection:
+                raise ValueError(
+                    "Broker-confirmed SL and TP must match the filled position and include order IDs and prices."
+                )
         if target_state == "CLOSED":
+            fills = recorded.get("BROKER_FILL", [])
+            fill_position_ids = {
+                item.get("position_id") for item in fills
+                if item.get("confirmed") is True
+            }
             closes = recorded.get("CLOSE_CONFIRMED", [])
-            if not any(item.get("closed") is True for item in closes):
-                raise ValueError("A broker-confirmed close event is required.")
+            if not any(
+                item.get("closed") is True
+                and item.get("position_id") in fill_position_ids
+                and isinstance(item.get("close_operation_id"), str)
+                and _IDENTIFIER.fullmatch(item.get("close_operation_id"))
+                for item in closes
+            ):
+                raise ValueError("A broker-confirmed close event for the filled position is required.")
 
         now = time.time_ns() // 1_000_000
         cursor = self.sql.exec(
