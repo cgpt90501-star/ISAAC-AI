@@ -65,6 +65,16 @@ def validate_trading_state_snapshot(message: object) -> dict:
     account_state = payload.get("account_state")
     if not isinstance(account_state, dict):
         raise StreamValidationError("Trading-state snapshot account_state must be an object.")
+    for field in ("balance", "equity", "used_margin"):
+        value = account_state.get(field)
+        if not isinstance(value, str) or not re.fullmatch(r"^[0-9]+(?:\\.[0-9]+)?$", value):
+            raise StreamValidationError(f"Trading-state snapshot account_state {field} is invalid.")
+        try:
+            amount = Decimal(value)
+        except InvalidOperation:
+            raise StreamValidationError(f"Trading-state snapshot account_state {field} is invalid.") from None
+        if not amount.is_finite() or amount < 0:
+            raise StreamValidationError(f"Trading-state snapshot account_state {field} is invalid.")
     return {"event_type": "trading_state_snapshot", "payload": dict(payload)}
 
 
