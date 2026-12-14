@@ -167,6 +167,24 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(proxy.destroyed for proxy in proxies))
         self.assertFalse(self.stream.ready_for_strategy)
 
+    async def test_tick_reconnect_requires_a_new_fresh_quote(self):
+        await self.stream.connect_ticks()
+        await self.stream.close()
+
+        async def emit_after_reconnect():
+            while "message" not in self.socket.listeners:
+                await asyncio.sleep(0)
+            self.socket.emit("message", json.dumps({
+                "instrument": "EURUSD", "bid": 1.08231, "ask": 1.08243,
+                "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            }))
+
+        sender = asyncio.create_task(emit_after_reconnect())
+        quote = await self.stream.reconnect_ticks(attempts=1)
+        await sender
+        self.assertEqual(quote["source"], "EXNESS_SIGNED_TICKS")
+        self.assertTrue(quote["timestamp_ms"] > 0)
+
     async def test_reconnect_requires_fresh_snapshot_and_reconciliation(self):
         await self.stream.connect_events(("transactions", "account_state"))
         await self.stream.close()
