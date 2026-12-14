@@ -116,9 +116,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_unresolved_reconciliation_cannot_resume_automation(self):
-        await self.journal.create_intent(
-            "intent-001", "EURUSD", "DEMO", "idem-00001", {},
-        )
+        # asyncSetUp already created this intent with its canonical metadata.
         await self.journal.transition_intent("intent-001", "OBSERVING")
         await self.journal.transition_intent("intent-001", "SAFE_PAUSE")
         await self.journal.transition_intent("intent-001", "RECONCILIATION_REQUIRED")
