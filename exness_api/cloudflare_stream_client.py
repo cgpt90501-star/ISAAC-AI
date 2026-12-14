@@ -275,6 +275,7 @@ class CloudflareExnessStream:
                 self.reconciliation_required = True
                 return validate_transaction_event(message)
             if kind in {"account_state_event", "instrument_event", "hmr_snapshot", "hmr_update"}:
+                self.reconciliation_required = True
                 return message
             raise StreamValidationError("Unexpected Exness server event type.")
         except StreamValidationError as exc:
