@@ -71,7 +71,7 @@ class BackendApiBoundaryTests(unittest.TestCase):
             "server": ("example.com", 443), "client": ("127.0.0.1", 1),
             "http_version": "1.1", "env": {},
         })
-        self.assertIsInstance(_calendar_gate(request), PublicEconomicCalendar())
+        self.assertIsInstance(_calendar_gate(request), PublicEconomicCalendar)
 
     def test_partial_custom_calendar_configuration_fails_closed(self):
         request = Request({
