@@ -78,7 +78,7 @@ class ExnessWebSocketClientTests(unittest.TestCase):
         self.stream.connect_events(("transactions", "account_state"))
         snapshot = {
             "event_type": "trading_state_snapshot",
-            "payload": {"orders": [], "positions": [], "account_state": {}},
+            "payload": {"orders": [], "positions": [], "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"}},
         }
         self.fake.messages.extend([
             snapshot,
@@ -104,7 +104,7 @@ class ExnessWebSocketClientTests(unittest.TestCase):
         self.stream.close()
         self.fake.messages.append({
             "event_type": "trading_state_snapshot",
-            "payload": {"orders": [], "positions": [], "account_state": {}},
+            "payload": {"orders": [], "positions": [], "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"}},
         })
         snapshot = self.stream.reconnect_events(
             reconcile=lambda state: state["event_type"] == "trading_state_snapshot",
