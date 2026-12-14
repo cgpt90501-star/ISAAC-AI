@@ -101,6 +101,23 @@ def transaction_matches_ack(event: object, ack: object) -> bool:
         return False
     operation_id = ack.get("operation_id")
     request_id = ack.get("client_request_id")
-    if isinstance(operation_id, str) and event.get("operation_id") == operation_id:
-        return True
-    return isinstance(request_id, str) and event.get("client_request_id") == request_id
+    event_operation_id = event.get("operation_id")
+    event_request_id = event.get("client_request_id")
+
+    # If both sides supply a correlation field, a disagreement in either one
+    # invalidates the match. Do not accept a matching operation ID while
+    # silently ignoring a conflicting idempotency/request ID.
+    if (isinstance(operation_id, str) and isinstance(event_operation_id, str)
+            and operation_id != event_operation_id):
+        return False
+    if (isinstance(request_id, str) and isinstance(event_request_id, str)
+            and request_id != event_request_id):
+        return False
+
+    operation_matches = (
+        isinstance(operation_id, str) and event_operation_id == operation_id
+    )
+    request_matches = (
+        isinstance(request_id, str) and event_request_id == request_id
+    )
+    return operation_matches or request_matches
