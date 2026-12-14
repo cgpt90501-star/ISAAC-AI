@@ -1,0 +1,190 @@
+"""Local safety tests for the Cloudflare Durable Object execution journal."""
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from backend.cloudflare_journal import IsaacExecutionJournal
+
+
+class _Rows:
+    def __init__(self, rows):
+        self._rows = [SimpleNamespace(**dict(row)) for row in rows]
+
+    def one(self):
+        if not self._rows:
+            raise AssertionError("Expected one SQL row.")
+        return self._rows[0]
+
+    def toArray(self):
+        return self._rows
+
+
+class _Cursor:
+    def __init__(self, cursor):
+        self.rowsWritten = max(cursor.rowcount, 0)
+
+
+class _Sql:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path)
+        self.db.row_factory = sqlite3.Row
+
+    def exec(self, query, *args):
+        cursor = self.db.execute(query, args)
+        self.db.commit()
+        if query.lstrip().upper().startswith(("SELECT", "PRAGMA")):
+            return _Rows(cursor.fetchall())
+        return _Cursor(cursor)
+
+
+class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.journal = object.__new__(IsaacExecutionJournal)
+        self.journal.sql = _Sql(Path(self.temp.name) / "journal.sqlite")
+        self.journal.sql.exec("""
+            CREATE TABLE execution_intents (
+                intent_id TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL CHECK(symbol = 'EURUSD'),
+                account_mode TEXT NOT NULL CHECK(account_mode = 'DEMO'),
+                state TEXT NOT NULL,
+                idempotency_key TEXT NOT NULL UNIQUE,
+                metadata_json TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            )
+        """)
+        self.journal.sql.exec("""
+            CREATE TABLE execution_events (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_id TEXT NOT NULL UNIQUE,
+                intent_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL
+            )
+        """)
+        await self.journal.create_intent(
+            "intent-001", "EURUSD", "DEMO", "idem-00001", {"strategy": "EURUSD"}
+        )
+
+    async def asyncTearDown(self):
+        self.journal.sql.db.close()
+        self.temp.cleanup()
+
+    async def _to_preflight(self):
+        await self.journal.transition_intent("intent-001", "OBSERVING")
+        await self.journal.transition_intent("intent-001", "SETUP_CANDIDATE")
+        await self.journal.transition_intent("intent-001", "PREFLIGHT")
+
+    async def _pass_preflight(self):
+        await self.journal.append_event(
+            "event-preflight", "intent-001", "PREFLIGHT_RESULT", {"passed": True}
+        )
+        gates = {
+            "demo_account_verified", "account_permission_verified", "symbol_verified",
+            "market_data_fresh", "strategy_signal_valid", "news_and_session_clear",
+            "spread_within_limit", "price_within_slippage", "risk_limits_passed",
+            "volume_matches_broker_step", "margin_sufficient", "stop_loss_valid",
+            "take_profit_valid", "no_conflicting_open_position", "broker_state_reconciled",
+        }
+        return {"gates": {name: True for name in gates}}
+
+    async def test_only_eurusd_demo_intents_are_created(self):
+        with self.assertRaises(ValueError):
+            await self.journal.create_intent(
+                "intent-real", "EURUSD", "LIVE", "idem-live-01", {}
+            )
+        with self.assertRaises(ValueError):
+            await self.journal.create_intent(
+                "intent-gold", "XAUUSD", "DEMO", "idem-gold-01", {}
+            )
+
+    async def test_pending_order_requires_durable_passing_preflight_and_all_gates(self):
+        await self._to_preflight()
+        with self.assertRaises(ValueError):
+            await self.journal.transition_intent(
+                "intent-001", "ORDER_PENDING", {"gates": {}}
+            )
+        proof = await self._pass_preflight()
+        with self.assertRaises(ValueError):
+            await self.journal.transition_intent(
+                "intent-001", "ORDER_PENDING",
+                {"gates": {name: True for name in proof["gates"] if name != "margin_sufficient"}},
+            )
+        result = await self.journal.transition_intent(
+            "intent-001", "ORDER_PENDING", proof
+        )
+        self.assertEqual(result["state"], "ORDER_PENDING")
+
+    async def test_broker_ack_is_not_a_fill_and_protection_is_required(self):
+        await self._to_preflight()
+        proof = await self._pass_preflight()
+        await self.journal.transition_intent("intent-001", "ORDER_PENDING", proof)
+        await self.journal.append_event(
+            "event-ack", "intent-001", "BROKER_ACK", {"operation_id": "123456789"}
+        )
+        with self.assertRaises(ValueError):
+            await self.journal.transition_intent(
+                "intent-001", "BROKER_CONFIRMED",
+                {"fill_confirmed": True, "position_id": "12345", "filled_volume": "0.01"},
+            )
+        await self.journal.append_event(
+            "event-fill", "intent-001", "BROKER_FILL",
+            {"position_id": "12345", "filled_volume": "0.01"},
+        )
+        await self.journal.transition_intent(
+            "intent-001", "BROKER_CONFIRMED",
+            {"fill_confirmed": True, "position_id": "12345", "filled_volume": "0.01"},
+        )
+        with self.assertRaises(ValueError):
+            await self.journal.transition_intent("intent-001", "POSITION_MONITORING")
+        await self.journal.append_event(
+            "event-protection", "intent-001", "PROTECTION_CONFIRMED",
+            {"stop_loss": True, "take_profit": True},
+        )
+        result = await self.journal.transition_intent(
+            "intent-001", "POSITION_MONITORING"
+        )
+        self.assertEqual(result["state"], "POSITION_MONITORING")
+
+    async def test_close_requires_broker_confirmed_close_event(self):
+        await self._to_preflight()
+        proof = await self._pass_preflight()
+        await self.journal.transition_intent("intent-001", "ORDER_PENDING", proof)
+        await self.journal.append_event(
+            "event-ack", "intent-001", "BROKER_ACK", {"operation_id": "123456789"}
+        )
+        await self.journal.append_event(
+            "event-fill", "intent-001", "BROKER_FILL",
+            {"position_id": "12345", "filled_volume": "0.01"},
+        )
+        await self.journal.transition_intent(
+            "intent-001", "BROKER_CONFIRMED",
+            {"fill_confirmed": True, "position_id": "12345", "filled_volume": "0.01"},
+        )
+        await self.journal.append_event(
+            "event-protection", "intent-001", "PROTECTION_CONFIRMED",
+            {"stop_loss": True, "take_profit": True},
+        )
+        await self.journal.transition_intent("intent-001", "POSITION_MONITORING")
+        with self.assertRaises(ValueError):
+            await self.journal.transition_intent("intent-001", "CLOSED")
+        await self.journal.append_event(
+            "event-close", "intent-001", "CLOSE_CONFIRMED", {"closed": True}
+        )
+        result = await self.journal.transition_intent("intent-001", "CLOSED")
+        self.assertEqual(result["state"], "CLOSED")
+
+    async def test_journal_rejects_credential_fields(self):
+        with self.assertRaises(ValueError):
+            await self.journal.append_event(
+                "event-secret", "intent-001", "SAFE_PAUSE",
+                {"nested": {"private_key": "never-store-this"}},
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
