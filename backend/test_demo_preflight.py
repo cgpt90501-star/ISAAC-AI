@@ -47,7 +47,7 @@ class DemoPreflightTests(unittest.TestCase):
                 "coverage_end_ms": self.NOW + 86_400_000,
                 "events": [],
             },
-            "risk": {"allowed": True, "checked_at_ms": self.NOW},
+            "risk": {"allowed": True, "checked_at_ms": self.NOW,\n                      "trades_today": 1, "daily_losses": 0, "consecutive_losses": 0,\n                      "daily_loss_pct": "0.5", "daily_profit_pct": "0.5",\n                      "weekly_loss_pct": "1.0", "risk_pct": "1.0",\n                      "martingale_detected": False},
             "margin": {"sufficient": True, "checked_at_ms": self.NOW},
             "intent": {
                 "side": "buy", "volume": "0.01", "price": "1.08520",
