@@ -40,17 +40,17 @@ class ExnessStreamValidationTests(unittest.TestCase):
             "payload": {
                 "orders": [],
                 "positions": [{"position_id": "p-1"}],
-                "account_state": {},
+                "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"},
             },
         }
         self.assertEqual(validate_trading_state_snapshot(snapshot), snapshot)
         invalid = (
             {"event_type": "transaction_event", "payload": {
-                "orders": [], "positions": [], "account_state": {}}},
+                "orders": [], "positions": [], "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"}}},
             {"event_type": "trading_state_snapshot", "payload": {
                 "orders": []}},
             {"event_type": "trading_state_snapshot", "payload": {
-                "orders": [None], "positions": [], "account_state": {}}},
+                "orders": [None], "positions": [], "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"}}},
             {"event_type": "trading_state_snapshot", "payload": None},
             {"event_type": "trading_state_snapshot", "payload": {
                 "orders": [], "positions": []}},
@@ -144,7 +144,7 @@ class ExnessStreamValidationTests(unittest.TestCase):
         with self.assertRaises(StreamValidationError):
             validate_transaction_event({
                 "event_type": "trading_state_snapshot",
-                "payload": {"orders": [], "positions": [], "account_state": {}},
+                "payload": {"orders": [], "positions": [], "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"}},
             })
         with self.assertRaises(StreamValidationError):
             validate_transaction_event({
