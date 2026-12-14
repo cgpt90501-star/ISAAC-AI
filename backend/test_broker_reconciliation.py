@@ -65,6 +65,7 @@ class BrokerSnapshotReconciliationTests(unittest.TestCase):
             self.response([self.sltp(), self.sltp("30002")], [self.position()]),
             self.response([self.sltp()], [dict(self.position(), state="closed")]),
             self.response([dict(self.sltp(), position_id="99999")], [self.position()]),
+            self.response([dict(self.sltp(), state="pending_new")], [self.position()]),
         )
         for data in cases:
             with self.subTest(data=data), self.assertRaises(BrokerReconciliationError):
