@@ -264,7 +264,7 @@ class DemoExecutionCoordinator:
             await self.journal.transition_intent(intent_id, "PREFLIGHT")
             await self.journal.append_event(
                 uuid.uuid4().hex, intent_id, "PREFLIGHT_RESULT",
-                {"passed": True, "gates": evidence["gates"]},
+                {"action": "open", "passed": True, "gates": evidence["gates"]},
             )
             await self.journal.transition_intent(
                 intent_id, "ORDER_PENDING", {"gates": evidence["gates"]},
