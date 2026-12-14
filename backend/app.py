@@ -206,6 +206,8 @@ async def status(
 ):
     config = _require_config(request, authorization)
     journal_ready = await _journal_ready(request)
+    env = _request_environment(request) or {}
+    calendar_configured = all(env.get(name) for name in _CALENDAR_NAMES)
     return {
         "service": "ISAAC-AI",
         "backend_configured": True,
@@ -213,6 +215,7 @@ async def status(
         "broker_connected": False,
         "market_data_ready": False,
         "news_clearance_ready": False,
+        "economic_calendar_provider_configured": calendar_configured,
         "execution_preflight_ready": False,
         "automated_trading_enabled": False,
         "durable_journal_ready": journal_ready,
