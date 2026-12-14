@@ -270,6 +270,33 @@ async def read_instruments(
         ) from None
 
 
+@app.get("/v1/market-data/instruments/{instrument}/conditions", include_in_schema=False)
+async def read_instrument_conditions(
+    request: Request,
+    instrument: str,
+    authorization: str | None = Header(default=None),
+):
+    """Read broker-side trading permissions, precision and volume constraints; never trades."""
+    config = _require_config(request, authorization)
+    try:
+        conditions = await _market_data_client(config).read_instrument_conditions(instrument)
+        return {
+            "instrument": instrument,
+            "conditions": conditions,
+            "source": "EXNESS_SIGNED_READ_ONLY",
+        }
+    except MarketDataValidationError:
+        raise HTTPException(
+            status_code=422,
+            detail="Instrument conditions request or broker response failed validation.",
+        ) from None
+    except ExnessApiError:
+        raise HTTPException(
+            status_code=502,
+            detail="Exness instrument conditions are unavailable.",
+        ) from None
+
+
 @app.get("/v1/market-data/candles", include_in_schema=False)
 async def read_candles(
     request: Request,
