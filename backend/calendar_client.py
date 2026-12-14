@@ -194,7 +194,10 @@ class PublicEconomicCalendar:
             raw = await _fetch_json(PUBLIC_CALENDAR_URL)
             return normalize_public_calendar(raw, now_ms=now_ms)
 
-        gate = EconomicCalendarGate(\n            fetch_payload, source=PUBLIC_CALENDAR_SOURCE,\n            max_age_ms=PUBLIC_CALENDAR_MAX_AGE_MS,\n        )
+        gate = EconomicCalendarGate(
+            fetch_payload, source=PUBLIC_CALENDAR_SOURCE,
+            max_age_ms=PUBLIC_CALENDAR_MAX_AGE_MS,
+        )
         try:
             return await gate.clearance(now_ms=now_ms)
         except Exception:
