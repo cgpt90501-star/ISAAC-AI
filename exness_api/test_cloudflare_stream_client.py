@@ -138,6 +138,13 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
             await self.stream.receive_json()
         self.assertFalse(self.stream.ready_for_strategy)
 
+    async def test_receive_timeout_closes_socket_and_invalidates_state(self):
+        await self.stream.connect_events(("transactions",))
+        with self.assertRaises(CloudflareStreamError):
+            await self.stream.receive_json(timeout_seconds=0.001)
+        self.assertTrue(self.socket.closed)
+        self.assertFalse(self.stream.ready_for_strategy)
+
     async def test_handshake_without_websocket_fails_closed(self):
         async def rejected_fetch(_url, _init):
             return SimpleNamespace(webSocket=None)
