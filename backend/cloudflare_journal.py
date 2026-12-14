@@ -101,10 +101,20 @@ class IsaacExecutionJournal(DurableObject):
                VALUES (?, 'EURUSD', 'DEMO', 'DISABLED', ?, ?, ?, ?)""",
             intent_id, idempotency_key, metadata_json, now, now,
         )
-        row = self.sql.exec(
-            """SELECT intent_id, account_mode, state FROM execution_intents
-               WHERE idempotency_key = ?""", idempotency_key,
-        ).one()
+        rows = self.sql.exec(
+            """SELECT intent_id, symbol, account_mode, state, idempotency_key,
+                      metadata_json FROM execution_intents
+               WHERE idempotency_key = ? OR intent_id = ?""",
+            idempotency_key, intent_id,
+        ).toArray()
+        if len(rows) != 1:
+            raise ValueError("Intent identity or idempotency key conflicts with an existing intent.")
+        row = rows[0]
+        if (row.intent_id != intent_id or row.symbol != symbol
+                or row.account_mode != account_mode
+                or row.idempotency_key != idempotency_key
+                or row.metadata_json != metadata_json):
+            raise ValueError("Idempotency key was already used for a different intent.")
         return {"created": cursor.rowsWritten == 1, "intent_id": row.intent_id,
                 "state": row.state, "account_mode": row.account_mode}
 
@@ -162,15 +172,27 @@ class IsaacExecutionJournal(DurableObject):
         if target_state == "BROKER_CONFIRMED":
             position_id = proof.get("position_id")
             volume = proof.get("filled_volume")
-            if (not recorded.get("BROKER_ACK") or not recorded.get("BROKER_FILL")
+            fills = recorded.get("BROKER_FILL", [])
+            matching_fill = any(
+                item.get("position_id") == position_id
+                and item.get("filled_volume") == volume
+                and item.get("confirmed") is True
+                for item in fills
+            )
+            if (not recorded.get("BROKER_ACK") or not matching_fill
                     or proof.get("fill_confirmed") is not True
                     or not isinstance(position_id, str) or not _IDENTIFIER.fullmatch(position_id)
                     or not isinstance(volume, str) or not _POSITIVE_DECIMAL.fullmatch(volume)):
-                raise ValueError("A broker ACK and independently confirmed fill are required.")
-        if target_state == "POSITION_MONITORING" and not recorded.get("PROTECTION_CONFIRMED"):
-            raise ValueError("Broker-confirmed protective SL and TP are required.")
-        if target_state == "CLOSED" and not recorded.get("CLOSE_CONFIRMED"):
-            raise ValueError("A broker-confirmed close event is required.")
+                raise ValueError("A matching broker ACK and independently confirmed fill are required.")
+        if target_state == "POSITION_MONITORING":
+            protections = recorded.get("PROTECTION_CONFIRMED", [])
+            if not any(item.get("stop_loss") is True and item.get("take_profit") is True
+                       for item in protections):
+                raise ValueError("Broker-confirmed protective SL and TP are required.")
+        if target_state == "CLOSED":
+            closes = recorded.get("CLOSE_CONFIRMED", [])
+            if not any(item.get("closed") is True for item in closes):
+                raise ValueError("A broker-confirmed close event is required.")
 
         now = time.time_ns() // 1_000_000
         cursor = self.sql.exec(
@@ -198,13 +220,25 @@ class IsaacExecutionJournal(DurableObject):
         if not existing:
             raise KeyError("Unknown execution intent.")
         now = time.time_ns() // 1_000_000
+        prior = self.sql.exec(
+            """SELECT intent_id, event_type, payload_json FROM execution_events
+               WHERE event_id = ?""", event_id,
+        ).toArray()
+        if prior:
+            item = prior[0]
+            if (item.intent_id != intent_id or item.event_type != event_type
+                    or item.payload_json != payload_json):
+                raise ValueError("Event ID was already used for different event data.")
+            return {"recorded": False, "event_id": event_id}
         cursor = self.sql.exec(
             """INSERT OR IGNORE INTO execution_events
                (event_id, intent_id, event_type, payload_json, created_at_ms)
                VALUES (?, ?, ?, ?, ?)""",
             event_id, intent_id, event_type, payload_json, now,
         )
-        return {"recorded": cursor.rowsWritten == 1, "event_id": event_id}
+        if cursor.rowsWritten != 1:
+            raise ValueError("Event could not be recorded; retry after journal reconciliation.")
+        return {"recorded": True, "event_id": event_id}
 
     async def get_intent(self, intent_id: str):
         rows = self.sql.exec(

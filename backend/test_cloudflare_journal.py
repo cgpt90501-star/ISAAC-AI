@@ -146,7 +146,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
             )
         await self.journal.append_event(
             "event-fill", "intent-001", "BROKER_FILL",
-            {"position_id": "12345", "filled_volume": "0.01"},
+            {"position_id": "12345", "filled_volume": "0.01", "confirmed": True},
         )
         await self.journal.transition_intent(
             "intent-001", "BROKER_CONFIRMED",
@@ -190,6 +190,68 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         )
         result = await self.journal.transition_intent("intent-001", "CLOSED")
         self.assertEqual(result["state"], "CLOSED")
+
+    async def test_idempotency_and_event_ids_cannot_be_reused_for_different_data(self):
+        with self.assertRaises(ValueError):
+            await self.journal.create_intent(
+                "intent-other", "EURUSD", "DEMO", "idem-00001", {"strategy": "EURUSD"}
+            )
+        await self.journal.append_event(
+            "event-safe", "intent-001", "SAFE_PAUSE", {"reason": "manual"}
+        )
+        with self.assertRaises(ValueError):
+            await self.journal.append_event(
+                "event-safe", "intent-001", "SAFE_PAUSE", {"reason": "different"}
+            )
+
+    async def test_fill_proof_must_match_confirmed_broker_fill(self):
+        await self._to_preflight()
+        proof = await self._pass_preflight()
+        await self.journal.transition_intent("intent-001", "ORDER_PENDING", proof)
+        await self.journal.append_event(
+            "event-ack", "intent-001", "BROKER_ACK", {"operation_id": "123456789"}
+        )
+        await self.journal.append_event(
+            "event-fill", "intent-001", "BROKER_FILL",
+            {"position_id": "12345", "filled_volume": "0.01", "confirmed": True},
+        )
+        with self.assertRaises(ValueError):
+            await self.journal.transition_intent(
+                "intent-001", "BROKER_CONFIRMED",
+                {"fill_confirmed": True, "position_id": "99999", "filled_volume": "0.01"},
+            )
+
+    async def test_protection_and_close_events_require_positive_confirmation(self):
+        await self._to_preflight()
+        proof = await self._pass_preflight()
+        await self.journal.transition_intent("intent-001", "ORDER_PENDING", proof)
+        await self.journal.append_event(
+            "event-ack", "intent-001", "BROKER_ACK", {"operation_id": "123456789"}
+        )
+        await self.journal.append_event(
+            "event-fill", "intent-001", "BROKER_FILL",
+            {"position_id": "12345", "filled_volume": "0.01", "confirmed": True},
+        )
+        await self.journal.transition_intent(
+            "intent-001", "BROKER_CONFIRMED",
+            {"fill_confirmed": True, "position_id": "12345", "filled_volume": "0.01"},
+        )
+        await self.journal.append_event(
+            "event-protection-false", "intent-001", "PROTECTION_CONFIRMED",
+            {"stop_loss": False, "take_profit": True},
+        )
+        with self.assertRaises(ValueError):
+            await self.journal.transition_intent("intent-001", "POSITION_MONITORING")
+        await self.journal.append_event(
+            "event-protection-true", "intent-001", "PROTECTION_CONFIRMED",
+            {"stop_loss": True, "take_profit": True},
+        )
+        await self.journal.transition_intent("intent-001", "POSITION_MONITORING")
+        await self.journal.append_event(
+            "event-close-false", "intent-001", "CLOSE_CONFIRMED", {"closed": False}
+        )
+        with self.assertRaises(ValueError):
+            await self.journal.transition_intent("intent-001", "CLOSED")
 
     async def test_journal_rejects_credential_fields_in_common_naming_styles(self):
         unsafe_payloads = (
