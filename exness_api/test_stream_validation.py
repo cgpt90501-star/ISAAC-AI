@@ -11,21 +11,21 @@ class ExnessStreamValidationTests(unittest.TestCase):
     def test_valid_tick_is_accepted_without_mutation(self):
         tick = {
             "instrument": "EURUSD", "bid": 1.08231, "ask": 1.08243,
-            "timestamp": "2026-12-12T10:15:00.123Z",
+            "timestamp": "2026-12-14T10:15:00.123Z",
         }
         self.assertEqual(validate_tick(tick, "EURUSD", now_ms=1797243300123), tick)
 
     def test_tick_rejects_wrong_symbol_bad_prices_and_bad_time(self):
         valid = {
             "instrument": "EURUSD", "bid": 1.08231, "ask": 1.08243,
-            "timestamp": "2026-12-12T10:15:00Z",
+            "timestamp": "2026-12-14T10:15:00Z",
         }
         cases = (
             ({**valid, "instrument": "GBPUSD"}, "EURUSD"),
             ({**valid, "bid": 0}, "EURUSD"),
             ({**valid, "ask": float("nan")}, "EURUSD"),
             ({**valid, "ask": 1.0}, "EURUSD"),
-            ({**valid, "timestamp": "2026-12-12T10:15:00"}, "EURUSD"),
+            ({**valid, "timestamp": "2026-12-14T10:15:00"}, "EURUSD"),
             (valid, "EUR/USD"),
             (None, "EURUSD"),
         )
