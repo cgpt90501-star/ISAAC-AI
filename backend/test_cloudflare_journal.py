@@ -418,8 +418,8 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_risk_ledger_rolls_daily_counters_on_eat_day_change(self):
         from datetime import datetime, timezone
-        monday = int(datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
-        tuesday = int(datetime(2026, 12, 15, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        monday = int(datetime(2026, 12, 7, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        tuesday = int(datetime(2026, 12, 8, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
         await self.journal.record_account_snapshot("snapshot-0002", monday, "100", "100")
         await self.journal.record_trade_open("position-002", monday)
         await self.journal.record_account_snapshot("snapshot-0003", tuesday, "100", "100")
