@@ -108,7 +108,20 @@ class CloudflareExnessStream:
         except Exception:
             raise CloudflareStreamError("Signed Exness WebSocket handshake failed.") from None
 
-        self._queue = asyncio.Queue()
+        self._queue = asyncio.Queue(maxsize=512)
+
+        def push(queue, item):
+            try:
+                queue.put_nowait(item)
+            except asyncio.QueueFull:
+                try:
+                    queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+                try:
+                    queue.put_nowait(("error", "Exness stream queue overflowed; reconnect and reconcile."))
+                except asyncio.QueueFull:
+                    pass
 
         def on_message(event):
             queue = self._queue
@@ -117,24 +130,24 @@ class CloudflareExnessStream:
             try:
                 data = event.data
                 if not isinstance(data, str):
-                    queue.put_nowait(("error", "Binary stream messages are not supported."))
+                    push(queue, ("error", "Binary stream messages are not supported."))
                     return
                 if len(data.encode("utf-8")) > _MAX_MESSAGE_BYTES:
-                    queue.put_nowait(("error", "Stream message exceeded the safety limit."))
+                    push(queue, ("error", "Stream message exceeded the safety limit."))
                     return
-                queue.put_nowait(("message", data))
+                push(queue, ("message", data))
             except Exception:
-                queue.put_nowait(("error", "Stream message could not be received."))
+                push(queue, ("error", "Stream message could not be received."))
 
         def on_close(_event):
             queue = self._queue
             if queue is not None:
-                queue.put_nowait(("closed", "Exness stream closed."))
+                push(queue, ("closed", "Exness stream closed."))
 
         def on_error(_event):
             queue = self._queue
             if queue is not None:
-                queue.put_nowait(("error", "Exness stream transport error."))
+                push(queue, ("error", "Exness stream transport error."))
 
         try:
             for event_name, callback in (
