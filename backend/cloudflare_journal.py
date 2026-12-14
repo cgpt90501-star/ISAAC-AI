@@ -309,6 +309,231 @@ class IsaacExecutionJournal(DurableObject):
             raise ValueError("Event could not be recorded; retry after journal reconciliation.")
         return {"recorded": True, "event_id": event_id}
 
+
+    @staticmethod
+    def _risk_period_keys(timestamp_ms: int):
+        from datetime import datetime, timedelta, timezone
+        eat = timezone(timedelta(hours=3), name="EAT")
+        local = datetime.fromtimestamp(timestamp_ms / 1000.0, tz=timezone.utc).astimezone(eat)
+        iso = local.isocalendar()
+        return local.date().isoformat(), f"{iso.year}-W{iso.week:02d}"
+
+    @staticmethod
+    def _risk_decimal(value, label):
+        from decimal import Decimal, InvalidOperation
+        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+            raise ValueError(f"{label} must be a positive decimal.")
+        try:
+            parsed = Decimal(str(value))
+        except InvalidOperation:
+            raise ValueError(f"{label} must be a positive decimal.") from None
+        if not parsed.is_finite() or parsed <= 0:
+            raise ValueError(f"{label} must be a positive decimal.")
+        return format(parsed, "f"), parsed
+
+    async def record_account_snapshot(self, snapshot_id: str, timestamp_ms: int,
+                                      balance, equity):
+        """Persist broker-confirmed equity anchors and the all-time equity peak."""
+        if not isinstance(snapshot_id, str) or not _IDENTIFIER.fullmatch(snapshot_id):
+            raise ValueError("Risk snapshot ID is invalid.")
+        if not isinstance(timestamp_ms, int) or isinstance(timestamp_ms, bool) or timestamp_ms <= 0:
+            raise ValueError("Risk snapshot timestamp is invalid.")
+        balance_text, _ = self._risk_decimal(balance, "Balance")
+        equity_text, equity_value = self._risk_decimal(equity, "Equity")
+        day_key, week_key = self._risk_period_keys(timestamp_ms)
+        prior = self.sql.exec(
+            "SELECT timestamp_ms, balance, equity FROM risk_account_snapshots WHERE snapshot_id = ?",
+            snapshot_id,
+        ).toArray()
+        if prior:
+            row = prior[0]
+            if (row.timestamp_ms != timestamp_ms or row.balance != balance_text
+                    or row.equity != equity_text):
+                raise ValueError("Risk snapshot ID was reused with different account data.")
+            return {"recorded": False, "snapshot_id": snapshot_id}
+        current = self.sql.exec(
+            "SELECT * FROM risk_account_state WHERE singleton = 1"
+        ).toArray()
+        if not current:
+            self.sql.exec(
+                """INSERT INTO risk_account_state
+                   (singleton, day_key, week_key, day_start_equity, week_start_equity,
+                    peak_equity, balance, equity, updated_at_ms)
+                   VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                day_key, week_key, equity_text, equity_text, equity_text,
+                balance_text, equity_text, timestamp_ms,
+            )
+        else:
+            row = current[0]
+            old_peak = self._risk_decimal(row.peak_equity, "Stored peak equity")[1]
+            peak = max(old_peak, equity_value)
+            day_start = equity_text if row.day_key != day_key else row.day_start_equity
+            week_start = equity_text if row.week_key != week_key else row.week_start_equity
+            self.sql.exec(
+                """UPDATE risk_account_state SET day_key = ?, week_key = ?,
+                   day_start_equity = ?, week_start_equity = ?, peak_equity = ?,
+                   balance = ?, equity = ?, updated_at_ms = ? WHERE singleton = 1""",
+                day_key, week_key, day_start, week_start, format(peak, "f"),
+                balance_text, equity_text, timestamp_ms,
+            )
+        self.sql.exec(
+            """INSERT INTO risk_account_snapshots
+               (snapshot_id, timestamp_ms, balance, equity) VALUES (?, ?, ?, ?)""",
+            snapshot_id, timestamp_ms, balance_text, equity_text,
+        )
+        return {"recorded": True, "snapshot_id": snapshot_id,
+                "day_key": day_key, "week_key": week_key}
+
+    async def record_trade_open(self, trade_id: str, opened_at_ms: int):
+        """Count a confirmed broker position exactly once using its position ID."""
+        if not isinstance(trade_id, str) or not _IDENTIFIER.fullmatch(trade_id):
+            raise ValueError("Risk trade ID is invalid.")
+        if not isinstance(opened_at_ms, int) or isinstance(opened_at_ms, bool) or opened_at_ms <= 0:
+            raise ValueError("Trade opening timestamp is invalid.")
+        day_key, _ = self._risk_period_keys(opened_at_ms)
+        state = self.sql.exec(
+            "SELECT day_key FROM risk_account_state WHERE singleton = 1"
+        ).toArray()
+        if not state or state[0].day_key != day_key:
+            raise ValueError("A current account snapshot for the trade's EAT day is required.")
+        prior = self.sql.exec(
+            "SELECT opened_at_ms, opened_day_key FROM risk_trade_ledger WHERE trade_id = ?",
+            trade_id,
+        ).toArray()
+        if prior:
+            row = prior[0]
+            if row.opened_at_ms != opened_at_ms or row.opened_day_key != day_key:
+                raise ValueError("Trade ID was reused for a different opening.")
+            return {"recorded": False, "trade_id": trade_id}
+        self.sql.exec(
+            """INSERT INTO risk_trade_ledger
+               (trade_id, opened_at_ms, opened_day_key, status)
+               VALUES (?, ?, ?, 'OPEN')""", trade_id, opened_at_ms, day_key,
+        )
+        return {"recorded": True, "trade_id": trade_id}
+
+    async def record_trade_outcome(self, trade_id: str, closed_at_ms: int, net_profit):
+        """Record only a broker-confirmed final net result; partial closes never count as trades."""
+        if not isinstance(trade_id, str) or not _IDENTIFIER.fullmatch(trade_id):
+            raise ValueError("Risk trade ID is invalid.")
+        if not isinstance(closed_at_ms, int) or isinstance(closed_at_ms, bool) or closed_at_ms <= 0:
+            raise ValueError("Trade closing timestamp is invalid.")
+        from decimal import Decimal, InvalidOperation
+        if isinstance(net_profit, bool) or not isinstance(net_profit, (str, int, float)):
+            raise ValueError("Realized net profit must be a finite decimal.")
+        try:
+            profit = Decimal(str(net_profit))
+        except InvalidOperation:
+            raise ValueError("Realized net profit must be a finite decimal.") from None
+        if not profit.is_finite():
+            raise ValueError("Realized net profit must be a finite decimal.")
+        profit_text = format(profit, "f")
+        day_key, _ = self._risk_period_keys(closed_at_ms)
+        trade = self.sql.exec(
+            "SELECT status, closed_at_ms, net_profit FROM risk_trade_ledger WHERE trade_id = ?",
+            trade_id,
+        ).toArray()
+        if not trade:
+            raise KeyError("Unknown trade; a confirmed opening must be recorded first.")
+        row = trade[0]
+        if row.status == "CLOSED":
+            if row.closed_at_ms != closed_at_ms or row.net_profit != profit_text:
+                raise ValueError("Trade outcome was already recorded with different data.")
+            return {"recorded": False, "trade_id": trade_id}
+        state = self.sql.exec(
+            "SELECT day_key FROM risk_account_state WHERE singleton = 1"
+        ).toArray()
+        if not state or state[0].day_key != day_key:
+            raise ValueError("A current account snapshot for the closing EAT day is required.")
+        self.sql.exec(
+            """UPDATE risk_trade_ledger SET status = 'CLOSED',
+               closed_at_ms = ?, net_profit = ? WHERE trade_id = ? AND status = 'OPEN'""",
+            closed_at_ms, profit_text, trade_id,
+        )
+        return {"recorded": True, "trade_id": trade_id, "net_profit": profit_text}
+
+    async def get_risk_state(self, *, now_ms: int, open_positions: int,
+                             martingale_detected: bool, risk_percent: float = 1.0):
+        """Rebuild counters from the durable trade ledger after every Worker restart."""
+        from datetime import datetime, time as wall_time, timedelta, timezone
+        from decimal import Decimal
+        if not isinstance(now_ms, int) or isinstance(now_ms, bool) or now_ms <= 0:
+            raise ValueError("Risk clock is invalid.")
+        if not isinstance(open_positions, int) or isinstance(open_positions, bool) or open_positions < 0:
+            raise ValueError("Open-position count is invalid.")
+        if not isinstance(martingale_detected, bool):
+            raise ValueError("Martingale detection must be explicit true/false.")
+        if (isinstance(risk_percent, bool) or not isinstance(risk_percent, (int, float))
+                or not 0 < risk_percent <= 1.0):
+            raise ValueError("Per-trade risk must be above zero and no more than 1%.")
+        rows = self.sql.exec("SELECT * FROM risk_account_state WHERE singleton = 1").toArray()
+        if not rows:
+            return {"allowed": False, "checked_at_ms": now_ms,
+                    "reason": "Persistent account risk history is not initialized."}
+        row = rows[0]
+        day_key, week_key = self._risk_period_keys(now_ms)
+        if row.day_key != day_key or row.week_key != week_key:
+            return {"allowed": False, "checked_at_ms": now_ms,
+                    "reason": "A fresh account snapshot is required after an EAT day/week rollover."}
+        if now_ms < row.updated_at_ms or now_ms - row.updated_at_ms > 10_000:
+            return {"allowed": False, "checked_at_ms": now_ms,
+                    "reason": "Persistent account risk snapshot is stale."}
+        eat = timezone(timedelta(hours=3), name="EAT")
+        local = datetime.fromtimestamp(now_ms / 1000.0, tz=timezone.utc).astimezone(eat)
+        start_local = datetime.combine(local.date(), wall_time.min, tzinfo=eat)
+        next_local = start_local + timedelta(days=1)
+        day_start_ms = int(start_local.astimezone(timezone.utc).timestamp() * 1000)
+        next_day_ms = int(next_local.astimezone(timezone.utc).timestamp() * 1000)
+        counts = self.sql.exec(
+            """SELECT
+                 (SELECT COUNT(*) FROM risk_trade_ledger WHERE opened_day_key = ?) AS trades_today,
+                 (SELECT COUNT(*) FROM risk_trade_ledger
+                   WHERE status = 'CLOSED' AND closed_at_ms >= ? AND closed_at_ms < ?
+                     AND CAST(net_profit AS REAL) < 0) AS daily_losses""",
+            day_key, day_start_ms, next_day_ms,
+        ).one()
+        closed = self.sql.exec(
+            """SELECT net_profit FROM risk_trade_ledger
+               WHERE status = 'CLOSED' AND closed_at_ms IS NOT NULL
+               ORDER BY closed_at_ms DESC, trade_id DESC"""
+        ).toArray()
+        consecutive_losses = 0
+        for trade in closed:
+            if Decimal(trade.net_profit) < 0:
+                consecutive_losses += 1
+            else:
+                break
+        equity = Decimal(row.equity)
+        day_start = Decimal(row.day_start_equity)
+        week_start = Decimal(row.week_start_equity)
+        peak = Decimal(row.peak_equity)
+        daily_loss_pct = max(Decimal(0), (day_start - equity) / day_start * 100)
+        daily_profit_pct = max(Decimal(0), (equity - day_start) / day_start * 100)
+        weekly_loss_pct = max(Decimal(0), (week_start - equity) / week_start * 100)
+        drawdown_pct = max(Decimal(0), (peak - equity) / peak * 100)
+        reasons = []
+        if daily_loss_pct >= Decimal("3"): reasons.append("Daily equity loss limit reached.")
+        if daily_profit_pct >= Decimal("4"): reasons.append("Daily profit target reached.")
+        if weekly_loss_pct >= Decimal("6"): reasons.append("Weekly equity loss limit reached.")
+        if drawdown_pct >= Decimal("10"): reasons.append("Maximum equity drawdown reached.")
+        if open_positions >= 2: reasons.append("Maximum open-position count reached.")
+        if counts.trades_today >= 3: reasons.append("Maximum trades per day reached.")
+        if counts.daily_losses >= 2: reasons.append("Maximum daily losing trades reached.")
+        if consecutive_losses >= 4: reasons.append("Consecutive-loss stop reached.")
+        if martingale_detected: reasons.append("Martingale or loss-recovery sizing was detected.")
+        return {
+            "allowed": not reasons, "checked_at_ms": now_ms,
+            "trades_today": counts.trades_today, "daily_losses": counts.daily_losses,
+            "consecutive_losses": consecutive_losses,
+            "daily_loss_pct": format(daily_loss_pct, "f"),
+            "daily_profit_pct": format(daily_profit_pct, "f"),
+            "weekly_loss_pct": format(weekly_loss_pct, "f"),
+            "drawdown_pct": format(drawdown_pct, "f"),
+            "risk_pct": float(risk_percent), "martingale_detected": martingale_detected,
+            "open_positions": open_positions, "reasons": reasons,
+            "balance": row.balance, "equity": row.equity,
+        }
+
     async def get_intent(self, intent_id: str):
         rows = self.sql.exec(
             """SELECT intent_id, symbol, account_mode, state, idempotency_key,

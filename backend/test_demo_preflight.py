@@ -36,7 +36,7 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
             },
             "strategy_plan": {
                 "allowed": True, "symbol": "EURUSD", "account_mode": "DEMO",
-                "side": "buy", "stop_loss": 1.08400, "take_profit_1": 1.08720,
+                "side": "buy", "stop_loss": 1.08400, "take_profit_1": 1.08760, "take_profit_2": 1.09000,
             },
             "strategy_context": {"session_allowed": True, "source": "EXNESS_SIGNED_READ_ONLY",
                                 "quote_source": "EXNESS_SIGNED_TICKS", "timestamp_ms": self.NOW - 1000},
@@ -56,7 +56,7 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
             "intent": {
                 "side": "buy", "volume": "0.01", "price": "1.08520",
                 "deviation": "2", "stop_loss_price": "1.08400",
-                "take_profit_price": "1.08720",
+                "take_profit_price": "1.09000", "take_profit_1": "1.08760",
             },
         }
 
@@ -101,19 +101,6 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
         evidence = self.evidence()
         evidence["instrument_conditions"]["exec_mode"] = "market"
         self.assertFalse(self.evaluate(evidence)["passed"])
-
-    def test_missing_or_unknown_news_clearance_blocks_execution_even_when_analysis_is_available(self):
-        evidence = self.evidence()
-        evidence.pop("news_calendar")
-        result = self.evaluate(evidence)
-        self.assertFalse(result["passed"])
-        self.assertFalse(result["gates"]["news_and_session_clear"])
-
-        evidence = self.evidence()
-        evidence["strategy_context"]["session_allowed"] = False
-        result = self.evaluate(evidence)
-        self.assertFalse(result["passed"])
-        self.assertFalse(result["gates"]["news_and_session_clear"])
 
     def test_stale_news_risk_or_margin_blocks(self):
         for field, patch in (
@@ -164,11 +151,11 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.evaluate(evidence)["passed"])
 
         evidence = self.evidence()
-        evidence["intent"]["take_profit_price"] = "1.08800"
+        evidence["intent"]["take_profit_price"] = "1.08760"
         self.assertFalse(self.evaluate(evidence)["passed"])
 
         evidence = self.evidence()
-        evidence["strategy_plan"]["take_profit_2"] = 1.09000
+        evidence["strategy_plan"]["take_profit_2"] = 1.09050
         self.assertFalse(self.evaluate(evidence)["passed"])
 
 

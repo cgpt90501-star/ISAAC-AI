@@ -55,13 +55,15 @@ class DemoExecutionCoordinator:
     """Coordinates durable preflight, DEMO submission, fill and protection proof."""
 
     def __init__(self, *, journal, trading_client, preflight,
-                 wait_for_transaction, verify_protection, verify_closed=None, enabled=False):
+                 wait_for_transaction, verify_protection, verify_closed=None,
+                 verify_remaining=None, enabled=False):
         self.journal = journal
         self.trading_client = trading_client
         self.preflight = preflight
         self.wait_for_transaction = wait_for_transaction
         self.verify_protection = verify_protection
         self.verify_closed = verify_closed
+        self.verify_remaining = verify_remaining
         self.enabled = enabled
 
     async def _mark_uncertain(self, intent_id):
@@ -174,6 +176,13 @@ class DemoExecutionCoordinator:
                  "close_operation_id": ack["operation_id"],
                  "client_request_id": idempotency_key},
             )
+            realized_profit = closed.get("realized_profit")
+            closed_at_ms = closed.get("closed_at_ms")
+            if (isinstance(realized_profit, bool) or not isinstance(realized_profit, (str, int, float))
+                    or not isinstance(closed_at_ms, int) or isinstance(closed_at_ms, bool)
+                    or closed_at_ms <= 0):
+                raise DemoExecutionBlocked("Final broker snapshot lacks verified realized P&L for persistent risk recovery.")
+            await self.journal.record_trade_outcome(position_id, closed_at_ms, realized_profit)
             await self.journal.transition_intent(intent_id, "CLOSED")
             return {
                 "intent_id": intent_id, "state": "CLOSED",
@@ -185,6 +194,136 @@ class DemoExecutionCoordinator:
                 await self._mark_uncertain(intent_id)
                 raise DemoExecutionBlocked(
                     "Position close outcome is incomplete or uncertain; reconcile broker state before retrying."
+                ) from None
+            raise
+
+
+    async def partial_close_position(self, *, intent_id, position_id,
+                                     idempotency_key, partial_volume,
+                                     close_price, deviation):
+        """Take an explicit partial volume at 1:2 while preserving the 1:4 runner."""
+        if self.enabled is not True:
+            raise DemoExecutionBlocked("DEMO execution is disabled; no broker request was sent.")
+        if (not isinstance(intent_id, str) or not _ID.fullmatch(intent_id)
+                or not isinstance(position_id, str)
+                or not re.fullmatch(r"[1-9][0-9]{0,19}", position_id)
+                or not isinstance(idempotency_key, str) or not _ID.fullmatch(idempotency_key)):
+            raise ValueError("Partial-close identity is invalid.")
+        volume_text = _decimal_text(partial_volume)
+        price_text = _decimal_text(close_price)
+        deviation_text = _decimal_text(deviation, allow_zero=True)
+        if (not callable(self.preflight) or not callable(self.wait_for_transaction)
+                or not callable(self.verify_remaining)
+                or not callable(getattr(self.trading_client, "close_position", None))):
+            raise DemoExecutionBlocked("Partial-close preflight, transaction waiter and remaining-position verifier are required.")
+        submitted = False
+        try:
+            record = await self.journal.get_intent(intent_id)
+            if not isinstance(record, dict) or record.get("state") != "POSITION_MONITORING":
+                raise DemoExecutionBlocked("Only a confirmed monitored DEMO position can be partially closed.")
+            events = record.get("events") or []
+            fills = [e.get("payload", {}) for e in events
+                     if isinstance(e, dict) and e.get("event_type") == "BROKER_FILL"]
+            protections = [e.get("payload", {}) for e in events
+                           if isinstance(e, dict) and e.get("event_type") == "PROTECTION_CONFIRMED"]
+            prior_partials = [e.get("payload", {}) for e in events
+                              if isinstance(e, dict) and e.get("event_type") == "PARTIAL_CLOSE_CONFIRMED"]
+            fill = next((f for f in fills if f.get("confirmed") is True
+                         and f.get("position_id") == position_id), None)
+            protection = next((p for p in protections if p.get("position_id") == position_id), None)
+            if not isinstance(fill, dict) or not isinstance(protection, dict):
+                raise DemoExecutionBlocked("The fill and original protective orders must be journal-confirmed.")
+            if prior_partials:
+                raise DemoExecutionBlocked("The 1:2 partial close has already been used; duplicate partials are blocked.")
+            if any(e.get("payload", {}).get("client_request_id") == idempotency_key
+                   for e in events if isinstance(e, dict)):
+                raise DemoExecutionBlocked("This partial-close idempotency key has already been used.")
+            metadata = record.get("metadata") if isinstance(record.get("metadata"), dict) else {}
+            plan = metadata.get("plan")
+            if not isinstance(plan, dict) or not all(k in plan for k in ("take_profit_1", "take_profit_2")):
+                raise DemoExecutionBlocked("The durable strategy plan does not contain both 1:2 and 1:4 targets.")
+            original_volume = Decimal(_decimal_text(fill.get("filled_volume")))
+            close_volume = Decimal(volume_text)
+            remaining_volume = original_volume - close_volume
+            if remaining_volume <= 0:
+                raise DemoExecutionBlocked("Partial-close volume must leave a positive runner position.")
+            if Decimal(_decimal_text(protection.get("take_profit_price"))) != Decimal(_decimal_text(plan["take_profit_2"])):
+                raise DemoExecutionBlocked("The broker's protective take-profit is not the planned 1:4 runner target.")
+            partial_intent = {
+                "action": "partial_close_position", "instrument": "EURUSD",
+                "position_id": position_id, "volume": volume_text,
+                "price": price_text, "deviation": deviation_text,
+                "target_1": _decimal_text(plan["take_profit_1"]),
+                "runner_target_2": _decimal_text(plan["take_profit_2"]),
+                "expected_remaining_volume": format(remaining_volume, "f"),
+            }
+            evidence = await _resolve(self.preflight(dict(partial_intent)))
+            now_ms = time.time_ns() // 1_000_000
+            checked_at = evidence.get("checked_at_ms") if isinstance(evidence, dict) else None
+            required = (*_REQUIRED_CLOSE_GATES, "partial_target_reached",
+                        "partial_volume_valid", "runner_protection_verified")
+            if (not isinstance(evidence, dict) or evidence.get("passed") is not True
+                    or evidence.get("source") != "ISAAC_TRUSTED_PREFLIGHT"
+                    or not isinstance(checked_at, int) or isinstance(checked_at, bool)
+                    or checked_at > now_ms or now_ms - checked_at > 10_000
+                    or not isinstance(evidence.get("gates"), dict)
+                    or any(evidence["gates"].get(name) is not True for name in required)):
+                raise DemoExecutionBlocked("Partial-close preflight did not verify the 1:2 trigger, lot step and runner protection.")
+            submitted = True
+            ack = await self.trading_client.close_position(
+                position_id=position_id, volume=volume_text,
+                idempotency_key=idempotency_key, price=price_text,
+                deviation=deviation_text,
+            )
+            if (not isinstance(ack, dict) or ack.get("status") != "accepted"
+                    or not isinstance(ack.get("operation_id"), str)
+                    or not re.fullmatch(r"[1-9][0-9]{0,19}", ack["operation_id"])
+                    or ack.get("client_request_id") != idempotency_key):
+                raise DemoExecutionBlocked("Partial-close ACK is invalid; reconciliation is required.")
+            await self.journal.append_event(
+                uuid.uuid4().hex, intent_id, "BROKER_ACK",
+                {"action": "partial_close", "operation_id": ack["operation_id"],
+                 "client_request_id": idempotency_key},
+            )
+            event = await _resolve(self.wait_for_transaction(dict(ack)))
+            if (not isinstance(event, dict) or event.get("status") != "success"
+                    or not transaction_matches_ack(event, ack)):
+                raise DemoExecutionBlocked("Partial-close transaction event is not a successful match for its ACK.")
+            remaining = await _resolve(self.verify_remaining(position_id, dict(event)))
+            verified_at = remaining.get("checked_at_ms") if isinstance(remaining, dict) else None
+            verified_now = time.time_ns() // 1_000_000
+            if (not isinstance(remaining, dict)
+                    or remaining.get("source") != "EXNESS_SIGNED_TRADING_SNAPSHOT"
+                    or remaining.get("position_id") != position_id
+                    or remaining.get("position_present") is not True
+                    or not isinstance(verified_at, int) or isinstance(verified_at, bool)
+                    or verified_at > verified_now or verified_now - verified_at > 10_000
+                    or Decimal(_decimal_text(remaining.get("remaining_volume"))) != remaining_volume
+                    or remaining.get("stop_loss") is not True
+                    or remaining.get("take_profit") is not True
+                    or Decimal(_decimal_text(remaining.get("stop_loss_price"))) != Decimal(_decimal_text(protection["stop_loss_price"]))
+                    or Decimal(_decimal_text(remaining.get("take_profit_price"))) != Decimal(_decimal_text(plan["take_profit_2"]))):
+                raise DemoExecutionBlocked("A fresh signed snapshot did not prove the reduced volume and intact SL/1:4 runner protection.")
+            await self.journal.append_event(
+                uuid.uuid4().hex, intent_id, "PARTIAL_CLOSE_CONFIRMED",
+                {"position_id": position_id, "closed_volume": volume_text,
+                 "remaining_volume": format(remaining_volume, "f"),
+                 "close_operation_id": ack["operation_id"],
+                 "client_request_id": idempotency_key,
+                 "target_1": _decimal_text(plan["take_profit_1"]),
+                 "runner_target_2": _decimal_text(plan["take_profit_2"]),
+                 "stop_loss_preserved": True, "runner_target_preserved": True},
+            )
+            return {"intent_id": intent_id, "state": "POSITION_MONITORING",
+                    "position_id": position_id, "closed_volume": volume_text,
+                    "remaining_volume": format(remaining_volume, "f"),
+                    "runner_target": _decimal_text(plan["take_profit_2"]),
+                    "account_mode": "DEMO", "live_trading": False}
+        except Exception:
+            if submitted:
+                await self._mark_uncertain(intent_id)
+                raise DemoExecutionBlocked(
+                    "Partial-close outcome is uncertain; broker reconciliation is required before any retry."
                 ) from None
             raise
 
@@ -200,15 +339,14 @@ class DemoExecutionCoordinator:
             raise DemoExecutionBlocked("A fully approved strategy plan is required.")
         if plan.get("symbol") != "EURUSD" or plan.get("account_mode") != "DEMO":
             raise DemoExecutionBlocked("Only EURUSD DEMO plans are permitted.")
-        if "take_profit_2" in plan:
-            raise DemoExecutionBlocked(
-                "Two-target 1:2/1:4 position management is not integrated; no order was sent."
-            )
+        if "take_profit_1" not in plan or "take_profit_2" not in plan:
+            raise DemoExecutionBlocked("A complete 1:2 partial target and 1:4 runner target are required.")
         side = plan.get("side")
         if side not in {"buy", "sell"}:
             raise DemoExecutionBlocked("Strategy direction is invalid.")
         stop_text = _decimal_text(plan.get("stop_loss"))
-        target_text = _decimal_text(plan.get("take_profit_1"))
+        target_1_text = _decimal_text(plan.get("take_profit_1"))
+        target_text = _decimal_text(plan.get("take_profit_2"))
         deviation_text = _decimal_text(deviation, allow_zero=True)
         if (not isinstance(requested_volume, str) or not _POSITIVE.fullmatch(requested_volume)
                 or not isinstance(entry_price, str) or not _POSITIVE.fullmatch(entry_price)):
@@ -217,15 +355,20 @@ class DemoExecutionCoordinator:
             volume = Decimal(requested_volume)
             price = Decimal(entry_price)
             stop = Decimal(stop_text)
+            target_1 = Decimal(target_1_text)
             target = Decimal(target_text)
         except (InvalidOperation, KeyError):
             raise DemoExecutionBlocked("Order prices or volume are invalid.") from None
-        if not all(x.is_finite() and x > 0 for x in (volume, price, stop, target)):
+        if not all(x.is_finite() and x > 0 for x in (volume, price, stop, target_1, target)):
             raise DemoExecutionBlocked("Order prices and volume must be finite and positive.")
-        if side == "buy" and not stop < price < target:
-            raise DemoExecutionBlocked("BUY order levels are not correctly ordered.")
-        if side == "sell" and not target < price < stop:
-            raise DemoExecutionBlocked("SELL order levels are not correctly ordered.")
+        risk_distance = abs(price - stop)
+        if side == "buy" and not stop < price < target_1 < target:
+            raise DemoExecutionBlocked("BUY stop, entry, 1:2 target and 1:4 runner are not ordered.")
+        if side == "sell" and not target < target_1 < price < stop:
+            raise DemoExecutionBlocked("SELL runner, 1:2 target, entry and stop are not ordered.")
+        if (abs(abs(target_1 - price) - risk_distance * Decimal("2")) > Decimal("0.00000001")
+                or abs(abs(target - price) - risk_distance * Decimal("4")) > Decimal("0.00000001")):
+            raise DemoExecutionBlocked("Targets must preserve exact 1:2 and 1:4 reward-to-risk distances.")
 
         if (not callable(getattr(self.trading_client, "preflight", None))
                 or not callable(self.preflight)
@@ -238,6 +381,7 @@ class DemoExecutionCoordinator:
             "price": entry_price, "deviation": deviation_text,
             "stop_loss_price": stop_text,
             "take_profit_price": target_text,
+            "take_profit_1": target_1_text,
         }
         submitted = False
         journal_created = False
@@ -257,7 +401,7 @@ class DemoExecutionCoordinator:
 
             created = await self.journal.create_intent(
                 intent_id, "EURUSD", "DEMO", idempotency_key,
-                {"intent": intent, "strategy": plan.get("strategy", "approved-plan")},
+                {"intent": intent, "plan": plan, "strategy": plan.get("strategy", "approved-plan")},
             )
             if (not isinstance(created, dict) or created.get("intent_id") != intent_id
                     or created.get("created") is not True):
@@ -298,6 +442,9 @@ class DemoExecutionCoordinator:
             )
             await self.journal.append_event(
                 uuid.uuid4().hex, intent_id, "BROKER_FILL", fill,
+            )
+            await self.journal.record_trade_open(
+                fill["position_id"], time.time_ns() // 1_000_000,
             )
             await self.journal.transition_intent(
                 intent_id, "BROKER_CONFIRMED",

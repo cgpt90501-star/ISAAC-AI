@@ -79,6 +79,31 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
                 created_at_ms INTEGER NOT NULL
             )
         """)
+
+        self.journal.sql.exec("""
+            CREATE TABLE risk_account_state (
+                singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+                day_key TEXT NOT NULL, week_key TEXT NOT NULL,
+                day_start_equity TEXT NOT NULL, week_start_equity TEXT NOT NULL,
+                peak_equity TEXT NOT NULL, balance TEXT NOT NULL, equity TEXT NOT NULL,
+                trades_today INTEGER NOT NULL, daily_losses INTEGER NOT NULL,
+                consecutive_losses INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
+            )
+        """)
+        self.journal.sql.exec("""
+            CREATE TABLE risk_account_snapshots (
+                snapshot_id TEXT PRIMARY KEY, timestamp_ms INTEGER NOT NULL,
+                balance TEXT NOT NULL, equity TEXT NOT NULL
+            )
+        """)
+        self.journal.sql.exec("""
+            CREATE TABLE risk_trade_ledger (
+                trade_id TEXT PRIMARY KEY, opened_at_ms INTEGER NOT NULL,
+                opened_day_key TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('OPEN', 'CLOSED')),
+                closed_at_ms INTEGER, net_profit TEXT
+            )
+        """)
         await self.journal.create_intent(
             "intent-001", "EURUSD", "DEMO", "idem-00001", {"strategy": "EURUSD"}
         )
@@ -325,6 +350,65 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertRaises(ValueError):
             await self.journal.transition_intent("intent-001", "CLOSED")
+
+
+    async def test_persistent_risk_ledger_survives_restart_and_deduplicates_events(self):
+        from datetime import datetime, timezone
+        stamp = int(datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        self.assertTrue((await self.journal.record_account_snapshot(
+            "snapshot-0001", stamp, "100.00", "100.00"
+        ))["recorded"])
+        self.assertFalse((await self.journal.record_account_snapshot(
+            "snapshot-0001", stamp, "100.00", "100.00"
+        ))["recorded"])
+        self.assertTrue((await self.journal.record_trade_open("position-001", stamp))["recorded"])
+        self.assertFalse((await self.journal.record_trade_open("position-001", stamp))["recorded"])
+        self.assertTrue((await self.journal.record_trade_outcome(
+            "position-001", stamp + 1000, "-1.25"
+        ))["recorded"])
+        self.assertFalse((await self.journal.record_trade_outcome(
+            "position-001", stamp + 1000, "-1.25"
+        ))["recorded"])
+        restarted = object.__new__(IsaacExecutionJournal)
+        restarted.sql = self.journal.sql
+        state = await restarted.get_risk_state(
+            now_ms=stamp + 2000, open_positions=0, martingale_detected=False,
+        )
+        self.assertTrue(state["allowed"])
+        self.assertEqual(state["trades_today"], 1)
+        self.assertEqual(state["daily_losses"], 1)
+        self.assertEqual(state["consecutive_losses"], 1)
+
+    async def test_risk_ledger_rolls_daily_counters_on_eat_day_change(self):
+        from datetime import datetime, timezone
+        monday = int(datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        tuesday = int(datetime(2026, 12, 15, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        await self.journal.record_account_snapshot("snapshot-0002", monday, "100", "100")
+        await self.journal.record_trade_open("position-002", monday)
+        await self.journal.record_account_snapshot("snapshot-0003", tuesday, "100", "100")
+        state = await self.journal.get_risk_state(
+            now_ms=tuesday + 1000, open_positions=1, martingale_detected=False,
+        )
+        self.assertTrue(state["allowed"])
+        self.assertEqual(state["trades_today"], 0)
+        self.assertEqual(state["daily_losses"], 0)
+
+    async def test_persistent_risk_ledger_fails_closed_for_stale_or_unknown_state(self):
+        from datetime import datetime, timezone
+        stamp = int(datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        missing = await self.journal.get_risk_state(
+            now_ms=stamp, open_positions=0, martingale_detected=False,
+        )
+        self.assertFalse(missing["allowed"])
+        await self.journal.record_account_snapshot("snapshot-0004", stamp, "100", "100")
+        stale = await self.journal.get_risk_state(
+            now_ms=stamp + 11_000, open_positions=0, martingale_detected=False,
+        )
+        self.assertFalse(stale["allowed"])
+        with self.assertRaises(ValueError):
+            await self.journal.get_risk_state(
+                now_ms=stamp + 1000, open_positions=0, martingale_detected="unknown",
+            )
 
     async def test_journal_rejects_credential_fields_in_common_naming_styles(self):
         unsafe_payloads = (
