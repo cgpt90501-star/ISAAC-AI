@@ -1,0 +1,141 @@
+import unittest
+
+from backend.demo_execution_coordinator import (
+    DemoExecutionBlocked,
+    DemoExecutionCoordinator,
+    _REQUIRED_GATES,
+)
+
+
+class FakeJournal:
+    def __init__(self):
+        self.state = None
+        self.events = []
+        self.created = False
+
+    async def create_intent(self, intent_id, symbol, account_mode, idempotency_key, metadata):
+        if self.created:
+            return {"created": False, "intent_id": intent_id}
+        self.created = True
+        self.state = "DISABLED"
+        return {"created": True, "intent_id": intent_id}
+
+    async def transition_intent(self, intent_id, state, evidence=None):
+        self.state = state
+        return {"state": state}
+
+    async def append_event(self, event_id, intent_id, event_type, payload):
+        self.events.append((event_type, payload))
+        return {"recorded": True}
+
+    async def get_intent(self, intent_id):
+        return {"state": self.state}
+
+
+class FakeTradingClient:
+    def __init__(self):
+        self.preflight = lambda _intent: True
+        self.calls = []
+
+    async def open_position(self, **kwargs):
+        self.calls.append(kwargs)
+        return {
+            "status": "accepted",
+            "operation_id": "123456789",
+            "client_request_id": kwargs["idempotency_key"],
+        }
+
+
+class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.journal = FakeJournal()
+        self.trader = FakeTradingClient()
+        self.plan = {
+            "allowed": True, "symbol": "EURUSD", "account_mode": "DEMO",
+            "side": "buy", "stop_loss": 1.08000, "take_profit_1": 1.09000,
+            "strategy": "unit-test",
+        }
+
+        async def preflight(_intent):
+            return {"passed": True, "gates": {name: True for name in _REQUIRED_GATES}}
+
+        async def wait_for_transaction(ack):
+            return {
+                "event_type": "transaction_event",
+                "operation_id": ack["operation_id"],
+                "client_request_id": ack["client_request_id"],
+                "status": "success",
+                "payload": {"positions": [{
+                    "position_id": "20001", "direction": "buy",
+                    "instrument": "EURUSD", "volume": "0.01", "state": "open",
+                }]},
+            }
+
+        async def verify_protection(position_id, _intent):
+            return {
+                "position_id": position_id, "stop_loss": True, "take_profit": True,
+                "stop_loss_order_id": "30001", "take_profit_order_id": "30002",
+                "stop_loss_price": "1.080000", "take_profit_price": "1.090000",
+            }
+
+        self.coordinator = DemoExecutionCoordinator(
+            journal=self.journal, trading_client=self.trader,
+            preflight=preflight, wait_for_transaction=wait_for_transaction,
+            verify_protection=verify_protection, enabled=True,
+        )
+
+    async def test_disabled_coordinator_never_calls_broker(self):
+        self.coordinator.enabled = False
+        with self.assertRaises(DemoExecutionBlocked):
+            await self.coordinator.open_position(
+                intent_id="intent-0001", idempotency_key="idem-00001",
+                plan=self.plan, requested_volume="0.01",
+                entry_price="1.08500", deviation="0",
+            )
+        self.assertEqual(self.trader.calls, [])
+
+    async def test_missing_preflight_gate_blocks_before_journal_or_broker(self):
+        async def fail_preflight(_intent):
+            return {"passed": True, "gates": {"demo_account_verified": True}}
+
+        self.coordinator.preflight = fail_preflight
+        with self.assertRaises(DemoExecutionBlocked):
+            await self.coordinator.open_position(
+                intent_id="intent-0001", idempotency_key="idem-00001",
+                plan=self.plan, requested_volume="0.01",
+                entry_price="1.08500", deviation="0",
+            )
+        self.assertFalse(self.journal.created)
+        self.assertEqual(self.trader.calls, [])
+
+    async def test_full_demo_lifecycle_requires_fill_and_position_bound_protection(self):
+        result = await self.coordinator.open_position(
+            intent_id="intent-0001", idempotency_key="idem-00001",
+            plan=self.plan, requested_volume="0.01",
+            entry_price="1.08500", deviation="0",
+        )
+        self.assertEqual(result["state"], "POSITION_MONITORING")
+        self.assertEqual(result["position_id"], "20001")
+        self.assertEqual(self.journal.state, "POSITION_MONITORING")
+        self.assertEqual([name for name, _ in self.journal.events], [
+            "PREFLIGHT_RESULT", "BROKER_ACK", "BROKER_FILL", "PROTECTION_CONFIRMED",
+        ])
+        self.assertFalse(result["live_trading"])
+
+    async def test_uncertain_submission_is_paused_for_reconciliation_not_retried(self):
+        async def missing_event(_ack):
+            raise TimeoutError("uncertain broker outcome")
+
+        self.coordinator.wait_for_transaction = missing_event
+        with self.assertRaises(DemoExecutionBlocked):
+            await self.coordinator.open_position(
+                intent_id="intent-0001", idempotency_key="idem-00001",
+                plan=self.plan, requested_volume="0.01",
+                entry_price="1.08500", deviation="0",
+            )
+        self.assertEqual(self.journal.state, "RECONCILIATION_REQUIRED")
+        self.assertEqual(len(self.trader.calls), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
