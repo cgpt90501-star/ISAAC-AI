@@ -1,10 +1,11 @@
 """Backend API boundary tests; read-only routes only, no broker mutation."""
+import asyncio
 import unittest
 from types import SimpleNamespace
 
 from starlette.requests import Request
 
-from backend.app import app, _authorized, _request_environment
+from backend.app import app, _authorized, _journal_ready, _request_environment
 
 
 class BackendApiBoundaryTests(unittest.TestCase):
@@ -55,6 +56,41 @@ class BackendApiBoundaryTests(unittest.TestCase):
         values = _request_environment(request)
         self.assertEqual(values["EXN_ACCOUNT_ID"], "123456")
         self.assertNotIn("UNRELATED_SECRET", values)
+
+    def test_journal_health_uses_request_scope_binding(self):
+        class Journal:
+            async def health(self):
+                return {"ready": True, "storage": "SQLITE"}
+
+        class Namespace:
+            def idFromName(self, name):
+                self.name = name
+                return "journal-id"
+
+            def get(self, object_id):
+                self.object_id = object_id
+                return Journal()
+
+        namespace = Namespace()
+        request = Request({
+            "type": "http", "method": "GET", "path": "/health",
+            "headers": [], "query_string": b"", "scheme": "https",
+            "server": ("example.com", 443), "client": ("127.0.0.1", 1),
+            "http_version": "1.1",
+            "env": SimpleNamespace(ISAAC_EXECUTION_JOURNAL=namespace),
+        })
+        self.assertTrue(asyncio.run(_journal_ready(request)))
+        self.assertEqual(namespace.name, "isaac-eurusd-demo-primary")
+        self.assertEqual(namespace.object_id, "journal-id")
+
+    def test_journal_health_fails_closed_without_binding(self):
+        request = Request({
+            "type": "http", "method": "GET", "path": "/health",
+            "headers": [], "query_string": b"", "scheme": "https",
+            "server": ("example.com", 443), "client": ("127.0.0.1", 1),
+            "http_version": "1.1",
+        })
+        self.assertFalse(asyncio.run(_journal_ready(request)))
 
     def test_interactive_api_documentation_is_disabled(self):
         paths = {route.path for route in app.routes}
