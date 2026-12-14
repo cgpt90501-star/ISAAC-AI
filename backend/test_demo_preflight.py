@@ -5,7 +5,7 @@ from backend.demo_preflight import (
 )
 
 
-class DemoPreflightTests(unittest.TestCase):
+class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
     NOW = 1_800_000_000_000
 
     def evidence(self):
