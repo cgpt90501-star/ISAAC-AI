@@ -70,6 +70,7 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
                     "gates": {name: True for name in _REQUIRED_GATES}}
 
         async def wait_for_transaction(ack):
+            state = "closed" if ack["client_request_id"].startswith("close-") else "open"
             return {
                 "event_type": "transaction_event",
                 "operation_id": ack["operation_id"],
@@ -77,7 +78,7 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
                 "status": "success",
                 "payload": {"positions": [{
                     "position_id": "20001", "direction": "buy",
-                    "instrument": "EURUSD", "volume": "0.01", "state": "open",
+                    "instrument": "EURUSD", "volume": "0.01", "state": state,
                 }]},
             }
 
