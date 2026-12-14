@@ -30,6 +30,22 @@ class StrategyEngineTests(unittest.TestCase):
         self.assertEqual(plan["target_2_reward_risk"], 4.0)
         self.assertEqual(plan["execution_status"], "PLAN_ONLY_NO_ORDER_SENT")
 
+    def test_trade_plan_rejects_stale_or_untrusted_live_quote(self):
+        from strategy_engine import build_trade_plan
+        data = self.snapshot()
+        stale = build_trade_plan(
+            data, {"bid": 1.1000, "ask": 1.1002,
+                   "source": "EXNESS_SIGNED_TICKS", "timestamp_ms": 900000},
+            now_ms=1000500,
+        )
+        untrusted = build_trade_plan(
+            data, {"bid": 1.1000, "ask": 1.1002,
+                   "source": "UNVERIFIED", "timestamp_ms": 1000000},
+            now_ms=1000500,
+        )
+        self.assertFalse(stale["allowed"])
+        self.assertFalse(untrusted["allowed"])
+
     def test_trade_plan_rejects_structure_stop_outside_user_risk_window(self):
         from strategy_engine import build_trade_plan
         data = self.snapshot()
