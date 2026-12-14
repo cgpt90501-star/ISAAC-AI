@@ -156,7 +156,9 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
             await self.journal.transition_intent("intent-001", "POSITION_MONITORING")
         await self.journal.append_event(
             "event-protection", "intent-001", "PROTECTION_CONFIRMED",
-            {"position_id": "12345", "stop_loss": True, "take_profit": True,\n             "stop_loss_order_id": "30001", "take_profit_order_id": "30002",\n             "stop_loss_price": "1.08000", "take_profit_price": "1.09000"},
+            {"position_id": "12345", "stop_loss": True, "take_profit": True,
+             "stop_loss_order_id": "30001", "take_profit_order_id": "30002",
+             "stop_loss_price": "1.08000", "take_profit_price": "1.09000"},
         )
         result = await self.journal.transition_intent(
             "intent-001", "POSITION_MONITORING"
@@ -188,7 +190,8 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.journal.transition_intent("intent-001", "CLOSED")
         await self.journal.append_event(
-            "event-close", "intent-001", "CLOSE_CONFIRMED",\n            {"closed": True, "position_id": "12345", "close_operation_id": "456789"}
+            "event-close", "intent-001", "CLOSE_CONFIRMED",
+            {"closed": True, "position_id": "12345", "close_operation_id": "456789"}
         )
         result = await self.journal.transition_intent("intent-001", "CLOSED")
         self.assertEqual(result["state"], "CLOSED")
