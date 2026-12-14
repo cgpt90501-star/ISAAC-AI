@@ -98,8 +98,10 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
             "instrument": "EURUSD", "bid": 1.08231, "ask": 1.08243,
             "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         }))
-        tick = await self.stream.receive_tick()
-        self.assertEqual(tick["instrument"], "EURUSD")
+        quote = await self.stream.receive_strategy_quote()
+        self.assertEqual(quote["source"], "EXNESS_SIGNED_TICKS")
+        self.assertEqual(quote["bid"], 1.08231)
+        self.assertIsInstance(quote["timestamp_ms"], int)
 
     async def test_transaction_delta_blocks_strategy_until_rest_reconciliation(self):
         await self.stream.connect_events(("transactions", "account_state"))
