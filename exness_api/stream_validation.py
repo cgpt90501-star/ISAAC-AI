@@ -158,31 +158,34 @@ def extract_confirmed_open_fill(
     positions = payload.get("positions") if isinstance(payload, dict) else None
     if not isinstance(positions, list):
         raise StreamValidationError("Transaction event contains no position changes.")
-    matches = []
-    for position in positions:
-        if not isinstance(position, dict):
-            continue
-        if (position.get("instrument") != expected_instrument
-                or position.get("direction") != expected_side
-                or position.get("state") != "open"):
-            continue
-        position_id = position.get("position_id")
-        volume = position.get("volume")
-        try:
-            filled_volume = Decimal(volume) if isinstance(volume, str) else Decimal("NaN")
-        except InvalidOperation:
-            continue
-        if (not isinstance(position_id, str)
-                or not re.fullmatch(r"[1-9][0-9]{0,19}", position_id)
-                or not filled_volume.is_finite()
-                or filled_volume != requested_volume):
-            continue
-        matches.append((position_id, volume))
-    if len(matches) != 1:
+    # Count every open position for this instrument and side, not only those
+    # whose volume happens to match. An extra partial/duplicate position makes
+    # the transaction ambiguous and must not be silently ignored.
+    candidates = [
+        position for position in positions
+        if isinstance(position, dict)
+        and position.get("instrument") == expected_instrument
+        and position.get("direction") == expected_side
+        and position.get("state") == "open"
+    ]
+    if len(candidates) != 1:
         raise StreamValidationError(
-            "Transaction event does not prove exactly one matching full-volume open position."
+            "Transaction event does not prove exactly one open position for this instrument and side."
         )
-    position_id, filled_volume = matches[0]
+    position = candidates[0]
+    position_id = position.get("position_id")
+    filled_volume = position.get("volume")
+    try:
+        parsed_volume = Decimal(filled_volume) if isinstance(filled_volume, str) else Decimal("NaN")
+    except InvalidOperation:
+        parsed_volume = Decimal("NaN")
+    if (not isinstance(position_id, str)
+            or not re.fullmatch(r"[1-9][0-9]{0,19}", position_id)
+            or not parsed_volume.is_finite()
+            or parsed_volume != requested_volume):
+        raise StreamValidationError(
+            "Transaction event does not prove the exact requested full-volume open position."
+        )
     operation_id = event.get("operation_id")
     request_id = event.get("client_request_id")
     return {
