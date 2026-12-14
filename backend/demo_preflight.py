@@ -54,10 +54,15 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
 
     gates = {name: False for name in _REQUIRED_GATES}
     try:
+        account_checked = evidence.get("account_checked_at_ms")
+        account_fresh = (
+            isinstance(account_checked, int) and not isinstance(account_checked, bool)
+            and 0 < account_checked <= now and now - account_checked <= 10_000
+        )
         account_ok = (
             isinstance(account, dict)
             and str(account.get("account_id", "")) == str(expected_account_id)
-            and account.get("is_demo") is True
+            and account.get("is_demo") is True and account_fresh
         )
         settings = account.get("settings", {}) if isinstance(account, dict) else {}
         gates["demo_account_verified"] = account_ok
@@ -67,8 +72,13 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
             and settings.get("account_status") == "active"
         )
 
+        conditions_checked = evidence.get("conditions_checked_at_ms")
+        conditions_fresh = (
+            isinstance(conditions_checked, int) and not isinstance(conditions_checked, bool)
+            and 0 < conditions_checked <= now and now - conditions_checked <= 10_000
+        )
         gates["symbol_verified"] = (
-            isinstance(conditions, dict)
+            conditions_fresh and isinstance(conditions, dict)
             and conditions.get("instrument") == "EURUSD"
             and conditions.get("trade_mode") == "enabled"
             and conditions.get("exec_mode") == "instant"
