@@ -222,6 +222,29 @@ class CloudflareExnessStream:
         for event, event_symbols in self.subscriptions:
             await self._send_subscription(event, event_symbols)
 
+    async def reconnect_ticks(self, *, attempts=5, base_delay_seconds=0.5,
+                             sleep=asyncio.sleep):
+        """Reconnect the tick stream and require a fresh validated quote before return."""
+        if self.last_stream_kind != "ticks" or not self.expected_instruments:
+            raise CloudflareStreamError("No prior tick subscription is available.")
+        if (not isinstance(attempts, int) or isinstance(attempts, bool)
+                or attempts < 1 or attempts > 8
+                or not isinstance(base_delay_seconds, (int, float))
+                or base_delay_seconds < 0 or base_delay_seconds > 10):
+            raise CloudflareStreamError("Tick reconnect policy is outside safe bounds.")
+        symbols = self.expected_instruments
+        for attempt in range(attempts):
+            try:
+                await self.connect_ticks(symbols)
+                return await self.receive_strategy_quote(symbols[0])
+            except Exception:
+                await self.close()
+                if attempt + 1 < attempts:
+                    await sleep(min(base_delay_seconds * (2 ** attempt), 30.0))
+        raise CloudflareStreamError(
+            "Tick stream could not reconnect with a fresh validated quote."
+        )
+
     async def receive_json(self, *, timeout_seconds=10):
         if self.socket is None or self._queue is None:
             raise CloudflareStreamError("Exness stream is not connected.")
