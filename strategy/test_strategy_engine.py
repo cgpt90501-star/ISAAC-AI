@@ -16,6 +16,45 @@ class StrategyEngineTests(unittest.TestCase):
                     "spread_pips": 1.2, "session_allowed": True, "news_clear": True,
                     "data_quality_ok": True, "execution_price_valid": True}}
 
+
+    def test_trade_plan_builds_structure_based_12_to_18_pip_stop_and_two_targets(self):
+        from strategy_engine import build_trade_plan
+        data = self.snapshot()
+        data["strategy_context"]["h1_support"] = 1.0987
+        plan = build_trade_plan(data, {"bid": 1.1000, "ask": 1.1002}, now_ms=1000500)
+        self.assertTrue(plan["allowed"])
+        self.assertEqual(plan["side"], "buy")
+        self.assertGreaterEqual(plan["stop_distance_pips"], 12)
+        self.assertLessEqual(plan["stop_distance_pips"], 18)
+        self.assertEqual(plan["target_1_reward_risk"], 2.0)
+        self.assertEqual(plan["target_2_reward_risk"], 4.0)
+        self.assertEqual(plan["execution_status"], "PLAN_ONLY_NO_ORDER_SENT")
+
+    def test_trade_plan_rejects_structure_stop_outside_user_risk_window(self):
+        from strategy_engine import build_trade_plan
+        data = self.snapshot()
+        plan = build_trade_plan(data, {"bid": 1.1000, "ask": 1.1002}, now_ms=1000500)
+        self.assertFalse(plan["allowed"])
+        self.assertIn("12 and 18 pips", plan["reason"])
+
+    def test_sell_trade_plan_uses_ask_side_and_resistance_protection(self):
+        from strategy_engine import build_trade_plan
+        data = self.snapshot()
+        c = data["strategy_context"]
+        c.update({"h1_close": 1.0700, "h4_close": 1.0700,
+                  "ema50_h1": 1.0800, "ema200_h1": 1.0900,
+                  "ema50_h4": 1.0800, "ema200_h4": 1.0900,
+                  "h1_structure": "BEARISH", "m15_breakout_close": 1.0744,
+                  "m15_pattern": "BEARISH_PIN_BAR", "rsi14_m15": 45.0,
+                  "h1_resistance": 1.0715})
+        plan = build_trade_plan(
+            data, {"bid": 1.0700, "ask": 1.0702}, now_ms=1000500,
+        )
+        self.assertTrue(plan["allowed"])
+        self.assertEqual(plan["side"], "sell")
+        self.assertGreater(plan["stop_loss"], plan["entry_reference"])
+        self.assertLess(plan["take_profit_1"], plan["entry_reference"])
+
     def test_internal_ema_and_wilder_rsi_calculations(self):
         from strategy_engine import _ema, _rsi
         self.assertAlmostEqual(_ema([1.0, 2.0, 3.0], 2), 2.5)

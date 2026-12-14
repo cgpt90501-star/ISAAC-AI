@@ -128,6 +128,63 @@ def evaluate_eurusd(snapshot: dict, *, now_ms: int | None = None, max_spread_pip
     return _no_trade("The complete baseline entry conditions are not satisfied.")
 
 
+def build_trade_plan(snapshot: dict, quote: dict, *, stop_buffer_pips: float = 1.0, now_ms: int | None = None) -> dict:
+    """Build a EURUSD DEMO-only 1:2 / 1:4 plan; never submits an order.
+
+    A setup is rejected unless the structure-based protective stop is 12–18
+    pips from the executable side of the quote. The two targets are derived
+    from that exact stop distance, so displayed reward:risk cannot drift.
+    """
+    signal = evaluate_eurusd(snapshot, now_ms=now_ms)
+    if signal.get("label") not in {"BUY SETUP", "SELL SETUP"}:
+        return {"allowed": False, "reason": signal.get("reason", "No valid setup.")}
+    if snapshot.get("account_mode") != "DEMO" or snapshot.get("symbol") != "EURUSD":
+        return {"allowed": False, "reason": "Only EURUSD DEMO plans are permitted."}
+    if not isinstance(quote, dict):
+        return {"allowed": False, "reason": "A verified live quote is required."}
+    bid, ask = quote.get("bid"), quote.get("ask")
+    if not _finite_number(bid) or not _finite_number(ask) or bid <= 0 or ask < bid:
+        return {"allowed": False, "reason": "The live quote is missing or invalid."}
+    if not _finite_number(stop_buffer_pips) or not 0 < stop_buffer_pips <= 3:
+        return {"allowed": False, "reason": "Protective stop buffer is outside safe bounds."}
+    context = snapshot.get("strategy_context")
+    if not isinstance(context, dict):
+        return {"allowed": False, "reason": "Verified strategy context is missing."}
+
+    side = "buy" if signal["label"] == "BUY SETUP" else "sell"
+    entry = float(ask if side == "buy" else bid)
+    structural_level = context.get("h1_support" if side == "buy" else "h1_resistance")
+    if not _finite_number(structural_level) or structural_level <= 0:
+        return {"allowed": False, "reason": "A valid H1 protective structure level is required."}
+    stop = (float(structural_level) - stop_buffer_pips * PIP
+            if side == "buy" else float(structural_level) + stop_buffer_pips * PIP)
+    distance_pips = abs(entry - stop) / PIP
+    if (side == "buy" and stop >= entry) or (side == "sell" and stop <= entry):
+        return {"allowed": False, "reason": "The protective stop is on the wrong side of entry."}
+    if not 12.0 <= distance_pips <= 18.0:
+        return {"allowed": False, "reason": "Structure-based stop distance must be between 12 and 18 pips."}
+
+    risk_distance = abs(entry - stop)
+    direction = 1.0 if side == "buy" else -1.0
+    target_1 = entry + direction * risk_distance * 2.0
+    target_2 = entry + direction * risk_distance * 4.0
+    return {
+        "allowed": True,
+        "symbol": "EURUSD",
+        "account_mode": "DEMO",
+        "side": side,
+        "entry_reference": entry,
+        "stop_loss": stop,
+        "stop_distance_pips": round(distance_pips, 2),
+        "take_profit_1": target_1,
+        "take_profit_2": target_2,
+        "target_1_reward_risk": 2.0,
+        "target_2_reward_risk": 4.0,
+        "strategy": signal["strategy"],
+        "execution_status": "PLAN_ONLY_NO_ORDER_SENT",
+    }
+
+
 def _no_trade(reason: str) -> dict:
     # Omit scores rather than serialize null; Android must display unavailable,
     # not coerce a missing score to zero.
