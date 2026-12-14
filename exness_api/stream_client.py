@@ -180,8 +180,9 @@ class ExnessWebSocketClient:
         try:
             if event_type == "trading_state_snapshot":
                 snapshot = validate_trading_state_snapshot(message)
-                self.snapshot_ready = True
-                self.reconciliation_required = False
+                # A valid snapshot is not sufficient until the caller reconciles it with durable state.
+                self.snapshot_ready = False
+                self.reconciliation_required = True
                 return snapshot
             if event_type == "transaction_event":
                 event = validate_transaction_event(message)
