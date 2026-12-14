@@ -10,7 +10,9 @@ from workers import DurableObject
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9._~-]{5,128}$")
 _POSITIVE_DECIMAL = re.compile(r"^[+]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$")
-_CLOSE_GATES = ("demo_account_verified", "account_permission_verified", "symbol_verified",\n                "market_data_fresh", "price_within_slippage", "broker_state_reconciled",\n                "position_verified")
+_CLOSE_GATES = ("demo_account_verified", "account_permission_verified", "symbol_verified",
+                "market_data_fresh", "price_within_slippage", "broker_state_reconciled",
+                "position_verified")
 _EVENT_TYPES = {
     "ORDER_INTENT", "PREFLIGHT_RESULT", "BROKER_ACK", "BROKER_FILL",
     "PROTECTION_CONFIRMED", "POSITION_SNAPSHOT", "CLOSE_CONFIRMED",
