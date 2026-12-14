@@ -86,8 +86,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
                 day_key TEXT NOT NULL, week_key TEXT NOT NULL,
                 day_start_equity TEXT NOT NULL, week_start_equity TEXT NOT NULL,
                 peak_equity TEXT NOT NULL, balance TEXT NOT NULL, equity TEXT NOT NULL,
-                trades_today INTEGER NOT NULL, daily_losses INTEGER NOT NULL,
-                consecutive_losses INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
+                updated_at_ms INTEGER NOT NULL
             )
         """)
         self.journal.sql.exec("""
@@ -397,6 +396,25 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["trades_today"], 1)
         self.assertEqual(state["daily_losses"], 1)
         self.assertEqual(state["consecutive_losses"], 1)
+
+
+    async def test_persistent_ledger_enforces_daily_and_consecutive_loss_stops(self):
+        from datetime import datetime, timezone
+        stamp = int(datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        await self.journal.record_account_snapshot("snapshot-limits", stamp, "100", "100")
+        for index in range(4):
+            trade_id = f"position-{1000 + index}"
+            await self.journal.record_trade_open(trade_id, stamp + index)
+            await self.journal.record_trade_outcome(
+                trade_id, stamp + 1000 + index, "-0.25",
+            )
+        state = await self.journal.get_risk_state(
+            now_ms=stamp + 2000, open_positions=0, martingale_detected=False,
+        )
+        self.assertFalse(state["allowed"])
+        self.assertEqual(state["trades_today"], 4)
+        self.assertEqual(state["daily_losses"], 4)
+        self.assertEqual(state["consecutive_losses"], 4)
 
     async def test_risk_ledger_rolls_daily_counters_on_eat_day_change(self):
         from datetime import datetime, timezone

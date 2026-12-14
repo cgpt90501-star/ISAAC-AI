@@ -451,13 +451,21 @@ class TrustedDemoPreflight:
             positions = snapshot.get("positions") if isinstance(snapshot, dict) else None
             snapshot_at = snapshot_response.get("checked_at_ms") if isinstance(snapshot_response, dict) else None
             risk_input = evidence.get("risk") if isinstance(evidence, dict) else None
+            risk_checked = risk_input.get("checked_at_ms") if isinstance(risk_input, dict) else None
             if (not isinstance(snapshot_response, dict)
                     or snapshot_response.get("source") != "EXNESS_SIGNED_READ_ONLY"
                     or not isinstance(snapshot_at, int) or isinstance(snapshot_at, bool)
                     or not isinstance(account_state, dict) or not isinstance(positions, list)
                     or not isinstance(risk_input, dict)
-                    or not isinstance(risk_input.get("martingale_detected"), bool)):
-                raise DemoPreflightError("Persistent risk recovery requires a fresh signed account snapshot and explicit martingale assessment.")
+                    or not isinstance(risk_input.get("martingale_detected"), bool)
+                    or not isinstance(risk_checked, int) or isinstance(risk_checked, bool)
+                    or risk_checked <= 0 or risk_checked > self.clock_ms()
+                    or self.clock_ms() - risk_checked > 10_000
+                    or any(not isinstance(risk_input.get(name), int)
+                           or isinstance(risk_input.get(name), bool)
+                           or risk_input.get(name) < 0
+                           for name in ("trades_today", "daily_losses", "consecutive_losses"))):
+                raise DemoPreflightError("Persistent risk recovery requires a fresh signed account snapshot and fresh broker trade counters.")
             now = self.clock_ms()
             balance = account_state.get("balance")
             equity = account_state.get("equity")
@@ -475,6 +483,21 @@ class TrustedDemoPreflight:
                 now_ms=now, open_positions=len(positions),
                 martingale_detected=risk_input["martingale_detected"],
                 risk_percent=risk_percent,
+            )
+            for name in ("trades_today", "daily_losses", "consecutive_losses"):
+                risk_state[name] = max(risk_state[name], risk_input[name])
+            merged_reasons = list(risk_state.get("reasons", []))
+            if risk_state["trades_today"] >= 3:
+                merged_reasons.append("Broker-reported daily trade limit reached.")
+            if risk_state["daily_losses"] >= 2:
+                merged_reasons.append("Broker-reported daily loss limit reached.")
+            if risk_state["consecutive_losses"] >= 4:
+                merged_reasons.append("Broker-reported consecutive-loss limit reached.")
+            risk_state["reasons"] = merged_reasons
+            risk_state["allowed"] = risk_state.get("allowed") is True and not any(
+                risk_state[name] >= limit for name, limit in (
+                    ("trades_today", 3), ("daily_losses", 2), ("consecutive_losses", 4)
+                )
             )
             evidence["risk"] = risk_state
             return build_demo_preflight(

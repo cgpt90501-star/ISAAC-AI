@@ -390,6 +390,8 @@ class IsaacExecutionJournal(DurableObject):
             )
         else:
             row = current[0]
+            if timestamp_ms <= row.updated_at_ms:
+                raise ValueError("Risk account snapshots must advance monotonically.")
             old_peak = self._risk_decimal(row.peak_equity, "Stored peak equity")[1]
             peak = max(old_peak, equity_value)
             day_start = equity_text if row.day_key != day_key else row.day_start_equity
@@ -457,12 +459,14 @@ class IsaacExecutionJournal(DurableObject):
         profit_text = format(profit, "f")
         day_key, _ = self._risk_period_keys(closed_at_ms)
         trade = self.sql.exec(
-            "SELECT status, closed_at_ms, net_profit FROM risk_trade_ledger WHERE trade_id = ?",
+            "SELECT status, closed_at_ms, net_profit, opened_at_ms FROM risk_trade_ledger WHERE trade_id = ?",
             trade_id,
         ).toArray()
         if not trade:
             raise KeyError("Unknown trade; a confirmed opening must be recorded first.")
         row = trade[0]
+        if closed_at_ms < row.opened_at_ms:
+            raise ValueError("Trade closing timestamp cannot precede its confirmed opening.")
         if row.status == "CLOSED":
             if row.closed_at_ms != closed_at_ms or row.net_profit != profit_text:
                 raise ValueError("Trade outcome was already recorded with different data.")
