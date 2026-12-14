@@ -227,7 +227,8 @@ class CloudflareExnessStream:
         try:
             kind, value = await asyncio.wait_for(self._queue.get(), timeout_seconds)
         except asyncio.TimeoutError:
-            raise CloudflareStreamError("Timed out waiting for Exness stream data.") from None
+            await self.close()
+            raise CloudflareStreamError("Timed out waiting for Exness stream data; reconnect and reconcile.") from None
         if kind != "message":
             await self.close()
             raise CloudflareStreamError(value)
