@@ -279,6 +279,57 @@ class CloudflareExnessStream:
         self.snapshot_ready = True
         self.reconciliation_required = False
 
+    async def reconnect_events(self, reconcile, *, attempts=5,
+                               base_delay_seconds=0.5, sleep=asyncio.sleep):
+        """Reconnect, restore subscriptions and require caller-approved REST reconciliation."""
+        if self.last_stream_kind != "events" or not self.subscriptions:
+            raise CloudflareStreamError("No prior events subscription is available.")
+        if not callable(reconcile):
+            raise CloudflareStreamError("A reconciliation callback is mandatory.")
+        if (not isinstance(attempts, int) or isinstance(attempts, bool)
+                or attempts < 1 or attempts > 8
+                or not isinstance(base_delay_seconds, (int, float))
+                or base_delay_seconds < 0 or base_delay_seconds > 10):
+            raise CloudflareStreamError("Reconnect policy is outside safe bounds.")
+        saved = self.subscriptions
+        events = tuple(item[0] for item in saved)
+        symbols = next((item[1] for item in saved if item[1] is not None), None)
+        self.snapshot_ready = False
+        self.reconciliation_required = True
+        for attempt in range(attempts):
+            try:
+                await self.connect_events(events, instruments=symbols)
+                snapshot = None
+                # Exness sends an authoritative trading snapshot after a new
+                # transaction subscription. Never infer continuity from a
+                # previously held socket or assume the stream replays gaps.
+                for _ in range(20):
+                    message = await self.receive_json(timeout_seconds=10)
+                    if message.get("event_type") == "trading_state_snapshot":
+                        snapshot = validate_trading_state_snapshot(message)
+                        break
+                if snapshot is None:
+                    raise CloudflareStreamError("Fresh trading snapshot was not received.")
+                accepted = reconcile(snapshot)
+                if asyncio.iscoroutine(accepted):
+                    accepted = await accepted
+                if accepted is not True:
+                    raise CloudflareStreamError(
+                        "Broker state reconciliation was not confirmed by the journal."
+                    )
+                self.snapshot_ready = True
+                self.reconciliation_required = False
+                return snapshot
+            except Exception:
+                self.snapshot_ready = False
+                self.reconciliation_required = True
+                await self.close()
+                if attempt + 1 < attempts:
+                    await sleep(base_delay_seconds * (2 ** attempt))
+        raise CloudflareStreamError(
+            "Events stream could not be safely reconnected and reconciled."
+        )
+
     async def close(self):
         socket, self.socket = self.socket, None
         self.stream_kind = None
