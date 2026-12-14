@@ -10,6 +10,7 @@ from workers import DurableObject
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9._~-]{5,128}$")
 _POSITIVE_DECIMAL = re.compile(r"^[+]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$")
+_CLOSE_GATES = ("demo_account_verified", "account_permission_verified", "symbol_verified",\n                "market_data_fresh", "price_within_slippage", "broker_state_reconciled",\n                "position_verified")
 _EVENT_TYPES = {
     "ORDER_INTENT", "PREFLIGHT_RESULT", "BROKER_ACK", "BROKER_FILL",
     "PROTECTION_CONFIRMED", "POSITION_SNAPSHOT", "CLOSE_CONFIRMED",
@@ -226,6 +227,12 @@ class IsaacExecutionJournal(DurableObject):
                     "Broker-confirmed SL and TP must match the filled position and include order IDs and prices."
                 )
         if target_state == "CLOSED":
+            close_preflight = any(
+                item.get("action") == "close" and item.get("passed") is True
+                and isinstance(item.get("gates"), dict)
+                and all(item["gates"].get(name) is True for name in _CLOSE_GATES)
+                for item in recorded.get("PREFLIGHT_RESULT", [])
+            )
             fills = recorded.get("BROKER_FILL", [])
             fill_position_ids = {
                 item.get("position_id") for item in fills
@@ -233,7 +240,7 @@ class IsaacExecutionJournal(DurableObject):
             }
             closes = recorded.get("CLOSE_CONFIRMED", [])
             close_acks = recorded.get("BROKER_ACK", [])
-            confirmed_close = any(
+            confirmed_close = close_preflight and any(
                 item.get("closed") is True
                 and item.get("position_id") in fill_position_ids
                 and isinstance(item.get("close_operation_id"), str)
