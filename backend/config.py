@@ -5,7 +5,6 @@ returns credential values in readiness reports or exception messages.
 """
 from __future__ import annotations
 
-import base64
 import hmac
 import os
 import re
@@ -54,7 +53,7 @@ class BackendConfig:
         if len(token) > 512 or any(ch.isspace() for ch in token):
             raise ValueError("Backend bearer token format is invalid.")
 
-        exness = ExnessReadOnlyConfig.from_environment() if environ is None else _read_exness_from_mapping(env)
+        exness = _read_exness_from_mapping(env)
         demo_id = env.get("EXN_DEMO_ACCOUNT_ID", "").strip()
         if not _ACCOUNT_ID.fullmatch(demo_id) or not hmac.compare_digest(demo_id, exness.account_id):
             raise ValueError("Operator-confirmed DEMO account binding is missing or mismatched.")
