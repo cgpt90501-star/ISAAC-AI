@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+import hashlib
 from decimal import Decimal, InvalidOperation
 
 from exness_api.economic_calendar import CalendarEvidenceError, validate_calendar_clearance
@@ -280,6 +281,127 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
 
 
 
+
+def build_demo_position_close_preflight(evidence, intent, *, expected_account_id, now_ms=None):
+    """Authorize only risk-reducing closes from fresh signed DEMO account, quote and position evidence."""
+    now = now_ms if now_ms is not None else time.time_ns() // 1_000_000
+    names = ("demo_account_verified", "account_permission_verified", "symbol_verified",
+             "market_data_fresh", "price_within_slippage", "broker_state_reconciled",
+             "position_verified")
+    partial_names = (*names, "partial_target_reached", "partial_volume_valid",
+                     "runner_protection_verified")
+    gates = {name: False for name in partial_names}
+    try:
+        if not isinstance(evidence, dict) or not isinstance(intent, dict):
+            raise ValueError("Close evidence is missing.")
+        account = evidence.get("account")
+        account_at = evidence.get("account_checked_at_ms")
+        account_fresh = (isinstance(account_at, int) and not isinstance(account_at, bool)
+                         and 0 < account_at <= now and now - account_at <= 10_000)
+        settings = account.get("settings", {}) if isinstance(account, dict) else {}
+        gates["demo_account_verified"] = (
+            isinstance(account, dict) and str(account.get("account_id", "")) == str(expected_account_id)
+            and account.get("is_demo") is True and account_fresh
+        )
+        gates["account_permission_verified"] = (
+            gates["demo_account_verified"] and isinstance(settings, dict)
+            and settings.get("account_status") in {"active", "close_only"}
+            and settings.get("trade_mode") in {"enabled", "close_only"}
+        )
+        conditions = evidence.get("instrument_conditions")
+        conditions_at = evidence.get("conditions_checked_at_ms")
+        gates["symbol_verified"] = (
+            isinstance(conditions, dict) and conditions.get("instrument") == "EURUSD"
+            and isinstance(conditions_at, int) and not isinstance(conditions_at, bool)
+            and 0 < conditions_at <= now and now - conditions_at <= 10_000
+            and isinstance(conditions.get("point_digits"), int)
+            and not isinstance(conditions.get("point_digits"), bool)
+            and 3 <= conditions["point_digits"] <= 8
+        )
+        quote = evidence.get("quote")
+        bid = _decimal(quote.get("bid")) if isinstance(quote, dict) else Decimal("NaN")
+        ask = _decimal(quote.get("ask")) if isinstance(quote, dict) else Decimal("NaN")
+        quote_at = quote.get("timestamp_ms") if isinstance(quote, dict) else None
+        gates["market_data_fresh"] = (
+            isinstance(quote, dict) and quote.get("source") == "EXNESS_SIGNED_TICKS"
+            and isinstance(quote_at, int) and not isinstance(quote_at, bool)
+            and 0 < quote_at <= now and now - quote_at <= 3_000
+            and bid.is_finite() and ask.is_finite() and bid > 0 and ask >= bid
+        )
+        snapshot_response = evidence.get("snapshot")
+        snapshot = snapshot_response.get("snapshot") if isinstance(snapshot_response, dict) else None
+        snapshot_at = snapshot_response.get("checked_at_ms") if isinstance(snapshot_response, dict) else None
+        if (not isinstance(snapshot_response, dict)
+                or snapshot_response.get("source") != "EXNESS_SIGNED_READ_ONLY"
+                or not isinstance(snapshot_at, int) or isinstance(snapshot_at, bool)
+                or snapshot_at <= 0 or snapshot_at > now or now - snapshot_at > 10_000):
+            raise ValueError("Fresh signed broker state is required.")
+        validate_trading_state_snapshot({
+            "event_type": "trading_state_snapshot", "payload": snapshot,
+        })
+        gates["broker_state_reconciled"] = True
+        positions = snapshot.get("positions")
+        position_id = intent.get("position_id")
+        position = next((item for item in positions if isinstance(item, dict)
+                         and str(item.get("position_id")) == str(position_id)), None)
+        gates["position_verified"] = (
+            isinstance(position, dict) and position.get("instrument") == "EURUSD"
+            and str(position.get("state", "")).lower() == "open"
+        )
+        if gates["position_verified"] and gates["market_data_fresh"] and gates["symbol_verified"]:
+            direction = str(position.get("direction", position.get("side", ""))).lower()
+            market_close = bid if direction in {"buy", "long"} else ask if direction in {"sell", "short"} else Decimal("NaN")
+            requested_price = _decimal(intent.get("price"))
+            deviation = _decimal(intent.get("deviation"))
+            point_digits = conditions["point_digits"]
+            gates["price_within_slippage"] = (
+                market_close.is_finite() and requested_price > 0 and deviation >= 0
+                and abs(requested_price - market_close) <= deviation * (Decimal(10) ** (-point_digits))
+            )
+        if intent.get("action") == "partial_close_position" and gates["position_verified"]:
+            target_1 = _decimal(intent.get("target_1"))
+            runner_target_2 = _decimal(intent.get("runner_target_2"))
+            partial_volume = _decimal(intent.get("volume"))
+            expected_remaining = _decimal(intent.get("expected_remaining_volume"))
+            current_volume = _decimal(position.get("volume"))
+            minimum = _decimal(conditions.get("volume_min"))
+            maximum = _decimal(conditions.get("volume_max"))
+            step = _decimal(conditions.get("volume_step"))
+            partial_steps = (partial_volume - minimum) / step
+            remainder_steps = (expected_remaining - minimum) / step
+            gates["partial_volume_valid"] = (
+                step > 0 and minimum <= partial_volume <= maximum
+                and partial_steps >= 0 and partial_steps == partial_steps.to_integral_value()
+                and expected_remaining >= minimum and remainder_steps >= 0
+                and remainder_steps == remainder_steps.to_integral_value()
+                and current_volume - partial_volume == expected_remaining
+            )
+            gates["runner_protection_verified"] = (
+                _decimal(position.get("stop_loss_price")) > 0
+                and _decimal(position.get("take_profit_price")) == runner_target_2
+                and runner_target_2 > 0
+            )
+            gates["partial_target_reached"] = (
+                target_1 > 0 and (
+                    market_close >= target_1 if direction in {"buy", "long"}
+                    else market_close <= target_1 if direction in {"sell", "short"}
+                    else False
+                )
+            )
+        else:
+            # Full close needs no partial target or runner-volume gate.
+            gates["partial_target_reached"] = True
+            gates["partial_volume_valid"] = True
+            gates["runner_protection_verified"] = True
+    except (InvalidOperation, TypeError, ValueError, KeyError, ArithmeticError, StreamValidationError):
+        pass
+    required = partial_names if intent.get("action") == "partial_close_position" else names
+    passed = all(gates[name] is True for name in required)
+    return {"source": "ISAAC_TRUSTED_PREFLIGHT", "checked_at_ms": now,
+            "passed": passed, "gates": gates,
+            "reason": "all_close_gates_passed" if passed else "close_evidence_incomplete_or_failed"}
+
+
 class TrustedDemoPreflight:
     """Async coordinator callback around a trusted live-evidence provider."""
 
@@ -301,6 +423,11 @@ class TrustedDemoPreflight:
             evidence = self.evidence_provider(dict(intent))
             if hasattr(evidence, "__await__"):
                 evidence = await evidence
+            if isinstance(intent, dict) and intent.get("action") in {"close_position", "partial_close_position"}:
+                return build_demo_position_close_preflight(
+                    evidence, intent, expected_account_id=self.expected_account_id,
+                    now_ms=self.clock_ms(),
+                )
             return build_demo_preflight(
                 evidence,
                 expected_account_id=self.expected_account_id,
