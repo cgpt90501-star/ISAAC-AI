@@ -14,7 +14,7 @@ from exness_api.economic_calendar import CalendarEvidenceError, validate_calenda
 
 
 PIP = 0.0001
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 
 
 @dataclass(frozen=True)
@@ -58,7 +58,7 @@ def evaluate_eurusd(snapshot: dict, *, now_ms: int | None = None, max_spread_pip
         "h1_close", "h4_close", "ema50_h1", "ema200_h1", "ema50_h4", "ema200_h4",
         "h1_structure", "h1_resistance", "h1_support", "m15_breakout_close",
         "m15_retest_holds", "m15_pattern", "rsi14_m15", "distance_from_ema50_pips",
-        "spread_pips", "session_allowed", "news_clear", "data_quality_ok",
+        "spread_pips", "session_allowed", "data_quality_ok",
         "execution_price_valid",
     )
     missing = _missing(ctx, required)
@@ -81,7 +81,7 @@ def evaluate_eurusd(snapshot: dict, *, now_ms: int | None = None, max_spread_pip
     if not isinstance(ctx["h1_structure"], str) or not isinstance(ctx["m15_pattern"], str):
         return _no_trade("Structure and candle-pattern evidence must be explicit text.")
     if not all(isinstance(ctx.get(key), bool) for key in (
-        "m15_retest_holds", "session_allowed", "news_clear", "data_quality_ok", "execution_price_valid"
+        "m15_retest_holds", "session_allowed", "data_quality_ok", "execution_price_valid"
     )):
         return _no_trade("Strategy gate flags must be explicit true/false values.")
     if ctx["spread_pips"] < 0 or ctx["distance_from_ema50_pips"] < 0:
@@ -92,8 +92,6 @@ def evaluate_eurusd(snapshot: dict, *, now_ms: int | None = None, max_spread_pip
         return _no_trade("Spread exceeds the configured maximum.")
     if not ctx["session_allowed"]:
         return _no_trade("Outside an approved trading session.")
-    if not ctx["news_clear"]:
-        return _no_trade("News calendar clearance is unavailable or restricted.")
     if not ctx["data_quality_ok"]:
         return _no_trade("Market data quality gate failed.")
     if not ctx["execution_price_valid"]:

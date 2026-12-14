@@ -102,6 +102,19 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
         evidence["instrument_conditions"]["exec_mode"] = "market"
         self.assertFalse(self.evaluate(evidence)["passed"])
 
+    def test_missing_or_unknown_news_clearance_blocks_execution_even_when_analysis_is_available(self):
+        evidence = self.evidence()
+        evidence.pop("news_calendar")
+        result = self.evaluate(evidence)
+        self.assertFalse(result["passed"])
+        self.assertFalse(result["gates"]["news_and_session_clear"])
+
+        evidence = self.evidence()
+        evidence["strategy_context"]["session_allowed"] = False
+        result = self.evaluate(evidence)
+        self.assertFalse(result["passed"])
+        self.assertFalse(result["gates"]["news_and_session_clear"])
+
     def test_stale_news_risk_or_margin_blocks(self):
         for field, patch in (
             ("news_calendar", {"fetched_at_ms": self.NOW - 400_000}),

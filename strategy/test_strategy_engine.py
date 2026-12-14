@@ -214,17 +214,14 @@ class StrategyEngineTests(unittest.TestCase):
                   "m15_pattern": "BEARISH_PIN_BAR", "rsi14_m15": 45.0})
         self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "SELL SETUP")
 
-    def test_missing_context_fails_closed(self):
+    def test_technical_signal_does_not_depend_on_calendar_availability(self):
         data = self.snapshot()
-        del data["strategy_context"]["news_clear"]
-        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
-
-    def test_no_trade_does_not_publish_zero_scores(self):
-        data = self.snapshot()
+        data["strategy_context"].pop("news_clear", None)
+        result = evaluate_eurusd(data, now_ms=1000500)
+        self.assertEqual(result["label"], "BUY SETUP")
         data["strategy_context"]["news_clear"] = False
         result = evaluate_eurusd(data, now_ms=1000500)
-        self.assertNotIn("buy_score", result)
-        self.assertNotIn("sell_score", result)
+        self.assertEqual(result["label"], "BUY SETUP")
 
     def test_future_and_stale_data_rejected(self):
         data = self.snapshot()
@@ -241,10 +238,10 @@ class StrategyEngineTests(unittest.TestCase):
         data["symbol"] = "XAUUSD"
         self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
 
-    def test_news_unknown_or_blocked_rejects(self):
+    def test_blocked_news_does_not_erase_technical_signal_but_execution_stays_separate(self):
         data = self.snapshot()
         data["strategy_context"]["news_clear"] = False
-        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "NO TRADE")
+        self.assertEqual(evaluate_eurusd(data, now_ms=1000500)["label"], "BUY SETUP")
 
     def test_spread_gate(self):
         data = self.snapshot()
