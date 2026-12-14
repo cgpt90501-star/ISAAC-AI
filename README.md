@@ -38,7 +38,7 @@ Required secrets, configured only in the backend secret manager / Cloudflare Wor
 - `EXN_PRIVATE_KEY`: Exness Ed25519 private key (PEM or supported Exness key format).
 - `EXN_ACCOUNT_ID`: account ID used by the Exness API.
 - `EXN_DEMO_ACCOUNT_ID`: same ID, only after the operator manually confirms it is a DEMO account in Exness Personal Area.
-- `EXN_DISCOVERY_BASE_URL`: official Exness HTTPS discovery origin.
+- `EXN_DISCOVERY_BASE_URL`: the actual Exness Trader API DNS-widget Gateway. Use `https://mainapi.exness.com` as primary; `https://alternativeapi.exness-api.com` is the alternate. The generic `api.exness.com` documentation host is rejected.
 
 Generate the backend bearer token locally on a trusted device with:
 `python -c "import secrets; print(secrets.token_urlsafe(48))"`
