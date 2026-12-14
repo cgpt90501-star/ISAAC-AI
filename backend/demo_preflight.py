@@ -1,0 +1,198 @@
+"""Independent, fail-closed EURUSD DEMO order preflight evaluation."""
+from __future__ import annotations
+
+import time
+from decimal import Decimal, InvalidOperation
+
+from exness_api.economic_calendar import CalendarEvidenceError, validate_calendar_clearance
+from exness_api.stream_validation import StreamValidationError, validate_trading_state_snapshot
+
+
+class DemoPreflightError(ValueError):
+    """The supplied evidence cannot safely authorize a DEMO order intent."""
+
+
+_REQUIRED_GATES = (
+    "demo_account_verified", "account_permission_verified", "symbol_verified",
+    "market_data_fresh", "strategy_signal_valid", "news_and_session_clear",
+    "spread_within_limit", "price_within_slippage", "risk_limits_passed",
+    "volume_matches_broker_step", "margin_sufficient", "stop_loss_valid",
+    "take_profit_valid", "no_conflicting_open_position", "broker_state_reconciled",
+)
+
+
+def _decimal(value):
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise InvalidOperation
+    parsed = Decimal(str(value))
+    if not parsed.is_finite():
+        raise InvalidOperation
+    return parsed
+
+
+def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
+                         now_ms=None, max_spread_pips=2.0):
+    """Return the coordinator's trusted evidence envelope; never submits an order.
+
+    Required evidence keys: account, instrument_conditions, quote, snapshot,
+    strategy_plan, strategy_context, news_calendar, risk, margin, and intent.
+    Risk and margin providers must be independently verified upstream.
+    """
+    now = now_ms if now_ms is not None else time.time_ns() // 1_000_000
+    if (not isinstance(now, int) or isinstance(now, bool) or now <= 0
+            or not isinstance(evidence, dict)):
+        raise DemoPreflightError("Trusted preflight evidence is missing.")
+    account = evidence.get("account")
+    conditions = evidence.get("instrument_conditions")
+    quote = evidence.get("quote")
+    snapshot_response = evidence.get("snapshot")
+    plan = evidence.get("strategy_plan")
+    context = evidence.get("strategy_context")
+    intent = evidence.get("intent")
+    risk = evidence.get("risk")
+    margin = evidence.get("margin")
+
+    gates = {name: False for name in _REQUIRED_GATES}
+    try:
+        account_ok = (
+            isinstance(account, dict)
+            and str(account.get("account_id", "")) == str(expected_account_id)
+            and account.get("is_demo") is True
+        )
+        settings = account.get("settings", {}) if isinstance(account, dict) else {}
+        gates["demo_account_verified"] = account_ok
+        gates["account_permission_verified"] = (
+            account_ok and isinstance(settings, dict)
+            and settings.get("trade_mode") == "enabled"
+            and settings.get("account_status") == "active"
+        )
+
+        gates["symbol_verified"] = (
+            isinstance(conditions, dict)
+            and conditions.get("instrument") == "EURUSD"
+            and conditions.get("trade_mode") == "enabled"
+            and conditions.get("exec_mode") == "instant"
+            and isinstance(conditions.get("point_digits"), int)
+            and not isinstance(conditions.get("point_digits"), bool)
+            and 1 <= conditions.get("point_digits") <= 8
+        )
+
+        quote_stamp = quote.get("timestamp_ms") if isinstance(quote, dict) else None
+        bid = _decimal(quote.get("bid")) if isinstance(quote, dict) else Decimal("NaN")
+        ask = _decimal(quote.get("ask")) if isinstance(quote, dict) else Decimal("NaN")
+        quote_ok = (
+            isinstance(quote, dict)
+            and quote.get("source") == "EXNESS_SIGNED_TICKS"
+            and isinstance(quote_stamp, int) and not isinstance(quote_stamp, bool)
+            and 0 < quote_stamp <= now and now - quote_stamp <= 3_000
+            and bid.is_finite() and ask.is_finite() and bid > 0 and ask >= bid
+        )
+        gates["market_data_fresh"] = quote_ok
+
+        try:
+            payload = snapshot_response.get("snapshot") if isinstance(snapshot_response, dict) else None
+            if (not isinstance(snapshot_response, dict)
+                    or snapshot_response.get("source") != "EXNESS_SIGNED_READ_ONLY"):
+                raise StreamValidationError("Signed broker snapshot required.")
+            validate_trading_state_snapshot({
+                "event_type": "trading_state_snapshot", "payload": payload,
+            })
+            gates["broker_state_reconciled"] = True
+        except StreamValidationError:
+            payload = {}
+            gates["broker_state_reconciled"] = False
+
+        gates["strategy_signal_valid"] = (
+            isinstance(plan, dict) and plan.get("allowed") is True
+            and plan.get("symbol") == "EURUSD" and plan.get("account_mode") == "DEMO"
+            and "take_profit_2" not in plan
+        )
+        gates["news_and_session_clear"] = (
+            isinstance(context, dict) and context.get("session_allowed") is True
+        )
+        try:
+            calendar = validate_calendar_clearance(
+                evidence.get("news_calendar"), now_ms=now,
+                expected_source=expected_news_source,
+            )
+            gates["news_and_session_clear"] = (
+                gates["news_and_session_clear"] and calendar.get("status") == "clear"
+            )
+        except CalendarEvidenceError:
+            gates["news_and_session_clear"] = False
+
+        if quote_ok and gates["symbol_verified"]:
+            spread_pips = (ask - bid) / Decimal("0.0001")
+            gates["spread_within_limit"] = (
+                spread_pips <= _decimal(max_spread_pips)
+            )
+        if quote_ok and gates["symbol_verified"] and isinstance(intent, dict):
+            side = intent.get("side")
+            expected_price = ask if side == "buy" else bid if side == "sell" else Decimal("NaN")
+            requested_price = _decimal(intent.get("price"))
+            deviation = _decimal(intent.get("deviation"))
+            point_digits = conditions["point_digits"]
+            allowed_difference = deviation * (Decimal(10) ** (-point_digits))
+            gates["price_within_slippage"] = (
+                expected_price.is_finite() and requested_price > 0
+                and deviation >= 0 and abs(requested_price - expected_price) <= allowed_difference
+            )
+
+        if isinstance(intent, dict) and gates["symbol_verified"]:
+            volume = _decimal(intent.get("volume"))
+            minimum = _decimal(conditions.get("volume_min"))
+            maximum = _decimal(conditions.get("volume_max"))
+            step = _decimal(conditions.get("volume_step"))
+            if step > 0:
+                increments = (volume - minimum) / step
+                gates["volume_matches_broker_step"] = (
+                    minimum <= volume <= maximum and increments >= 0
+                    and increments == increments.to_integral_value()
+                )
+
+            entry = _decimal(intent.get("price"))
+            stop = _decimal(intent.get("stop_loss_price"))
+            target = _decimal(intent.get("take_profit_price"))
+            side = intent.get("side")
+            gates["stop_loss_valid"] = (
+                stop > 0 and (stop < entry if side == "buy" else stop > entry if side == "sell" else False)
+            )
+            gates["take_profit_valid"] = (
+                target > 0 and (target > entry if side == "buy" else target < entry if side == "sell" else False)
+            )
+
+        gates["risk_limits_passed"] = (
+            isinstance(risk, dict) and risk.get("allowed") is True
+            and isinstance(risk.get("checked_at_ms"), int)
+            and not isinstance(risk.get("checked_at_ms"), bool)
+            and 0 < risk["checked_at_ms"] <= now
+            and now - risk["checked_at_ms"] <= 10_000
+        )
+        gates["margin_sufficient"] = (
+            isinstance(margin, dict) and margin.get("sufficient") is True
+            and isinstance(margin.get("checked_at_ms"), int)
+            and not isinstance(margin.get("checked_at_ms"), bool)
+            and 0 < margin["checked_at_ms"] <= now
+            and now - margin["checked_at_ms"] <= 10_000
+        )
+        positions = payload.get("positions", []) if isinstance(payload, dict) else []
+        gates["no_conflicting_open_position"] = (
+            isinstance(positions, list)
+            and not any(
+                isinstance(item, dict) and item.get("instrument") == "EURUSD"
+                and item.get("state") == "open"
+                for item in positions
+            )
+        )
+    except (InvalidOperation, TypeError, ValueError, KeyError, ArithmeticError):
+        # Any malformed numeric, missing field or unexpected shape keeps gates false.
+        pass
+
+    passed = all(gates[name] is True for name in _REQUIRED_GATES)
+    return {
+        "source": "ISAAC_TRUSTED_PREFLIGHT",
+        "checked_at_ms": now,
+        "passed": passed,
+        "gates": gates,
+        "reason": "all_required_gates_passed" if passed else "one_or_more_safety_gates_failed",
+    }
