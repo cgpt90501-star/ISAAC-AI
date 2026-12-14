@@ -115,6 +115,18 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
                 "intent-gold", "XAUUSD", "DEMO", "idem-gold-01", {}
             )
 
+    async def test_unresolved_reconciliation_cannot_resume_automation(self):
+        await self.journal.create_intent(
+            "intent-001", "EURUSD", "DEMO", "idem-00001", {},
+        )
+        await self.journal.transition_intent("intent-001", "OBSERVING")
+        await self.journal.transition_intent("intent-001", "SAFE_PAUSE")
+        await self.journal.transition_intent("intent-001", "RECONCILIATION_REQUIRED")
+        with self.assertRaises(ValueError):
+            await self.journal.transition_intent("intent-001", "OBSERVING")
+        disabled = await self.journal.transition_intent("intent-001", "DISABLED")
+        self.assertEqual(disabled["state"], "DISABLED")
+
     async def test_pending_order_requires_durable_passing_preflight_and_all_gates(self):
         await self._to_preflight()
         with self.assertRaises(ValueError):
