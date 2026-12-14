@@ -17,6 +17,7 @@ from urllib.parse import urlsplit, urlunsplit
 from exness_api.stream_validation import (
     StreamValidationError,
     validate_tick,
+    normalize_tick_quote,
     validate_trading_state_snapshot,
     validate_transaction_event,
 )
@@ -252,6 +253,13 @@ class CloudflareExnessStream:
         except StreamValidationError as exc:
             await self.close()
             raise CloudflareStreamError(str(exc)) from None
+
+    async def receive_strategy_quote(self, expected_instrument="EURUSD", *, timeout_seconds=10):
+        """Return the exact trusted quote shape consumed by build_trade_plan."""
+        tick = await self.receive_tick(
+            expected_instrument, timeout_seconds=timeout_seconds,
+        )
+        return normalize_tick_quote(tick, expected_instrument)
 
     async def receive_event(self, *, timeout_seconds=10):
         if self.stream_kind != "events":
