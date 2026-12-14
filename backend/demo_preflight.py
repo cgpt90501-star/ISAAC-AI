@@ -111,6 +111,8 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
             validate_trading_state_snapshot({
                 "event_type": "trading_state_snapshot", "payload": payload,
             })
+            if _decimal(payload["account_state"]["equity"]) <= 0:
+                raise StreamValidationError("Broker account equity must be positive for new risk.")
             gates["broker_state_reconciled"] = True
         except StreamValidationError:
             payload = {}
