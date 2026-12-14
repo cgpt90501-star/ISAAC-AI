@@ -41,6 +41,7 @@ class FakeReadClient:
             return {
                 "instrument": "EURUSD",
                 "point_digits": 5,
+                "exec_mode": "instant",
                 "trade_mode": "enabled",
                 "volume_min": "0.01",
                 "volume_max": "10",
@@ -78,6 +79,8 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
         values = {
             "side": "buy",
             "volume": "0.01",
+            "price": "1.08500",
+            "deviation": "2",
             "stop_loss_price": "1.08000",
             "take_profit_price": "1.09000",
             "idempotency_key": "idem-12345",
@@ -96,6 +99,8 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["instrument"], "EURUSD")
         self.assertEqual(payload["side"], "buy")
         self.assertEqual(payload["volume"], "0.01")
+        self.assertEqual(payload["price"], "1.08500")
+        self.assertEqual(payload["deviation"], "2")
         self.assertEqual(headers["EXN-IDEMPOTENCY-KEY"], "idem-12345")
         signed = json.loads(base64.urlsafe_b64decode(
             headers["EXN-DATA"] + "=" * (-len(headers["EXN-DATA"]) % 4)
@@ -150,6 +155,27 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_volume_step_blocks_mutation(self):
         with self.assertRaises(AsyncTradingDisabled):
             await self._open(volume="0.015")
+        self.assertEqual(self.transport.calls, [])
+
+    async def test_market_execution_without_enforceable_deviation_is_blocked(self):
+        self.transport.calls.clear()
+        self.read._get_json = self._market_conditions_market_mode
+        with self.assertRaises(AsyncTradingDisabled):
+            await self._open()
+        self.assertEqual(self.transport.calls, [])
+
+    async def _market_conditions_market_mode(self, host, path):
+        return {
+            "instrument": "EURUSD", "point_digits": 5,
+            "exec_mode": "market", "trade_mode": "enabled",
+            "volume_min": "0.01", "volume_max": "10", "volume_step": "0.01",
+        }
+
+    async def test_entry_price_and_deviation_are_mandatory_and_precision_checked(self):
+        with self.assertRaises(ValueError):
+            await self._open(price="1.085001")
+        with self.assertRaises(ValueError):
+            await self._open(deviation="-1")
         self.assertEqual(self.transport.calls, [])
 
     async def test_bad_ack_is_not_accepted_as_a_valid_order(self):
