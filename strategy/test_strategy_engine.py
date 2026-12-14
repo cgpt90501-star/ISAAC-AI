@@ -21,7 +21,7 @@ class StrategyEngineTests(unittest.TestCase):
         from strategy_engine import build_trade_plan
         data = self.snapshot()
         data["strategy_context"].update({"h1_support": 1.0987, "h1_resistance": 1.0990, "m15_breakout_close": 1.0996})
-        plan = build_trade_plan(data, {"bid": 1.1000, "ask": 1.1002}, now_ms=1000500)
+        plan = build_trade_plan(data, {"bid": 1.1000, "ask": 1.1002, "source": "EXNESS_SIGNED_TICKS", "timestamp_ms": 1000000}, now_ms=1000500)
         self.assertTrue(plan["allowed"])
         self.assertEqual(plan["side"], "buy")
         self.assertGreaterEqual(plan["stop_distance_pips"], 12)
@@ -49,7 +49,7 @@ class StrategyEngineTests(unittest.TestCase):
                   "h1_resistance": 1.0715, "h1_support": 1.0690,
                   "m15_breakout_close": 1.0684})
         plan = build_trade_plan(
-            data, {"bid": 1.0700, "ask": 1.0702}, now_ms=1000500,
+            data, {"bid": 1.0700, "ask": 1.0702, "source": "EXNESS_SIGNED_TICKS", "timestamp_ms": 1000000}, now_ms=1000500,
         )
         self.assertTrue(plan["allowed"])
         self.assertEqual(plan["side"], "sell")
