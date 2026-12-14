@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import unittest
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -95,7 +96,7 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
         await self.stream.connect_ticks()
         self.socket.emit("message", json.dumps({
             "instrument": "EURUSD", "bid": 1.08231, "ask": 1.08243,
-            "timestamp": "2026-12-12T10:15:00Z",
+            "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         }))
         tick = await self.stream.receive_tick()
         self.assertEqual(tick["instrument"], "EURUSD")
