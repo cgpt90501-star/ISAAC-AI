@@ -419,7 +419,9 @@ def _normalize_broker_candles(raw: object) -> list[dict]:
     return normalized
 
 
-def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = None,\n                            expected_news_source: str | None = None,\n                            execution_price_valid: bool = False) -> dict:
+def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = None,
+                            expected_news_source: str | None = None,
+                            execution_price_valid: bool = False) -> dict:
     """Derive technical context from verified closed broker candles; external gates fail closed."""
     m15 = _normalize_broker_candles(snapshot.get("candles"))
     h1 = _normalize_broker_candles(snapshot.get("candles_h1"))
@@ -502,7 +504,6 @@ def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = Non
         "rsi14_m15": float(rsi14_m15),
         "distance_from_ema50_pips": abs(float(m15[-1]["close"]) - ema50) / PIP,
         "spread_pips": (float(snapshot["ask"]) - float(snapshot["bid"])) / PIP,
-        # No DST-aware session feed, authenticated economic calendar, or broker preflight yet.
         "session_allowed": approved_eat_session(stamp), "news_clear": news_ok, "data_quality_ok": True,
         "execution_price_valid": execution_price_valid is True,
     }
