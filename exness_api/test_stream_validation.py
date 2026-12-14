@@ -54,6 +54,8 @@ class ExnessStreamValidationTests(unittest.TestCase):
             {"event_type": "trading_state_snapshot", "payload": None},
             {"event_type": "trading_state_snapshot", "payload": {
                 "orders": [], "positions": []}},
+            {"event_type": "trading_state_snapshot", "payload": {
+                "orders": [], "positions": [], "account_state": {}}},
         )
         for bad in invalid:
             with self.subTest(bad=bad):
