@@ -119,6 +119,18 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
         await self.stream.mark_reconciled(snapshot["payload"])
         self.assertTrue(self.stream.ready_for_strategy)
 
+    async def test_stream_queue_is_bounded_and_overflow_forces_reconnect(self):
+        await self.stream.connect_events(("transactions",))
+        for index in range(513):
+            self.socket.emit("message", json.dumps({"index": index}))
+        self.assertEqual(self.stream._queue.maxsize, 512)
+        self.assertEqual(self.stream._queue.qsize(), 512)
+        for _ in range(511):
+            await self.stream.receive_json()
+        with self.assertRaises(CloudflareStreamError):
+            await self.stream.receive_json()
+        self.assertFalse(self.stream.ready_for_strategy)
+
     async def test_handshake_without_websocket_fails_closed(self):
         async def rejected_fetch(_url, _init):
             return SimpleNamespace(webSocket=None)
