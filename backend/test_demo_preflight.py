@@ -10,6 +10,8 @@ class DemoPreflightTests(unittest.TestCase):
 
     def evidence(self):
         return {
+            "account_checked_at_ms": self.NOW - 1000,
+            "conditions_checked_at_ms": self.NOW - 1000,
             "account": {
                 "account_id": "123456789", "is_demo": True,
                 "settings": {"trade_mode": "enabled", "account_status": "active"},
