@@ -84,6 +84,8 @@ APK output:
 
 The existing GitHub Actions workflow `Build ISAAC APK` builds the debug APK and uploads it as `ISAAC-APK` only when all required build and test steps succeed.
 
+The same workflow also runs the strategy, execution, Exness adapter and trusted-backend test suites, Android unit tests/lint, Android instrumentation tests on a temporary CI emulator, and a Cloudflare Worker packaging dry-run. The emulator is used only to run tests in GitHub Actions; it is not included in the APK. A successful CI run does not deploy the Worker or prove a live Exness connection.
+
 ## Before enabling any automated DEMO orders
 1. Manually verify the DEMO account ID in Exness Personal Area.
 2. Configure API credentials and the account binding in a trusted secret manager.
