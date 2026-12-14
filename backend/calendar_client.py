@@ -138,7 +138,7 @@ def normalize_public_calendar(payload, *, now_ms):
     count = payload.get("count")
     if (not isinstance(raw_events, list) or len(raw_events) > 500
             or not isinstance(count, int) or isinstance(count, bool)
-            or count != len(raw_events)):
+            or count < 1 or count != len(raw_events)):
         raise CalendarProviderError("Economic calendar event list is incomplete or invalid.")
 
     events = []
