@@ -10,6 +10,7 @@ import math
 import re
 from decimal import Decimal, InvalidOperation
 from datetime import datetime
+import time
 
 
 _INSTRUMENT = re.compile(r"^[A-Za-z0-9._-]{1,11}$")
@@ -31,7 +32,7 @@ def _timestamp(value: object) -> datetime:
     return parsed
 
 
-def validate_tick(message: object, expected_instrument: str) -> dict:
+def validate_tick(message: object, expected_instrument: str, *, now_ms: int | None = None, max_age_ms: int = 3_000) -> dict:
     """Validate one documented Exness ticks-stream message."""
     if not isinstance(expected_instrument, str) or not _INSTRUMENT.fullmatch(expected_instrument):
         raise StreamValidationError("Expected instrument is invalid.")
@@ -47,7 +48,14 @@ def validate_tick(message: object, expected_instrument: str) -> dict:
             raise StreamValidationError(f"Tick {name} must be a finite positive price.")
     if ask < bid:
         raise StreamValidationError("Tick ask is below bid.")
-    _timestamp(message.get("timestamp"))
+    parsed_time = _timestamp(message.get("timestamp"))
+    tick_ms = int(parsed_time.timestamp() * 1000)
+    current_ms = now_ms if now_ms is not None else time.time_ns() // 1_000_000
+    if (not isinstance(current_ms, int) or isinstance(current_ms, bool)
+            or not isinstance(max_age_ms, int) or isinstance(max_age_ms, bool)
+            or max_age_ms < 1 or max_age_ms > 30_000
+            or tick_ms > current_ms or current_ms - tick_ms > max_age_ms):
+        raise StreamValidationError("Tick timestamp is stale or outside the permitted clock window.")
     return dict(message)
 
 
