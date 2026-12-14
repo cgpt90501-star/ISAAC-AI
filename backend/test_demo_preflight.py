@@ -24,7 +24,7 @@ class DemoPreflightTests(unittest.TestCase):
                 "source": "EXNESS_SIGNED_TICKS", "timestamp_ms": self.NOW - 1000,
             },
             "snapshot": {
-                "source": "EXNESS_SIGNED_READ_ONLY",
+                "source": "EXNESS_SIGNED_READ_ONLY", "checked_at_ms": self.NOW - 1000,
                 "snapshot": {
                     "orders": [], "positions": [],
                     "account_state": {
