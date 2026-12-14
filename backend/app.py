@@ -235,6 +235,25 @@ async def verify_demo_account(
     }
 
 
+@app.get("/v1/trading/snapshot", include_in_schema=False)
+async def read_trading_snapshot(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """Read current DEMO open orders, positions and account state; never trades."""
+    config = _require_config(request, authorization)
+    try:
+        snapshot = await _read_only_client(config).read_trading_snapshot()
+        if not isinstance(snapshot, dict):
+            raise ExnessApiError("Exness returned an invalid trading snapshot.")
+        return {"snapshot": snapshot, "source": "EXNESS_SIGNED_READ_ONLY"}
+    except ExnessApiError:
+        raise HTTPException(
+            status_code=502,
+            detail="Exness trading snapshot is unavailable.",
+        ) from None
+
+
 @app.get("/v1/market-data/instruments", include_in_schema=False)
 async def read_instruments(
     request: Request,
