@@ -34,6 +34,17 @@ class ExnessStreamValidationTests(unittest.TestCase):
                 with self.assertRaises(StreamValidationError):
                     validate_tick(message, expected, now_ms=1797243300000)
 
+    def test_tick_rejects_stale_and_future_timestamps(self):
+        tick = {
+            "instrument": "EURUSD", "bid": 1.08231, "ask": 1.08243,
+            "timestamp": "2026-12-14T10:15:00Z",
+        }
+        now_ms = 1797243300000
+        with self.assertRaises(StreamValidationError):
+            validate_tick(tick, "EURUSD", now_ms=now_ms + 3001)
+        with self.assertRaises(StreamValidationError):
+            validate_tick(tick, "EURUSD", now_ms=now_ms - 1)
+
     def test_snapshot_requires_expected_event_and_complete_state(self):
         snapshot = {
             "event_type": "trading_state_snapshot",
