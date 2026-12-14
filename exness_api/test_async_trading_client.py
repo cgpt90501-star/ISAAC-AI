@@ -230,6 +230,28 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
                 deviation="2",
             )
 
+    async def test_capped_close_requires_instant_execution(self):
+        self.read._get_json = self._market_conditions_market_mode
+        with self.assertRaises(AsyncTradingDisabled):
+            await self.client.close_position(
+                position_id="12345", idempotency_key="idem-12345",
+                price="1.08500", deviation="2",
+            )
+        self.assertEqual(self.transport.calls, [])
+
+    async def test_close_rejects_negative_deviation_and_excess_price_precision(self):
+        with self.assertRaises(ValueError):
+            await self.client.close_position(
+                position_id="12345", idempotency_key="idem-12345",
+                price="1.08500", deviation="-1",
+            )
+        with self.assertRaises(ValueError):
+            await self.client.close_position(
+                position_id="12345", idempotency_key="idem-12345",
+                price="1.085001", deviation="2",
+            )
+        self.assertEqual(self.transport.calls, [])
+
     async def test_modify_order_is_blocked_for_close_only_account(self):
         self.read.account["settings"]["account_status"] = "close_only"
         with self.assertRaises(AsyncTradingDisabled):
