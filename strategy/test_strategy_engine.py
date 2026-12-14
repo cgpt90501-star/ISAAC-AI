@@ -20,7 +20,7 @@ class StrategyEngineTests(unittest.TestCase):
     def test_trade_plan_builds_structure_based_12_to_18_pip_stop_and_two_targets(self):
         from strategy_engine import build_trade_plan
         data = self.snapshot()
-        data["strategy_context"]["h1_support"] = 1.0987
+        data["strategy_context"].update({"h1_support": 1.0987, "h1_resistance": 1.0990, "m15_breakout_close": 1.0996})
         plan = build_trade_plan(data, {"bid": 1.1000, "ask": 1.1002}, now_ms=1000500)
         self.assertTrue(plan["allowed"])
         self.assertEqual(plan["side"], "buy")
@@ -46,7 +46,8 @@ class StrategyEngineTests(unittest.TestCase):
                   "ema50_h4": 1.0800, "ema200_h4": 1.0900,
                   "h1_structure": "BEARISH", "m15_breakout_close": 1.0744,
                   "m15_pattern": "BEARISH_PIN_BAR", "rsi14_m15": 45.0,
-                  "h1_resistance": 1.0715})
+                  "h1_resistance": 1.0715, "h1_support": 1.0690,
+                  "m15_breakout_close": 1.0684})
         plan = build_trade_plan(
             data, {"bid": 1.0700, "ask": 1.0702}, now_ms=1000500,
         )
