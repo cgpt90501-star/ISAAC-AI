@@ -145,14 +145,25 @@ class AsyncExnessTradingClient:
         volume = intent.get("volume")
         if not isinstance(volume, str) or not _POSITIVE_DECIMAL.fullmatch(volume):
             raise ValueError("Volume must be a positive decimal string.")
-        for field in ("stop_loss_price", "take_profit_price"):
+        for field in ("price", "stop_loss_price", "take_profit_price"):
             value = intent.get(field)
             if not isinstance(value, str) or not _POSITIVE_DECIMAL.fullmatch(value):
-                raise ValueError("Valid protective stop-loss and take-profit prices are mandatory.")
+                raise ValueError("A fresh entry price and protective SL/TP prices are mandatory.")
+        deviation = intent.get("deviation")
+        if (not isinstance(deviation, str)
+                or not re.fullmatch(r"^[0-9]+(?:\\.[0-9]+)?$", deviation)):
+            raise ValueError("A non-negative maximum execution deviation in points is mandatory.")
 
         conditions = await AsyncExnessMarketData(self.client).read_instrument_conditions("EURUSD")
         if conditions.get("trade_mode") != "enabled":
             raise AsyncTradingDisabled("Broker reports EURUSD trading disabled.")
+        # Exness documents deviation as a price-tolerance control for instant
+        # execution only. Market execution cannot enforce this cap, so fail
+        # closed rather than pretending the strategy's slippage gate is active.
+        if conditions.get("exec_mode") != "instant":
+            raise AsyncTradingDisabled(
+                "Broker execution mode does not support the approved price-deviation cap."
+            )
         try:
             requested = Decimal(volume)
             minimum = Decimal(conditions["volume_min"])
@@ -171,14 +182,20 @@ class AsyncExnessTradingClient:
         digits = conditions.get("point_digits")
         if not isinstance(digits, int) or isinstance(digits, bool) or digits < 0:
             raise AsyncTradingDisabled("Broker price precision is unavailable.")
-        for field in ("stop_loss_price", "take_profit_price"):
+        for field in ("price", "stop_loss_price", "take_profit_price"):
             if len(intent[field].partition(".")[2]) > digits:
-                raise ValueError("Protective price precision exceeds broker specification.")
+                raise ValueError("Entry or protective price precision exceeds broker specification.")
+        try:
+            deviation_value = Decimal(deviation)
+        except InvalidOperation:
+            raise ValueError("Execution deviation is invalid.") from None
+        if not deviation_value.is_finite() or deviation_value < 0:
+            raise ValueError("Execution deviation must be finite and non-negative.")
         return conditions
 
     async def open_position(
-        self, *, side: str, volume: str, stop_loss_price: str,
-        take_profit_price: str, idempotency_key: str,
+        self, *, side: str, volume: str, price: str, deviation: str,
+        stop_loss_price: str, take_profit_price: str, idempotency_key: str,
         comment: str = "ISAAC-AI DEMO",
     ) -> dict:
         if not isinstance(idempotency_key, str) or not _IDEMPOTENCY.fullmatch(idempotency_key):
@@ -188,6 +205,8 @@ class AsyncExnessTradingClient:
             "instrument": "EURUSD",
             "side": side,
             "volume": volume,
+            "price": price,
+            "deviation": deviation,
             "stop_loss_price": stop_loss_price,
             "take_profit_price": take_profit_price,
         }
