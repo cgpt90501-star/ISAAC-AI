@@ -101,6 +101,18 @@ class CloudflareAsgiBindingSmokeTests(unittest.TestCase):
         self.assertEqual(response.json()["status"], "not_configured")
         self.assertFalse(response.json()["journal_ready"])
 
+    def test_health_reports_safe_reason_for_invalid_backend_token(self):
+        bindings = _fake_bindings()
+        bindings["ISAAC_BACKEND_BEARER_TOKEN"] = "too-short"
+        response = self.request("GET", "/health", bindings)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()["configuration_issue"],
+            "backend_bearer_token_too_short",
+        )
+        self.assertNotIn("too-short", response.text)
+        self.assertNotIn("fake-api-key", response.text)
+
     def test_health_checks_durable_sqlite_journal_binding(self):
         bindings = _fake_bindings()
         bindings["ISAAC_EXECUTION_JOURNAL"] = _FakeJournalNamespace()
