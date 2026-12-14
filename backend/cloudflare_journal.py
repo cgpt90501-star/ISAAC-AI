@@ -170,7 +170,8 @@ class IsaacExecutionJournal(DurableObject):
             )
             if (not isinstance(gates, dict)
                     or any(gates.get(name) is not True for name in required)
-                    or not any(item.get("action") == "open" and item.get("passed") is True\n                                   for item in recorded.get("PREFLIGHT_RESULT", []))):
+                    or not any(item.get("action") == "open" and item.get("passed") is True
+                                   for item in recorded.get("PREFLIGHT_RESULT", []))):
                 raise ValueError("Every preflight gate and a durable passing result are required.")
         if target_state == "BROKER_CONFIRMED":
             position_id = proof.get("position_id")
