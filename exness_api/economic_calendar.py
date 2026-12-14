@@ -6,7 +6,6 @@ The normalized payload contract is documented in this module's docstring.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 
 CURRENCIES = {"EUR", "USD"}
 IMPACTS = {"low", "medium", "high"}
@@ -76,7 +75,8 @@ def validate_calendar_clearance(payload, *, now_ms, expected_source,
         scheduled = _timestamp_ms(event.get("scheduled_at_ms"), "event time")
         title = event.get("title")
         if (not isinstance(event_id, str) or not event_id.strip() or len(event_id) > 128
-                or event_id in seen or currency not in {"EUR", "USD"}
+                or event_id in seen or not isinstance(currency, str)
+                or len(currency) != 3 or not currency.isalpha() or currency != currency.upper()
                 or impact not in IMPACTS or not isinstance(title, str)
                 or not title.strip() or len(title) > 256):
             raise CalendarEvidenceError("Economic calendar event fields are invalid or duplicated.")
