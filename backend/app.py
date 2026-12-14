@@ -15,7 +15,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from backend.config import BackendConfig
-from backend.calendar_client import CalendarProviderError, TrustedEconomicCalendar
+from backend.calendar_client import (\n    CalendarProviderError, PublicEconomicCalendar, PUBLIC_CALENDAR_SOURCE,\n    TrustedEconomicCalendar,\n)
 from exness_api.async_market_data import AsyncExnessMarketData
 from exness_api.async_read_only_client import AsyncExnessReadOnlyClient
 from exness_api.market_data import MarketDataValidationError
@@ -145,10 +145,20 @@ def _market_data_client(config: BackendConfig) -> AsyncExnessMarketData:
     return AsyncExnessMarketData(_read_only_client(config))
 
 
-def _calendar_gate(request: Request) -> TrustedEconomicCalendar:
+def _calendar_gate(request: Request):
     env = _request_environment(request)
     if not isinstance(env, dict):
-        raise HTTPException(status_code=503, detail="Economic calendar is not configured.")
+        raise HTTPException(status_code=503, detail="Backend environment is unavailable.")
+    configured = [bool(env.get(name)) for name in _CALENDAR_NAMES]
+    if not any(configured):
+        # No paid calendar credentials are required. The built-in public feed
+        # has no API key; its own freshness and corroboration checks fail closed.
+        return PublicEconomicCalendar()
+    if not all(configured):
+        raise HTTPException(
+            status_code=503,
+            detail="Custom economic calendar configuration is incomplete.",
+        )
     try:
         return TrustedEconomicCalendar(
             url=env.get("ECONOMIC_CALENDAR_URL"),
@@ -158,7 +168,7 @@ def _calendar_gate(request: Request) -> TrustedEconomicCalendar:
     except CalendarProviderError:
         raise HTTPException(
             status_code=503,
-            detail="Economic calendar provider configuration is incomplete.",
+            detail="Economic calendar provider configuration is invalid.",
         ) from None
 
 
@@ -207,7 +217,14 @@ async def status(
     config = _require_config(request, authorization)
     journal_ready = await _journal_ready(request)
     env = _request_environment(request) or {}
-    calendar_configured = all(env.get(name) for name in _CALENDAR_NAMES)
+    custom_calendar_configured = all(env.get(name) for name in _CALENDAR_NAMES)
+    calendar_configured = custom_calendar_configured or not any(
+        env.get(name) for name in _CALENDAR_NAMES
+    )
+    calendar_source = (
+        env.get("ECONOMIC_CALENDAR_SOURCE")
+        if custom_calendar_configured else PUBLIC_CALENDAR_SOURCE
+    )
     return {
         "service": "ISAAC-AI",
         "backend_configured": True,
@@ -216,6 +233,7 @@ async def status(
         "market_data_ready": False,
         "news_clearance_ready": False,
         "economic_calendar_provider_configured": calendar_configured,
+        "economic_calendar_source": calendar_source if calendar_configured else None,
         "execution_preflight_ready": False,
         "automated_trading_enabled": False,
         "durable_journal_ready": journal_ready,
