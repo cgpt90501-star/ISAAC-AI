@@ -132,6 +132,34 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(proxy.destroyed for proxy in proxies))
         self.assertFalse(self.stream.ready_for_strategy)
 
+    async def test_reconnect_requires_fresh_snapshot_and_reconciliation(self):
+        await self.stream.connect_events(("transactions", "account_state"))
+        await self.stream.close()
+        snapshot = {
+            "event_type": "trading_state_snapshot",
+            "payload": {"orders": [], "positions": [], "account_state": {}},
+        }
+        self.socket.emit("message", json.dumps(snapshot))
+        restored = await self.stream.reconnect_events(
+            reconcile=lambda state: state["event_type"] == "trading_state_snapshot",
+            attempts=1,
+        )
+        self.assertEqual(restored["event_type"], "trading_state_snapshot")
+        self.assertTrue(self.stream.ready_for_strategy)
+
+    async def test_reconnect_without_journal_approval_stays_blocked(self):
+        await self.stream.connect_events(("transactions",))
+        await self.stream.close()
+        self.socket.emit("message", json.dumps({
+            "event_type": "trading_state_snapshot",
+            "payload": {"orders": [], "positions": [], "account_state": {}},
+        }))
+        with self.assertRaises(CloudflareStreamError):
+            await self.stream.reconnect_events(
+                reconcile=lambda _state: False, attempts=1,
+            )
+        self.assertFalse(self.stream.ready_for_strategy)
+
     async def test_invalid_subscription_is_rejected_before_network(self):
         with self.assertRaises(CloudflareStreamError):
             await self.stream.connect_ticks(("EUR/USD",))
