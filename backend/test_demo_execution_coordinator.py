@@ -30,7 +30,9 @@ class FakeJournal:
         return {"recorded": True}
 
     async def get_intent(self, intent_id):
-        return {"state": self.state, "events": [\n            {"event_type": name, "payload": payload} for name, payload in self.events\n        ]}
+        return {"state": self.state, "events": [
+            {"event_type": name, "payload": payload} for name, payload in self.events
+        ]}
 
 
 class FakeTradingClient:
