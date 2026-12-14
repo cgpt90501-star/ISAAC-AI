@@ -37,6 +37,16 @@ class _FakeMarketData:
             "volume": 12,
         }]
 
+    async def read_instrument_conditions(self, instrument):
+        return {
+            "instrument": instrument,
+            "point_digits": 5,
+            "trade_mode": "enabled",
+            "volume_min": "0.01",
+            "volume_max": "50",
+            "volume_step": "0.01",
+        }
+
 
 class BackendReadOnlyRouteTests(unittest.TestCase):
     def setUp(self):
@@ -145,6 +155,29 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         self.assertEqual(denied.status_code, 401)
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(allowed.json()["instruments"], ["EURUSD", "GBPUSD"])
+        self.assertEqual(make_client.call_count, 1)
+
+    def test_instrument_conditions_route_is_authenticated_and_read_only(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(
+                backend_module, "_market_data_client",
+                return_value=_FakeMarketData(),
+            ) as make_client,
+        ):
+            denied = self.request("GET", "/v1/market-data/instruments/EURUSD/conditions")
+            allowed = self.request(
+                "GET", "/v1/market-data/instruments/EURUSD/conditions",
+                headers=headers,
+            )
+
+        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(allowed.status_code, 200)
+        payload = allowed.json()
+        self.assertEqual(payload["instrument"], "EURUSD")
+        self.assertEqual(payload["source"], "EXNESS_SIGNED_READ_ONLY")
+        self.assertEqual(payload["conditions"]["volume_step"], "0.01")
         self.assertEqual(make_client.call_count, 1)
 
     def test_candles_route_validates_and_returns_broker_source(self):
