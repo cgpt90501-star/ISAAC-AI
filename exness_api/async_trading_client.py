@@ -151,7 +151,7 @@ class AsyncExnessTradingClient:
                 raise ValueError("A fresh entry price and protective SL/TP prices are mandatory.")
         deviation = intent.get("deviation")
         if (not isinstance(deviation, str)
-                or not re.fullmatch(r"^[0-9]+(?:\\.[0-9]+)?$", deviation)):
+                or not re.fullmatch(r"^[0-9]+(?:\.[0-9]+)?$", deviation)):
             raise ValueError("A non-negative maximum execution deviation in points is mandatory.")
 
         conditions = await AsyncExnessMarketData(self.client).read_instrument_conditions("EURUSD")
