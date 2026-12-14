@@ -31,9 +31,11 @@ def _snapshot_payload(response):
     if not isinstance(payload, dict):
         raise BrokerReconciliationError("Broker trading snapshot payload is missing.")
     positions, orders = payload.get("positions"), payload.get("orders")
+    account_state = payload.get("account_state")
     if (not isinstance(positions, list) or any(not isinstance(x, dict) for x in positions)
-            or not isinstance(orders, list) or any(not isinstance(x, dict) for x in orders)):
-        raise BrokerReconciliationError("Broker snapshot orders or positions are malformed.")
+            or not isinstance(orders, list) or any(not isinstance(x, dict) for x in orders)
+            or not isinstance(account_state, dict)):
+        raise BrokerReconciliationError("Broker snapshot orders, positions or account state are malformed.")
     return positions, orders
 
 
