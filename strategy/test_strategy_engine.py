@@ -64,6 +64,54 @@ class StrategyEngineTests(unittest.TestCase):
         self.assertIsNone(_ema([1.0], 200))
         self.assertIsNone(_rsi([1.0] * 14, 14))
 
+    def test_exness_iso_time_and_nested_bid_candles_are_normalized(self):
+        from datetime import datetime, timedelta, timezone
+        from strategy_engine import derive_strategy_context
+        base = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+        def candles(count, offset=0):
+            rows = []
+            for i in range(count):
+                close = 1.0 + offset + i * 0.00001
+                rows.append({
+                    "time": (base + timedelta(seconds=i)).isoformat().replace("+00:00", "Z"),
+                    "bid": {"open": close - 0.00002, "high": close + 0.00005,
+                            "low": close - 0.00005, "close": close},
+                    "volume": 10,
+                })
+            return rows
+        snap = {"candles": candles(20), "candles_h1": candles(205, 0.01),
+                "candles_h4": candles(205, 0.02), "candles_closed": True,
+                "bid": 1.0001, "ask": 1.0002, "timestamp_ms": 1797242400000}
+        context = derive_strategy_context(snap)
+        self.assertIn("ema200_h1", context)
+
+    def test_news_clearance_requires_recent_explicit_source_evidence(self):
+        from strategy_engine import derive_strategy_context
+        def candles(count, offset=0):
+            rows = []
+            for i in range(count):
+                close = 1.0 + offset + i * 0.00001
+                rows.append({"time": 1700000000 + i * 60,
+                    "open": close - 0.00002, "high": close + 0.00005,
+                    "low": close - 0.00005, "close": close})
+            return rows
+        stamp = 1797242400000
+        snap = {"candles": candles(20), "candles_h1": candles(205, 0.01),
+                "candles_h4": candles(205, 0.02), "candles_closed": True,
+                "bid": 1.0001, "ask": 1.0002, "timestamp_ms": stamp}
+        self.assertFalse(derive_strategy_context(snap)["news_clear"])
+        allowed = derive_strategy_context(
+            snap, news_clearance={"status": "clear", "source": "configured-calendar",
+                                  "checked_at_ms": stamp - 60_000},
+            execution_price_valid=True,
+        )
+        self.assertTrue(allowed["news_clear"])
+        self.assertTrue(allowed["execution_price_valid"])
+        stale = derive_strategy_context(
+            snap, news_clearance={"status": "clear", "source": "configured-calendar",
+                                  "checked_at_ms": stamp - 600_000},
+        )
+        self.assertFalse(stale["news_clear"])
     def test_approved_eat_sessions_use_server_timestamp_and_reject_boundaries_weekends(self):
         from datetime import datetime, timezone
         from strategy_engine import approved_eat_session

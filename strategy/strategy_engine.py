@@ -383,9 +383,45 @@ def approved_eat_session(timestamp_ms: int | None) -> bool:
     return london or new_york
 
 
-def derive_strategy_context(snapshot: dict) -> dict:
+def _normalize_broker_candles(raw: object) -> list[dict]:
+    from datetime import datetime, timezone
+    if not isinstance(raw, list):
+        return []
+    normalized = []
+    for candle in raw:
+        if not isinstance(candle, dict):
+            return []
+        stamp = candle.get('time')
+        if isinstance(stamp, str):
+            try:
+                parsed = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+                if parsed.tzinfo is None:
+                    return []
+                stamp_ms = int(parsed.astimezone(timezone.utc).timestamp() * 1000)
+            except (ValueError, OverflowError, OSError):
+                return []
+        elif isinstance(stamp, int) and not isinstance(stamp, bool) and stamp > 0:
+            stamp_ms = stamp
+        else:
+            return []
+        prices = candle.get('bid', candle)
+        if not isinstance(prices, dict):
+            return []
+        row = {'time': stamp_ms}
+        for field in ('open', 'high', 'low', 'close'):
+            value = prices.get(field)
+            if not _finite_number(value) or value <= 0:
+                return []
+            row[field] = float(value)
+        normalized.append(row)
+    return normalized
+
+
+def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = None, execution_price_valid: bool = False) -> dict:
     """Derive technical context from verified closed broker candles; external gates fail closed."""
-    m15, h1, h4 = snapshot.get("candles"), snapshot.get("candles_h1"), snapshot.get("candles_h4")
+    m15 = _normalize_broker_candles(snapshot.get("candles"))
+    h1 = _normalize_broker_candles(snapshot.get("candles_h1"))
+    h4 = _normalize_broker_candles(snapshot.get("candles_h4"))
     # Indicators are derived locally from broker candles. A caller must explicitly
     # attest that all supplied bars are closed; a forming candle can repaint a signal.
     if snapshot.get("candles_closed") is not True:
@@ -445,6 +481,17 @@ def derive_strategy_context(snapshot: dict) -> dict:
     retest = buy_retest or sell_retest
     if not retest: pattern = "NONE"
     ema50 = float(ema50_h1)
+    stamp = snapshot.get("timestamp_ms")
+    news_ok = (
+        isinstance(news_clearance, dict)
+        and news_clearance.get("status") == "clear"
+        and isinstance(news_clearance.get("source"), str)
+        and bool(news_clearance.get("source").strip())
+        and isinstance(news_clearance.get("checked_at_ms"), int)
+        and not isinstance(news_clearance.get("checked_at_ms"), bool)
+        and isinstance(stamp, int) and not isinstance(stamp, bool)
+        and 0 <= stamp - news_clearance["checked_at_ms"] <= 300_000
+    )
     return {
         "h1_close": float(h1[-1]["close"]), "h4_close": float(h4[-1]["close"]),
         "ema50_h1": ema50, "ema200_h1": float(ema200_h1),
@@ -455,6 +502,6 @@ def derive_strategy_context(snapshot: dict) -> dict:
         "distance_from_ema50_pips": abs(float(m15[-1]["close"]) - ema50) / PIP,
         "spread_pips": (float(snapshot["ask"]) - float(snapshot["bid"])) / PIP,
         # No DST-aware session feed, authenticated economic calendar, or broker preflight yet.
-        "session_allowed": approved_eat_session(snapshot.get("timestamp_ms")), "news_clear": False, "data_quality_ok": True,
-        "execution_price_valid": False,
+        "session_allowed": approved_eat_session(stamp), "news_clear": news_ok, "data_quality_ok": True,
+        "execution_price_valid": execution_price_valid is True,
     }
