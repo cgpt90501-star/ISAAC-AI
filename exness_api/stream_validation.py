@@ -59,6 +59,18 @@ def validate_tick(message: object, expected_instrument: str, *, now_ms: int | No
     return dict(message)
 
 
+def normalize_tick_quote(message: object, expected_instrument="EURUSD", *, now_ms=None) -> dict:
+    """Convert a fresh validated broker tick into the strategy's trusted quote shape."""
+    tick = validate_tick(message, expected_instrument, now_ms=now_ms)
+    timestamp_ms = int(_timestamp(tick["timestamp"]).timestamp() * 1000)
+    return {
+        "bid": tick["bid"],
+        "ask": tick["ask"],
+        "source": "EXNESS_SIGNED_TICKS",
+        "timestamp_ms": timestamp_ms,
+    }
+
+
 def validate_trading_state_snapshot(message: object) -> dict:
     """Validate the initial transaction-stream snapshot before reconciliation."""
     if not isinstance(message, dict) or message.get("event_type") != "trading_state_snapshot":
