@@ -187,12 +187,42 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
                 target > 0 and (target > entry if side == "buy" else target < entry if side == "sell" else False)
             )
 
-        gates["risk_limits_passed"] = (
-            isinstance(risk, dict) and risk.get("allowed") is True
+        risk_counts_ok = (
+            isinstance(risk, dict)
+            and all(isinstance(risk.get(name), int) and not isinstance(risk.get(name), bool)
+                    and risk.get(name) >= 0
+                    for name in ("trades_today", "daily_losses", "consecutive_losses"))
+            and risk.get("trades_today", 99) < 3
+            and risk.get("daily_losses", 99) < 2
+            and risk.get("consecutive_losses", 99) < 4
+        )
+        risk_percentages_ok = False
+        risk_pct = Decimal("NaN")
+        if isinstance(risk, dict):
+            daily_loss = _decimal(risk.get("daily_loss_pct"))
+            daily_profit = _decimal(risk.get("daily_profit_pct"))
+            weekly_loss = _decimal(risk.get("weekly_loss_pct"))
+            risk_pct = _decimal(risk.get("risk_pct"))
+            risk_percentages_ok = (
+                daily_loss >= 0 and daily_loss < 3
+                and daily_profit >= 0 and daily_profit < 4
+                and weekly_loss >= 0 and weekly_loss < 6
+                and risk_pct > 0 and risk_pct <= 1
+            )
+        risk_fresh = (
+            isinstance(risk, dict)
             and isinstance(risk.get("checked_at_ms"), int)
             and not isinstance(risk.get("checked_at_ms"), bool)
             and 0 < risk["checked_at_ms"] <= now
             and now - risk["checked_at_ms"] <= 10_000
+        )
+        gates["no_martingale"] = (
+            isinstance(risk, dict) and risk.get("martingale_detected") is False
+            and risk_pct.is_finite() and risk_pct <= 1
+        )
+        gates["risk_limits_passed"] = (
+            isinstance(risk, dict) and risk.get("allowed") is True
+            and risk_fresh and risk_counts_ok and risk_percentages_ok
         )
         gates["margin_sufficient"] = (
             isinstance(margin, dict) and margin.get("sufficient") is True
