@@ -211,14 +211,22 @@ class AsyncExnessTradingClient:
         # An accepted operation is not a confirmed fill.
         return result
 
-    async def read_operation_status(self, operation_id: str) -> dict:
+    async def read_operation_status(
+        self, operation_id: str, *, expected_client_request_id: str
+    ) -> dict:
         if not isinstance(operation_id, str) or not _ID.fullmatch(operation_id):
             raise ValueError("Operation ID must be a positive decimal identifier.")
+        if (not isinstance(expected_client_request_id, str)
+                or not _IDEMPOTENCY.fullmatch(expected_client_request_id)):
+            raise ValueError("Expected client request ID must be a valid idempotency key.")
         account = self.client.config.account_id
         result = await self._request_json(
             "GET", f"/v1/trading/accounts/{account}/operations/{operation_id}"
         )
         if (result.get("operation_id") != operation_id
+                or result.get("client_request_id") != expected_client_request_id
                 or result.get("status") not in {"pending", "confirmed", "rejected", "failed"}):
-            raise ExnessApiError("Exness operation status response is malformed.")
+            raise ExnessApiError(
+                "Exness operation status does not match the saved operation and request IDs."
+            )
         return result
