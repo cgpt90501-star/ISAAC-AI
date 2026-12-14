@@ -91,6 +91,13 @@ class PublicEconomicCalendarTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(CalendarProviderError):
                     normalize_public_calendar(_public_payload(**patch_values), now_ms=NOW)
 
+    def test_rejects_empty_public_feed(self):
+        payload = _public_payload()
+        payload["events"] = []
+        payload["count"] = 0
+        with self.assertRaises(CalendarProviderError):
+            normalize_public_calendar(payload, now_ms=NOW)
+
     def test_rejects_disagreeing_event_timestamps_and_duplicate_ids(self):
         payload = _public_payload()
         payload["events"][0]["time"] = _iso(NOW + 3 * 60 * 60 * 1000)
