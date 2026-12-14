@@ -9,6 +9,7 @@ import time
 from workers import DurableObject
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9._~-]{5,128}$")
+_POSITIVE_DECIMAL = re.compile(r"^[+]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)$")
 _EVENT_TYPES = {
     "ORDER_INTENT", "PREFLIGHT_RESULT", "BROKER_ACK", "BROKER_FILL",
     "PROTECTION_CONFIRMED", "POSITION_SNAPSHOT", "CLOSE_CONFIRMED",
@@ -97,6 +98,81 @@ class IsaacExecutionJournal(DurableObject):
         ).one()
         return {"created": cursor.rowsWritten == 1, "intent_id": row.intent_id,
                 "state": row.state, "account_mode": row.account_mode}
+
+    async def transition_intent(self, intent_id: str, target_state: str,
+                                evidence: dict | None = None):
+        """Advance an intent only when its durable broker and safety evidence exists."""
+        if not isinstance(intent_id, str) or not _IDENTIFIER.fullmatch(intent_id):
+            raise ValueError("Intent ID is invalid.")
+        allowed = {
+            "DISABLED": {"OBSERVING", "SAFE_PAUSE"},
+            "OBSERVING": {"SETUP_CANDIDATE", "DISABLED", "SAFE_PAUSE", "RECONCILIATION_REQUIRED"},
+            "SETUP_CANDIDATE": {"PREFLIGHT", "OBSERVING", "SAFE_PAUSE"},
+            "PREFLIGHT": {"ORDER_PENDING", "OBSERVING", "SAFE_PAUSE"},
+            "ORDER_PENDING": {"BROKER_CONFIRMED", "RECONCILIATION_REQUIRED", "SAFE_PAUSE"},
+            "BROKER_CONFIRMED": {"POSITION_MONITORING", "RECONCILIATION_REQUIRED", "SAFE_PAUSE"},
+            "POSITION_MONITORING": {"CLOSED", "RECONCILIATION_REQUIRED", "SAFE_PAUSE"},
+            "RECONCILIATION_REQUIRED": {"OBSERVING", "SAFE_PAUSE", "DISABLED"},
+            "SAFE_PAUSE": {"DISABLED", "RECONCILIATION_REQUIRED"},
+            "CLOSED": {"OBSERVING", "DISABLED"},
+        }
+        if target_state not in {state for targets in allowed.values() for state in targets}:
+            raise ValueError("Target lifecycle state is not permitted.")
+        evidence_json = _safe_payload(evidence or {})
+        proof = json.loads(evidence_json)
+        rows = self.sql.exec(
+            "SELECT state FROM execution_intents WHERE intent_id = ?", intent_id
+        ).toArray()
+        if not rows:
+            raise KeyError("Unknown execution intent.")
+        current = rows[0].state
+        if target_state not in allowed.get(current, set()):
+            raise ValueError("Execution lifecycle transition is not permitted.")
+
+        events = self.sql.exec(
+            "SELECT event_type, payload_json FROM execution_events WHERE intent_id = ?",
+            intent_id,
+        ).toArray()
+        recorded = {}
+        for event in events:
+            recorded.setdefault(event.event_type, []).append(json.loads(event.payload_json))
+
+        if target_state == "ORDER_PENDING":
+            gates = proof.get("gates")
+            required = (
+                "demo_account_verified", "account_permission_verified", "symbol_verified",
+                "market_data_fresh", "strategy_signal_valid", "news_and_session_clear",
+                "spread_within_limit", "price_within_slippage", "risk_limits_passed",
+                "volume_matches_broker_step", "margin_sufficient", "stop_loss_valid",
+                "take_profit_valid", "no_conflicting_open_position", "broker_state_reconciled",
+            )
+            if (not isinstance(gates, dict)
+                    or any(gates.get(name) is not True for name in required)
+                    or not any(item.get("passed") is True for item in recorded.get("PREFLIGHT_RESULT", []))):
+                raise ValueError("Every preflight gate and a durable passing result are required.")
+        if target_state == "BROKER_CONFIRMED":
+            position_id = proof.get("position_id")
+            volume = proof.get("filled_volume")
+            if (not recorded.get("BROKER_ACK") or not recorded.get("BROKER_FILL")
+                    or proof.get("fill_confirmed") is not True
+                    or not isinstance(position_id, str) or not _IDENTIFIER.fullmatch(position_id)
+                    or not isinstance(volume, str) or not _POSITIVE_DECIMAL.fullmatch(volume)):
+                raise ValueError("A broker ACK and independently confirmed fill are required.")
+        if target_state == "POSITION_MONITORING" and not recorded.get("PROTECTION_CONFIRMED"):
+            raise ValueError("Broker-confirmed protective SL and TP are required.")
+        if target_state == "CLOSED" and not recorded.get("CLOSE_CONFIRMED"):
+            raise ValueError("A broker-confirmed close event is required.")
+
+        now = time.time_ns() // 1_000_000
+        cursor = self.sql.exec(
+            """UPDATE execution_intents SET state = ?, updated_at_ms = ?
+               WHERE intent_id = ? AND state = ?""",
+            target_state, now, intent_id, current,
+        )
+        if cursor.rowsWritten != 1:
+            raise ValueError("Intent state changed concurrently; reload before retrying.")
+        return {"intent_id": intent_id, "previous_state": current,
+                "state": target_state, "updated": True}
 
     async def append_event(self, event_id: str, intent_id: str,
                            event_type: str, payload: dict):
