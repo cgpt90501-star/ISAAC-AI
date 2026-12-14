@@ -142,9 +142,17 @@ def _market_data_client(config: BackendConfig) -> AsyncExnessMarketData:
 
 
 async def _journal_ready(request: Request) -> bool:
-    """Probe the single account journal; missing bindings always fail closed."""
+    """Probe the account journal using either supported Worker env access path."""
+    # Python Workers expose bindings through workers.env. Some ASGI adapters
+    # also copy them into request.scope["env"]; support both consistently.
     env = request.scope.get("env")
-    namespace = getattr(env, "ISAAC_EXECUTION_JOURNAL", None) if env is not None else None
+    namespace = _binding_value(env, "ISAAC_EXECUTION_JOURNAL")
+    if namespace is None:
+        try:
+            from workers import env as worker_env
+        except (ImportError, AttributeError):
+            worker_env = None
+        namespace = _binding_value(worker_env, "ISAAC_EXECUTION_JOURNAL")
     if namespace is None:
         return False
     try:
