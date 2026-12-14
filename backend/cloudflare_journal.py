@@ -140,7 +140,7 @@ class IsaacExecutionJournal(DurableObject):
         evidence_json = _safe_payload(evidence or {})
         proof = json.loads(evidence_json)
         rows = self.sql.exec(
-            "SELECT state FROM execution_intents WHERE intent_id = ?", intent_id
+            "SELECT state, idempotency_key FROM execution_intents WHERE intent_id = ?", intent_id
         ).toArray()
         if not rows:
             raise KeyError("Unknown execution intent.")
@@ -172,15 +172,28 @@ class IsaacExecutionJournal(DurableObject):
         if target_state == "BROKER_CONFIRMED":
             position_id = proof.get("position_id")
             volume = proof.get("filled_volume")
+            operation_id = proof.get("operation_id")
+            client_request_id = proof.get("client_request_id")
+            expected_request_id = rows[0].idempotency_key
+            acknowledgements = recorded.get("BROKER_ACK", [])
+            matching_ack = any(
+                item.get("operation_id") == operation_id
+                and item.get("client_request_id") == expected_request_id
+                for item in acknowledgements
+            )
             fills = recorded.get("BROKER_FILL", [])
             matching_fill = any(
                 item.get("position_id") == position_id
                 and item.get("filled_volume") == volume
+                and item.get("operation_id") == operation_id
+                and item.get("client_request_id") == expected_request_id
                 and item.get("confirmed") is True
                 for item in fills
             )
-            if (not recorded.get("BROKER_ACK") or not matching_fill
+            if (not matching_ack or not matching_fill
                     or proof.get("fill_confirmed") is not True
+                    or client_request_id != expected_request_id
+                    or not isinstance(operation_id, str) or not _IDENTIFIER.fullmatch(operation_id)
                     or not isinstance(position_id, str) or not _IDENTIFIER.fullmatch(position_id)
                     or not isinstance(volume, str) or not _POSITIVE_DECIMAL.fullmatch(volume)):
                 raise ValueError("A matching broker ACK and independently confirmed fill are required.")

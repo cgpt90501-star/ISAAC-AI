@@ -161,6 +161,58 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Exception):
             await self._open()
 
+
+    async def test_modify_order_uses_signed_patch_and_requires_preflight(self):
+        result = await self.client.modify_order(
+            order_id="12345", idempotency_key="idem-12345",
+            stop_loss_price="1.08100",
+        )
+        self.assertEqual(result["status"], "accepted")
+        method, url, headers, body, timeout = self.transport.calls[-1]
+        self.assertEqual(method, "PATCH")
+        self.assertTrue(url.endswith("/orders/12345"))
+        self.assertEqual(json.loads(body)["stop_loss_price"], "1.08100")
+        self.assertEqual(headers["EXN-IDEMPOTENCY-KEY"], "idem-12345")
+
+    async def test_cancel_order_uses_signed_delete_and_close_only_account(self):
+        self.read.account["settings"]["account_status"] = "close_only"
+        result = await self.client.cancel_order(
+            order_id="12345", idempotency_key="idem-cancel-1",
+        )
+        self.assertEqual(result["status"], "accepted")
+        method, url, headers, body, timeout = self.transport.calls[-1]
+        self.assertEqual(method, "DELETE")
+        self.assertTrue(url.endswith("/orders/12345"))
+        self.assertIsNone(body)
+
+    async def test_close_position_supports_partial_close_and_requires_price_for_deviation(self):
+        result = await self.client.close_position(
+            position_id="12345", idempotency_key="idem-close-1",
+            volume="0.01", price="1.08500", deviation="2",
+        )
+        self.assertEqual(result["status"], "accepted")
+        method, url, headers, body, timeout = self.transport.calls[-1]
+        self.assertEqual(method, "DELETE")
+        self.assertIn("/positions/12345?", url)
+        self.assertIn("volume=0.01", url)
+        self.assertIn("price=1.08500", url)
+        self.assertIn("deviation=2", url)
+        self.assertIsNone(body)
+        with self.assertRaises(ValueError):
+            await self.client.close_position(
+                position_id="12345", idempotency_key="idem-close-2",
+                deviation="2",
+            )
+
+    async def test_modify_order_is_blocked_for_close_only_account(self):
+        self.read.account["settings"]["account_status"] = "close_only"
+        with self.assertRaises(AsyncTradingDisabled):
+            await self.client.modify_order(
+                order_id="12345", idempotency_key="idem-modify-1",
+                stop_loss_price="1.08100",
+            )
+        self.assertEqual(self.transport.calls, [])
+
     async def test_operation_status_is_signed_get_and_validated(self):
         self.transport.response = {
             "operation_id": "987654321",

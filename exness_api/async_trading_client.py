@@ -13,6 +13,7 @@ import json
 import re
 from decimal import Decimal, InvalidOperation
 from typing import Awaitable, Callable
+from urllib.parse import urlencode
 
 from exness_api.async_market_data import AsyncExnessMarketData
 from exness_api.read_only_client import ExnessApiError
@@ -71,8 +72,8 @@ class AsyncExnessTradingClient:
         if settings.get("trade_mode") != "enabled":
             raise AsyncTradingDisabled("Broker account trading is disabled.")
         status = settings.get("account_status")
-        if action == "open" and status != "active":
-            raise AsyncTradingDisabled("Broker account is not active for new positions.")
+        if action in {"open", "modify"} and status != "active":
+            raise AsyncTradingDisabled("Broker account is not active for opening or modifying trades.")
         if action in {"close", "cancel"} and status not in {"active", "close_only"}:
             raise AsyncTradingDisabled("Broker account status does not permit this action.")
 
@@ -209,6 +210,87 @@ class AsyncExnessTradingClient:
                 "Exness acknowledgement is malformed; reconcile before retrying."
             )
         # An accepted operation is not a confirmed fill.
+        return result
+
+    async def modify_order(
+        self, *, order_id: str, idempotency_key: str, price: str | None = None,
+        stop_loss_price: str | None = None, take_profit_price: str | None = None,
+        comment: str | None = None,
+    ) -> dict:
+        await self._assert_demo_account("modify")
+        if not isinstance(order_id, str) or not _ID.fullmatch(order_id):
+            raise ValueError("Order ID must be a positive decimal identifier.")
+        payload = {}
+        for key, value in (("price", price), ("stop_loss_price", stop_loss_price),
+                           ("take_profit_price", take_profit_price)):
+            if value is not None:
+                if not isinstance(value, str) or not _POSITIVE_DECIMAL.fullmatch(value):
+                    raise ValueError(f"{key} must be a positive decimal string.")
+                payload[key] = value
+        if comment is not None:
+            if not isinstance(comment, str) or len(comment) > 64:
+                raise ValueError("Comment is invalid.")
+            payload["comment"] = comment
+        if not any(key in payload for key in ("price", "stop_loss_price", "take_profit_price")):
+            raise ValueError("At least one order price or protective level must be supplied.")
+        await self._assert_preflight({"action": "modify_order", "order_id": order_id, **payload})
+        account = self.client.config.account_id
+        result = await self._request_json(
+            "PATCH", f"/v1/trading/accounts/{account}/orders/{order_id}",
+            payload=payload, idempotency_key=idempotency_key,
+        )
+        return self._validate_ack(result, idempotency_key)
+
+    async def cancel_order(self, *, order_id: str, idempotency_key: str) -> dict:
+        await self._assert_demo_account("cancel")
+        if not isinstance(order_id, str) or not _ID.fullmatch(order_id):
+            raise ValueError("Order ID must be a positive decimal identifier.")
+        await self._assert_preflight({"action": "cancel_order", "order_id": order_id})
+        account = self.client.config.account_id
+        result = await self._request_json(
+            "DELETE", f"/v1/trading/accounts/{account}/orders/{order_id}",
+            idempotency_key=idempotency_key,
+        )
+        return self._validate_ack(result, idempotency_key)
+
+    async def close_position(
+        self, *, position_id: str, idempotency_key: str, volume: str | None = None,
+        price: str | None = None, deviation: str | None = None,
+    ) -> dict:
+        await self._assert_demo_account("close")
+        if not isinstance(position_id, str) or not _ID.fullmatch(position_id):
+            raise ValueError("Position ID must be a positive decimal identifier.")
+        query = {}
+        if volume is not None:
+            if not isinstance(volume, str) or not _POSITIVE_DECIMAL.fullmatch(volume):
+                raise ValueError("Partial close volume must be a positive decimal string.")
+            query["volume"] = volume
+        if price is not None:
+            if not isinstance(price, str) or not _POSITIVE_DECIMAL.fullmatch(price):
+                raise ValueError("Close price is invalid.")
+            query["price"] = price
+        if deviation is not None:
+            if not isinstance(deviation, str) or not re.fullmatch(r"^[+-]?[0-9]+(?:\.[0-9]+)?$", deviation):
+                raise ValueError("Deviation is invalid.")
+            if price is None:
+                raise ValueError("Deviation is only valid when a requested close price is supplied.")
+            query["deviation"] = deviation
+        suffix = "?" + urlencode(query) if query else ""
+        await self._assert_preflight({"action": "close_position", "position_id": position_id, **query})
+        account = self.client.config.account_id
+        result = await self._request_json(
+            "DELETE", f"/v1/trading/accounts/{account}/positions/{position_id}{suffix}",
+            idempotency_key=idempotency_key,
+        )
+        return self._validate_ack(result, idempotency_key)
+
+    @staticmethod
+    def _validate_ack(result: dict, idempotency_key: str) -> dict:
+        operation_id = result.get("operation_id")
+        if (not isinstance(operation_id, str) or not _ID.fullmatch(operation_id)
+                or result.get("status") != "accepted"
+                or result.get("client_request_id") != idempotency_key):
+            raise ExnessApiError("Exness trading acknowledgement is malformed; reconcile before retrying.")
         return result
 
     async def read_operation_status(
