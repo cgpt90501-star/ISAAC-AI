@@ -5,6 +5,9 @@ FastAPI ASGI app. They do not start the Cloudflare runtime or contact Exness.
 """
 import asyncio
 import unittest
+import sys
+from types import ModuleType
+from unittest.mock import patch
 
 import httpx
 from cryptography.hazmat.primitives import serialization
@@ -92,6 +95,16 @@ class CloudflareAsgiBindingSmokeTests(unittest.TestCase):
         self.assertFalse(payload["market_data_ready"])
         self.assertFalse(payload["automated_trading_enabled"])
         self.assertNotIn("UNRELATED_SECRET", response.text)
+        self.assertNotIn("fake-api-key", response.text)
+        self.assertNotIn(TOKEN, response.text)
+
+    def test_health_reads_global_python_worker_env_when_scope_env_is_empty(self):
+        fake_worker_module = ModuleType("workers")
+        fake_worker_module.env = type("GlobalEnv", (), _fake_bindings())()
+        with patch.dict(sys.modules, {"workers": fake_worker_module}):
+            response = self.request("GET", "/health", {})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "configured")
         self.assertNotIn("fake-api-key", response.text)
         self.assertNotIn(TOKEN, response.text)
 
