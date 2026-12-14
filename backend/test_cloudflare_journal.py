@@ -5,6 +5,19 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+# The backend unit-test job intentionally installs only FastAPI/crypto dependencies.
+# Stub the Durable Object base class so journal logic can be tested with SQLite locally.
+import sys
+import types
+
+if "workers" not in sys.modules:
+    workers_stub = types.ModuleType("workers")
+    class _DurableObject:
+        def __init__(self, ctx, env):
+            pass
+    workers_stub.DurableObject = _DurableObject
+    sys.modules["workers"] = workers_stub
+
 from backend.cloudflare_journal import IsaacExecutionJournal
 
 
