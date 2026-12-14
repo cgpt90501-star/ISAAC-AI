@@ -213,20 +213,21 @@ async def verify_demo_account(
             status_code=502,
             detail="Exness account identity could not be verified.",
         )
-    # Exness account-details responses do not document a Real/Demo account
-    # type field. If a future response supplies an explicit is_demo flag,
-    # reject an explicit non-demo value. Otherwise DEMO status comes only
-    # from the operator-confirmed EXN_DEMO_ACCOUNT_ID allowlist validated
-    # by BackendConfig; do not misrepresent it as broker-reported evidence.
-    if account.get("is_demo") is False:
+    # The current Exness Trader API account schema requires is_demo.
+    # Never substitute an operator allowlist for broker-confirmed DEMO mode.
+    if account.get("is_demo") is not True:
         raise HTTPException(
-            status_code=403,
-            detail="The broker explicitly reported a non-DEMO account.",
+            status_code=403 if account.get("is_demo") is False else 502,
+            detail=(
+                "The broker explicitly reported a non-DEMO account."
+                if account.get("is_demo") is False
+                else "The broker did not confirm DEMO account mode."
+            ),
         )
     return {
         "account_verified": True,
         "account_mode": "DEMO",
-        "demo_mode_evidence": "OPERATOR_CONFIRMED_ACCOUNT_ID_ALLOWLIST",
+        "demo_mode_evidence": "EXNESS_BROKER_CONFIRMED_IS_DEMO",
         "broker_account_identity_verified": True,
         "account_id": config.exness.account_id,
         "source": "EXNESS_SIGNED_READ_ONLY",
