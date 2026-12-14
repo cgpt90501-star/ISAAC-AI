@@ -164,6 +164,7 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_operation_status_is_signed_get_and_validated(self):
         self.transport.response = {
             "operation_id": "987654321",
+            "client_request_id": "idem-12345",
             "status": "confirmed",
         }
         result = await self.client.read_operation_status(
