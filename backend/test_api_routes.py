@@ -18,6 +18,13 @@ class _FakeAccountClient:
     async def read_account(self):
         return {"account_id": "123456789", "is_demo": True, "currency": "USD"}
 
+    async def read_trading_snapshot(self):
+        return {
+            "open_orders": [],
+            "open_positions": [{"position_id": "p-1", "instrument": "EURUSD"}],
+            "account_state": {"balance": "10.00"},
+        }
+
 
 class _FakeMarketData:
     async def read_instruments(self):
@@ -105,6 +112,21 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
             self.assertNotIn("currency", response.text)
             if expected == 502:
                 self.assertIn("did not confirm DEMO", response.text)
+
+    def test_trading_snapshot_requires_auth_and_returns_broker_snapshot(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(backend_module, "_read_only_client", return_value=_FakeAccountClient()),
+        ):
+            denied = self.request("GET", "/v1/trading/snapshot")
+            allowed = self.request("GET", "/v1/trading/snapshot", headers=headers)
+
+        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(allowed.status_code, 200)
+        payload = allowed.json()
+        self.assertEqual(payload["source"], "EXNESS_SIGNED_READ_ONLY")
+        self.assertEqual(payload["snapshot"]["open_positions"][0]["instrument"], "EURUSD")
 
     def test_instruments_route_returns_only_authenticated_read_only_data(self):
         with (
