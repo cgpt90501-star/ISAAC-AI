@@ -102,7 +102,7 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
         await self.stream.connect_events(("transactions", "account_state"))
         snapshot = {
             "event_type": "trading_state_snapshot",
-            "payload": {"orders": [], "positions": [], "account_state": {}},
+            "payload": {"orders": [], "positions": [], "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"}},
         }
         self.socket.emit("message", json.dumps(snapshot))
         await self.stream.receive_event()
@@ -160,7 +160,7 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
         await self.stream.close()
         snapshot = {
             "event_type": "trading_state_snapshot",
-            "payload": {"orders": [], "positions": [], "account_state": {}},
+            "payload": {"orders": [], "positions": [], "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"}},
         }
         async def emit_after_reconnect():
             while "message" not in self.socket.listeners:
@@ -181,7 +181,7 @@ class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
         await self.stream.close()
         snapshot = {
             "event_type": "trading_state_snapshot",
-            "payload": {"orders": [], "positions": [], "account_state": {}},
+            "payload": {"orders": [], "positions": [], "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"}},
         }
 
         async def emit_after_reconnect():
