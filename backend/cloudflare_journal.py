@@ -360,8 +360,9 @@ class IsaacExecutionJournal(DurableObject):
         """Persist broker-confirmed equity anchors and the all-time equity peak."""
         if not isinstance(snapshot_id, str) or not _IDENTIFIER.fullmatch(snapshot_id):
             raise ValueError("Risk snapshot ID is invalid.")
-        if not isinstance(timestamp_ms, int) or isinstance(timestamp_ms, bool) or timestamp_ms <= 0:
-            raise ValueError("Risk snapshot timestamp is invalid.")
+        if (not isinstance(timestamp_ms, int) or isinstance(timestamp_ms, bool)
+                or timestamp_ms <= 0 or timestamp_ms > time.time_ns() // 1_000_000):
+            raise ValueError("Risk snapshot timestamp is invalid or future-dated.")
         balance_text, _ = self._risk_decimal(balance, "Balance")
         equity_text, equity_value = self._risk_decimal(equity, "Equity")
         day_key, week_key = self._risk_period_keys(timestamp_ms)
@@ -412,8 +413,9 @@ class IsaacExecutionJournal(DurableObject):
         """Count a confirmed broker position exactly once using its position ID."""
         if not isinstance(trade_id, str) or not _IDENTIFIER.fullmatch(trade_id):
             raise ValueError("Risk trade ID is invalid.")
-        if not isinstance(opened_at_ms, int) or isinstance(opened_at_ms, bool) or opened_at_ms <= 0:
-            raise ValueError("Trade opening timestamp is invalid.")
+        if (not isinstance(opened_at_ms, int) or isinstance(opened_at_ms, bool)
+                or opened_at_ms <= 0 or opened_at_ms > time.time_ns() // 1_000_000):
+            raise ValueError("Trade opening timestamp is invalid or future-dated.")
         day_key, _ = self._risk_period_keys(opened_at_ms)
         state = self.sql.exec(
             "SELECT day_key FROM risk_account_state WHERE singleton = 1"
@@ -440,8 +442,9 @@ class IsaacExecutionJournal(DurableObject):
         """Record only a broker-confirmed final net result; partial closes never count as trades."""
         if not isinstance(trade_id, str) or not _IDENTIFIER.fullmatch(trade_id):
             raise ValueError("Risk trade ID is invalid.")
-        if not isinstance(closed_at_ms, int) or isinstance(closed_at_ms, bool) or closed_at_ms <= 0:
-            raise ValueError("Trade closing timestamp is invalid.")
+        if (not isinstance(closed_at_ms, int) or isinstance(closed_at_ms, bool)
+                or closed_at_ms <= 0 or closed_at_ms > time.time_ns() // 1_000_000):
+            raise ValueError("Trade closing timestamp is invalid or future-dated.")
         from decimal import Decimal, InvalidOperation
         if isinstance(net_profit, bool) or not isinstance(net_profit, (str, int, float)):
             raise ValueError("Realized net profit must be a finite decimal.")

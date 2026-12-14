@@ -352,6 +352,25 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
             await self.journal.transition_intent("intent-001", "CLOSED")
 
 
+
+    async def test_durable_object_constructor_initializes_persistent_risk_tables(self):
+        from types import SimpleNamespace
+        sql = _Sql(Path(self.temp.name) / "constructed.sqlite")
+        journal = IsaacExecutionJournal(
+            SimpleNamespace(storage=SimpleNamespace(sql=sql)), {},
+        )
+        from datetime import datetime, timezone
+        stamp = int(datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        result = await journal.record_account_snapshot(
+            "snapshot-constructed", stamp, "100.00", "100.00",
+        )
+        self.assertTrue(result["recorded"])
+        state = await journal.get_risk_state(
+            now_ms=stamp + 1000, open_positions=0, martingale_detected=False,
+        )
+        self.assertTrue(state["allowed"])
+        sql.db.close()
+
     async def test_persistent_risk_ledger_survives_restart_and_deduplicates_events(self):
         from datetime import datetime, timezone
         stamp = int(datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)

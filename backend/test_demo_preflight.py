@@ -1,7 +1,8 @@
 import unittest
 
 from backend.demo_preflight import (
-    DemoPreflightError, TrustedDemoPreflight, build_demo_preflight,\n    build_demo_position_close_preflight, _REQUIRED_GATES,
+    DemoPreflightError, TrustedDemoPreflight, build_demo_preflight,
+    build_demo_position_close_preflight, _REQUIRED_GATES,
 )
 
 

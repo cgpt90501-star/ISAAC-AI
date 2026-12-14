@@ -271,6 +271,10 @@ class DemoExecutionCoordinator:
                     or not isinstance(evidence.get("gates"), dict)
                     or any(evidence["gates"].get(name) is not True for name in required)):
                 raise DemoExecutionBlocked("Partial-close preflight did not verify the 1:2 trigger, lot step and runner protection.")
+            await self.journal.append_event(
+                uuid.uuid4().hex, intent_id, "PREFLIGHT_RESULT",
+                {"action": "partial_close", "passed": True, "gates": evidence["gates"]},
+            )
             submitted = True
             ack = await self.trading_client.close_position(
                 position_id=position_id, volume=volume_text,

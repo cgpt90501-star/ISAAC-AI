@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import time
 import hashlib
-import hashlib
 from decimal import Decimal, InvalidOperation
 
 from exness_api.economic_calendar import CalendarEvidenceError, validate_calendar_clearance
@@ -451,15 +450,25 @@ class TrustedDemoPreflight:
             if hasattr(evidence, "__await__"):
                 evidence = await evidence
             if isinstance(intent, dict) and intent.get("action") in {"close_position", "partial_close_position"}:
-                return build_demo_position_close_preflight(
+                result = build_demo_position_close_preflight(
                     evidence, intent, expected_account_id=self.expected_account_id,
                     now_ms=self.clock_ms(),
                 )
-            if isinstance(intent, dict) and intent.get("action") in {"close_position", "partial_close_position"}:
-                return build_demo_position_close_preflight(
-                    evidence, intent, expected_account_id=self.expected_account_id,
-                    now_ms=self.clock_ms(),
-                )
+                if result.get("passed") is True:
+                    snapshot_response = evidence.get("snapshot")
+                    snapshot = snapshot_response.get("snapshot") if isinstance(snapshot_response, dict) else None
+                    account_state = snapshot.get("account_state") if isinstance(snapshot, dict) else None
+                    snapshot_at = snapshot_response.get("checked_at_ms") if isinstance(snapshot_response, dict) else None
+                    if not isinstance(account_state, dict) or not isinstance(snapshot_at, int):
+                        raise DemoPreflightError("Fresh account equity is required to preserve risk history.")
+                    balance, equity = account_state.get("balance"), account_state.get("equity")
+                    digest = hashlib.sha256(
+                        f"{snapshot_at}|{balance}|{equity}".encode("utf-8")
+                    ).hexdigest()[:16]
+                    await self.risk_ledger.record_account_snapshot(
+                        f"risk-{snapshot_at}-{digest}", snapshot_at, balance, equity,
+                    )
+                return result
             snapshot_response = evidence.get("snapshot") if isinstance(evidence, dict) else None
             snapshot = snapshot_response.get("snapshot") if isinstance(snapshot_response, dict) else None
             account_state = snapshot.get("account_state") if isinstance(snapshot, dict) else None
