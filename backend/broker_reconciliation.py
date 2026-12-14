@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import time
 from decimal import Decimal, InvalidOperation
 
 
@@ -130,7 +131,7 @@ class ExnessBrokerSnapshotVerifier:
         if not callable(getattr(read_only_client, "read_trading_snapshot", None)):
             raise ValueError("A signed Exness read-only trading snapshot client is required.")
         self.read_only_client = read_only_client
-        self.clock_ms = clock_ms or (lambda: __import__("time").time_ns() // 1_000_000)
+        self.clock_ms = clock_ms or (lambda: time.time_ns() // 1_000_000)
 
     async def _read(self):
         snapshot = await self.read_only_client.read_trading_snapshot()
