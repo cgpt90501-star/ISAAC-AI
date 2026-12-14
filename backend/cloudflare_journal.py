@@ -15,7 +15,7 @@ _CLOSE_GATES = ("demo_account_verified", "account_permission_verified", "symbol_
                 "position_verified")
 _EVENT_TYPES = {
     "ORDER_INTENT", "PREFLIGHT_RESULT", "BROKER_ACK", "BROKER_FILL",
-    "PROTECTION_CONFIRMED", "POSITION_SNAPSHOT", "CLOSE_CONFIRMED",
+    "PROTECTION_CONFIRMED", "POSITION_SNAPSHOT", "CLOSE_CONFIRMED", "PARTIAL_CLOSE_CONFIRMED",
     "RECONCILIATION", "SAFE_PAUSE",
 }
 _FORBIDDEN_KEY_FRAGMENTS = (
@@ -83,6 +83,30 @@ class IsaacExecutionJournal(DurableObject):
             ON execution_events(intent_id, sequence)
         """)
 
+
+        self.sql.exec("""
+            CREATE TABLE IF NOT EXISTS risk_account_state (
+                singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+                day_key TEXT NOT NULL, week_key TEXT NOT NULL,
+                day_start_equity TEXT NOT NULL, week_start_equity TEXT NOT NULL,
+                peak_equity TEXT NOT NULL, balance TEXT NOT NULL, equity TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            )
+        """)
+        self.sql.exec("""
+            CREATE TABLE IF NOT EXISTS risk_account_snapshots (
+                snapshot_id TEXT PRIMARY KEY, timestamp_ms INTEGER NOT NULL,
+                balance TEXT NOT NULL, equity TEXT NOT NULL
+            )
+        """)
+        self.sql.exec("""
+            CREATE TABLE IF NOT EXISTS risk_trade_ledger (
+                trade_id TEXT PRIMARY KEY, opened_at_ms INTEGER NOT NULL,
+                opened_day_key TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('OPEN', 'CLOSED')),
+                closed_at_ms INTEGER, net_profit TEXT
+            )
+        """)
     async def health(self):
         row = self.sql.exec("SELECT 1 AS ready").one()
         return {"ready": row.ready == 1, "storage": "SQLITE", "mode": "DEMO_ONLY"}

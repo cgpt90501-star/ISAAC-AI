@@ -1,7 +1,7 @@
 import unittest
 
 from backend.demo_preflight import (
-    DemoPreflightError, TrustedDemoPreflight, build_demo_preflight, _REQUIRED_GATES,
+    DemoPreflightError, TrustedDemoPreflight, build_demo_preflight,\n    build_demo_position_close_preflight, _REQUIRED_GATES,
 )
 
 
@@ -67,10 +67,22 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_async_preflight_adapter_fetches_evidence_and_fails_closed(self):
+        now = self.NOW
+        class RiskLedger:
+            async def record_account_snapshot(self, *_args):
+                return {"recorded": True}
+            async def get_risk_state(self, **_kwargs):
+                return {"allowed": True, "checked_at_ms": now,
+                        "trades_today": 1, "daily_losses": 0,
+                        "consecutive_losses": 0, "daily_loss_pct": "0",
+                        "daily_profit_pct": "0", "weekly_loss_pct": "0",
+                        "risk_pct": 1.0, "martingale_detected": False}
+        ledger = RiskLedger()
         provider = TrustedDemoPreflight(
             lambda _intent: self.evidence(),
             expected_account_id="123456789",
             expected_news_source="trusted-calendar",
+            risk_ledger=ledger,
             clock_ms=lambda: self.NOW,
         )
         result = await provider({"side": "buy"})
@@ -82,6 +94,7 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
         unavailable = TrustedDemoPreflight(
             broken, expected_account_id="123456789",
             expected_news_source="trusted-calendar",
+            risk_ledger=ledger,
             clock_ms=lambda: self.NOW,
         )
         with self.assertRaises(DemoPreflightError):
@@ -144,6 +157,47 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
         evidence = self.evidence()
         evidence["intent"]["price"] = "1.08600"
         self.assertFalse(self.evaluate(evidence)["passed"])
+
+
+    def test_partial_close_preflight_requires_reached_1_to_2_target_and_valid_runner_volume(self):
+        evidence = self.evidence()
+        evidence["instrument_conditions"].update({
+            "volume_min": "0.001", "volume_step": "0.001",
+        })
+        evidence["quote"].update({"bid": 1.08770, "ask": 1.08790})
+        evidence["snapshot"]["snapshot"]["positions"] = [{
+            "position_id": "20001", "instrument": "EURUSD", "direction": "buy",
+            "volume": "0.010", "state": "open",
+            "stop_loss_price": "1.08400", "take_profit_price": "1.09000",
+        }]
+        intent = {
+            "action": "partial_close_position", "position_id": "20001",
+            "volume": "0.005", "price": "1.08770", "deviation": "0",
+            "target_1": "1.08760", "runner_target_2": "1.09000",
+            "expected_remaining_volume": "0.005",
+        }
+        result = build_demo_position_close_preflight(
+            evidence, intent, expected_account_id="123456789", now_ms=self.NOW,
+        )
+        self.assertTrue(result["passed"])
+        self.assertTrue(result["gates"]["partial_target_reached"])
+        self.assertTrue(result["gates"]["partial_volume_valid"])
+        self.assertTrue(result["gates"]["runner_protection_verified"])
+
+        evidence["quote"].update({"bid": 1.08750, "ask": 1.08770})
+        missed = build_demo_position_close_preflight(
+            evidence, intent, expected_account_id="123456789", now_ms=self.NOW,
+        )
+        self.assertFalse(missed["passed"])
+        self.assertFalse(missed["gates"]["partial_target_reached"])
+
+        evidence["quote"].update({"bid": 1.08770, "ask": 1.08790})
+        bad_volume = {**intent, "volume": "0.0045", "expected_remaining_volume": "0.0055"}
+        invalid = build_demo_position_close_preflight(
+            evidence, bad_volume, expected_account_id="123456789", now_ms=self.NOW,
+        )
+        self.assertFalse(invalid["passed"])
+        self.assertFalse(invalid["gates"]["partial_volume_valid"])
 
     def test_broker_volume_step_and_strategy_plan_must_match(self):
         evidence = self.evidence()

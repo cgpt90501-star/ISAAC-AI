@@ -180,7 +180,8 @@ class DemoExecutionCoordinator:
             closed_at_ms = closed.get("closed_at_ms")
             if (isinstance(realized_profit, bool) or not isinstance(realized_profit, (str, int, float))
                     or not isinstance(closed_at_ms, int) or isinstance(closed_at_ms, bool)
-                    or closed_at_ms <= 0):
+                    or closed_at_ms <= 0
+                    or closed.get("realized_profit_scope") != "POSITION_LIFETIME_NET"):
                 raise DemoExecutionBlocked("Final broker snapshot lacks verified realized P&L for persistent risk recovery.")
             await self.journal.record_trade_outcome(position_id, closed_at_ms, realized_profit)
             await self.journal.transition_intent(intent_id, "CLOSED")
@@ -214,6 +215,7 @@ class DemoExecutionCoordinator:
         deviation_text = _decimal_text(deviation, allow_zero=True)
         if (not callable(self.preflight) or not callable(self.wait_for_transaction)
                 or not callable(self.verify_remaining)
+                or not callable(getattr(self.trading_client, "preflight", None))
                 or not callable(getattr(self.trading_client, "close_position", None))):
             raise DemoExecutionBlocked("Partial-close preflight, transaction waiter and remaining-position verifier are required.")
         submitted = False

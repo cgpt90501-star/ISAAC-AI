@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 import hashlib
+import hashlib
 from decimal import Decimal, InvalidOperation
 
 from exness_api.economic_calendar import CalendarEvidenceError, validate_calendar_clearance
@@ -148,6 +149,28 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
                     and _decimal(intent.get("take_profit_price")) == target_2
                     and abs(target_1_distance - risk_distance * 2) <= Decimal("0.00000001")
                     and abs(target_2_distance - risk_distance * 4) <= Decimal("0.00000001")
+                )
+            except (InvalidOperation, TypeError, ValueError):
+                targets_match = False
+        targets_match = False
+        if isinstance(plan, dict) and isinstance(intent, dict):
+            try:
+                entry_price = _decimal(intent.get("price"))
+                stop_price = _decimal(intent.get("stop_loss_price"))
+                target_1 = _decimal(plan.get("take_profit_1"))
+                target_2 = _decimal(plan.get("take_profit_2"))
+                risk_distance = abs(entry_price - stop_price)
+                correct_direction = (
+                    stop_price < entry_price < target_1 < target_2
+                    if intent.get("side") == "buy" else
+                    target_2 < target_1 < entry_price < stop_price
+                    if intent.get("side") == "sell" else False
+                )
+                targets_match = (
+                    risk_distance > 0 and correct_direction
+                    and _decimal(intent.get("take_profit_price")) == target_2
+                    and abs(abs(target_1 - entry_price) - risk_distance * 2) <= Decimal("0.00000001")
+                    and abs(abs(target_2 - entry_price) - risk_distance * 4) <= Decimal("0.00000001")
                 )
             except (InvalidOperation, TypeError, ValueError):
                 targets_match = False
@@ -406,16 +429,20 @@ class TrustedDemoPreflight:
     """Async coordinator callback around a trusted live-evidence provider."""
 
     def __init__(self, evidence_provider, *, expected_account_id,
-                 expected_news_source, clock_ms=None):
+                 expected_news_source, risk_ledger, clock_ms=None):
         if not callable(evidence_provider):
             raise ValueError("A trusted live evidence provider is required.")
         if not isinstance(expected_account_id, str) or not expected_account_id.isdigit():
             raise ValueError("A verified DEMO account ID is required.")
         if not isinstance(expected_news_source, str) or not expected_news_source.strip():
             raise ValueError("A configured economic-calendar source is required.")
+        if not all(callable(getattr(risk_ledger, name, None)) for name in
+                   ("record_account_snapshot", "get_risk_state")):
+            raise ValueError("A persistent Durable Object risk ledger is required.")
         self.evidence_provider = evidence_provider
         self.expected_account_id = expected_account_id
         self.expected_news_source = expected_news_source
+        self.risk_ledger = risk_ledger
         self.clock_ms = clock_ms or (lambda: time.time_ns() // 1_000_000)
 
     async def __call__(self, intent):
@@ -428,6 +455,43 @@ class TrustedDemoPreflight:
                     evidence, intent, expected_account_id=self.expected_account_id,
                     now_ms=self.clock_ms(),
                 )
+            if isinstance(intent, dict) and intent.get("action") in {"close_position", "partial_close_position"}:
+                return build_demo_position_close_preflight(
+                    evidence, intent, expected_account_id=self.expected_account_id,
+                    now_ms=self.clock_ms(),
+                )
+            snapshot_response = evidence.get("snapshot") if isinstance(evidence, dict) else None
+            snapshot = snapshot_response.get("snapshot") if isinstance(snapshot_response, dict) else None
+            account_state = snapshot.get("account_state") if isinstance(snapshot, dict) else None
+            positions = snapshot.get("positions") if isinstance(snapshot, dict) else None
+            snapshot_at = snapshot_response.get("checked_at_ms") if isinstance(snapshot_response, dict) else None
+            risk_input = evidence.get("risk") if isinstance(evidence, dict) else None
+            if (not isinstance(snapshot_response, dict)
+                    or snapshot_response.get("source") != "EXNESS_SIGNED_READ_ONLY"
+                    or not isinstance(snapshot_at, int) or isinstance(snapshot_at, bool)
+                    or not isinstance(account_state, dict) or not isinstance(positions, list)
+                    or not isinstance(risk_input, dict)
+                    or not isinstance(risk_input.get("martingale_detected"), bool)):
+                raise DemoPreflightError("Persistent risk recovery requires a fresh signed account snapshot and explicit martingale assessment.")
+            now = self.clock_ms()
+            balance = account_state.get("balance")
+            equity = account_state.get("equity")
+            digest = hashlib.sha256(
+                f"{snapshot_at}|{balance}|{equity}".encode("utf-8")
+            ).hexdigest()[:16]
+            await self.risk_ledger.record_account_snapshot(
+                f"risk-{snapshot_at}-{digest}", snapshot_at, balance, equity,
+            )
+            try:
+                risk_percent = float(risk_input.get("risk_pct", 1.0))
+            except (TypeError, ValueError):
+                raise DemoPreflightError("Configured risk percentage is invalid.") from None
+            risk_state = await self.risk_ledger.get_risk_state(
+                now_ms=now, open_positions=len(positions),
+                martingale_detected=risk_input["martingale_detected"],
+                risk_percent=risk_percent,
+            )
+            evidence["risk"] = risk_state
             return build_demo_preflight(
                 evidence,
                 expected_account_id=self.expected_account_id,
