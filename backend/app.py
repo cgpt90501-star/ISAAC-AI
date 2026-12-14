@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import hmac
 import os
+import time
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from backend.config import BackendConfig
+from backend.calendar_client import CalendarProviderError, TrustedEconomicCalendar
 from exness_api.async_market_data import AsyncExnessMarketData
 from exness_api.async_read_only_client import AsyncExnessReadOnlyClient
 from exness_api.market_data import MarketDataValidationError
@@ -36,6 +38,8 @@ _SECRET_NAMES = (
     "EXN_DEMO_ACCOUNT_ID",
     "EXN_DISCOVERY_BASE_URL",
 )
+
+_CALENDAR_NAMES = ("ECONOMIC_CALENDAR_URL", "ECONOMIC_CALENDAR_TOKEN", "ECONOMIC_CALENDAR_SOURCE")
 
 
 def _binding_value(bindings, name):
@@ -67,7 +71,7 @@ def _request_environment(request: Request) -> dict[str, str] | None:
     except (ImportError, AttributeError):
         worker_env = None
 
-    for name in _SECRET_NAMES:
+    for name in _SECRET_NAMES + _CALENDAR_NAMES:
         value = _binding_value(scope_bindings, name)
         if value is None or value == "":
             value = _binding_value(worker_env, name)
@@ -139,6 +143,23 @@ def _read_only_client(config: BackendConfig) -> AsyncExnessReadOnlyClient:
 
 def _market_data_client(config: BackendConfig) -> AsyncExnessMarketData:
     return AsyncExnessMarketData(_read_only_client(config))
+
+
+def _calendar_gate(request: Request) -> TrustedEconomicCalendar:
+    env = _request_environment(request)
+    if not isinstance(env, dict):
+        raise HTTPException(status_code=503, detail="Economic calendar is not configured.")
+    try:
+        return TrustedEconomicCalendar(
+            url=env.get("ECONOMIC_CALENDAR_URL"),
+            token=env.get("ECONOMIC_CALENDAR_TOKEN"),
+            source=env.get("ECONOMIC_CALENDAR_SOURCE"),
+        )
+    except CalendarProviderError:
+        raise HTTPException(
+            status_code=503,
+            detail="Economic calendar provider configuration is incomplete.",
+        ) from None
 
 
 async def _journal_ready(request: Request) -> bool:
@@ -259,6 +280,33 @@ async def read_trading_snapshot(
         raise HTTPException(
             status_code=502,
             detail="Exness trading snapshot is unavailable.",
+        ) from None
+
+
+@app.get("/v1/news/clearance", include_in_schema=False)
+async def read_news_clearance(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """Fetch and validate authenticated EUR/USD calendar data; never authorizes an order."""
+    _require_config(request, authorization)
+    gate = _calendar_gate(request)
+    try:
+        result = await gate.clearance(now_ms=time.time_ns() // 1_000_000)
+        return {
+            "status": result["status"],
+            "source": result["source"],
+            "checked_at_ms": result["checked_at_ms"],
+            "coverage_start_ms": result["coverage_start_ms"],
+            "coverage_end_ms": result["coverage_end_ms"],
+            "relevant_event_count": result["relevant_event_count"],
+            "blocking_events": result["blocking_events"],
+            "order_execution_enabled": False,
+        }
+    except CalendarProviderError:
+        raise HTTPException(
+            status_code=503,
+            detail="Economic calendar clearance is unavailable; no-trade required.",
         ) from None
 
 
