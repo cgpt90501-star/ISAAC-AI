@@ -69,13 +69,15 @@ class AsyncExnessTradingClient:
             raise AsyncTradingDisabled(
                 "Broker account identity, DEMO status or settings could not be verified."
             )
-        if settings.get("trade_mode") != "enabled":
-            raise AsyncTradingDisabled("Broker account trading is disabled.")
+        trade_mode = settings.get("trade_mode")
         status = settings.get("account_status")
-        if action in {"open", "modify"} and status != "active":
+        if action in {"open", "modify"} and (trade_mode != "enabled" or status != "active"):
             raise AsyncTradingDisabled("Broker account is not active for opening or modifying trades.")
-        if action in {"close", "cancel"} and status not in {"active", "close_only"}:
-            raise AsyncTradingDisabled("Broker account status does not permit this action.")
+        if action in {"close", "cancel"} and (
+            trade_mode not in {"enabled", "close_only"}
+            or status not in {"active", "close_only"}
+        ):
+            raise AsyncTradingDisabled("Broker account status does not permit this risk-reducing action.")
 
     async def _assert_preflight(self, intent: dict) -> None:
         if not callable(self.preflight):
@@ -178,6 +180,15 @@ class AsyncExnessTradingClient:
                 or (requested - minimum) % step != 0):
             raise AsyncTradingDisabled(
                 "Requested volume does not satisfy broker minimum, maximum and step."
+            )
+        # The approved plan closes exactly half at 1:2 and retains half for 1:4.
+        # Reject the entry now if either half cannot independently satisfy the
+        # broker's minimum, maximum and volume-step rules.
+        half_volume = requested / Decimal("2")
+        if (half_volume < minimum or half_volume > maximum
+                or (half_volume - minimum) % step != 0):
+            raise AsyncTradingDisabled(
+                "A 50/50 partial close is impossible at this broker volume; no position was opened."
             )
         digits = conditions.get("point_digits")
         if not isinstance(digits, int) or isinstance(digits, bool) or digits < 0:
