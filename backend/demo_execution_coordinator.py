@@ -36,6 +36,18 @@ async def _resolve(value):
     return await value if inspect.isawaitable(value) else value
 
 
+def _decimal_text(value, *, allow_zero=False):
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise ValueError("A decimal value is required.")
+    try:
+        parsed = Decimal(str(value))
+    except InvalidOperation:
+        raise ValueError("A decimal value is required.") from None
+    if not parsed.is_finite() or parsed < 0 or (parsed == 0 and not allow_zero):
+        raise ValueError("Decimal value is outside the permitted range.")
+    return format(parsed, "f")
+
+
 class DemoExecutionCoordinator:
     """Coordinates durable preflight, DEMO submission, fill and protection proof."""
 
@@ -83,15 +95,17 @@ class DemoExecutionCoordinator:
         side = plan.get("side")
         if side not in {"buy", "sell"}:
             raise DemoExecutionBlocked("Strategy direction is invalid.")
-        fields = (requested_volume, entry_price, deviation,
-                  plan.get("stop_loss"), plan.get("take_profit_1"))
-        if any(not isinstance(value, str) or not _POSITIVE.fullmatch(value) for value in fields):
-            raise DemoExecutionBlocked("Positive decimal volume, entry, deviation, SL and TP are required.")
+        stop_text = _decimal_text(plan.get("stop_loss"))
+        target_text = _decimal_text(plan.get("take_profit_1"))
+        deviation_text = _decimal_text(deviation, allow_zero=True)
+        if (not isinstance(requested_volume, str) or not _POSITIVE.fullmatch(requested_volume)
+                or not isinstance(entry_price, str) or not _POSITIVE.fullmatch(entry_price)):
+            raise DemoExecutionBlocked("Positive decimal volume and entry price are required.")
         try:
             volume = Decimal(requested_volume)
             price = Decimal(entry_price)
-            stop = Decimal(plan["stop_loss"])
-            target = Decimal(plan["take_profit_1"])
+            stop = Decimal(stop_text)
+            target = Decimal(target_text)
         except (InvalidOperation, KeyError):
             raise DemoExecutionBlocked("Order prices or volume are invalid.") from None
         if not all(x.is_finite() and x > 0 for x in (volume, price, stop, target)):
@@ -104,10 +118,11 @@ class DemoExecutionCoordinator:
         intent = {
             "instrument": "EURUSD", "side": side, "volume": requested_volume,
             "price": entry_price, "deviation": deviation,
-            "stop_loss_price": plan["stop_loss"],
-            "take_profit_price": plan["take_profit_1"],
+            "stop_loss_price": stop_text,
+            "take_profit_price": target_text,
         }
         submitted = False
+        journal_created = False
         try:
             evidence = await _resolve(self.preflight(dict(intent)))
             if (not isinstance(evidence, dict) or evidence.get("passed") is not True
@@ -119,8 +134,10 @@ class DemoExecutionCoordinator:
                 intent_id, "EURUSD", "DEMO", idempotency_key,
                 {"intent": intent, "strategy": plan.get("strategy", "approved-plan")},
             )
-            if not isinstance(created, dict) or created.get("intent_id") != intent_id:
-                raise DemoExecutionBlocked("Durable intent creation was not confirmed.")
+            if (not isinstance(created, dict) or created.get("intent_id") != intent_id
+                    or created.get("created") is not True):
+                raise DemoExecutionBlocked("A new durable intent was not created; duplicate requests are not replayed.")
+            journal_created = True
             await self.journal.transition_intent(intent_id, "OBSERVING")
             await self.journal.transition_intent(intent_id, "SETUP_CANDIDATE")
             await self.journal.transition_intent(intent_id, "PREFLIGHT")
@@ -135,14 +152,18 @@ class DemoExecutionCoordinator:
             async def frozen_preflight(candidate):
                 return candidate == intent
 
+            original_preflight = self.trading_client.preflight
             self.trading_client.preflight = frozen_preflight
             submitted = True
-            ack = await self.trading_client.open_position(
-                side=side, volume=requested_volume, price=entry_price,
-                deviation=deviation, stop_loss_price=plan["stop_loss"],
-                take_profit_price=plan["take_profit_1"],
-                idempotency_key=idempotency_key,
-            )
+            try:
+                ack = await self.trading_client.open_position(
+                    side=side, volume=requested_volume, price=entry_price,
+                    deviation=deviation_text, stop_loss_price=stop_text,
+                    take_profit_price=target_text,
+                    idempotency_key=idempotency_key,
+                )
+            finally:
+                self.trading_client.preflight = original_preflight
             if (not isinstance(ack, dict) or ack.get("status") != "accepted"
                     or not isinstance(ack.get("operation_id"), str)
                     or not re.fullmatch(r"[1-9][0-9]{0,19}", ack["operation_id"])
@@ -183,8 +204,8 @@ class DemoExecutionCoordinator:
                     or not _ID.fullmatch(protection["stop_loss_order_id"])
                     or not isinstance(protection.get("take_profit_order_id"), str)
                     or not _ID.fullmatch(protection["take_profit_order_id"])
-                    or protection.get("stop_loss_price") != plan["stop_loss"]
-                    or protection.get("take_profit_price") != plan["take_profit_1"]):
+                    or _decimal_text(protection.get("stop_loss_price")) != stop_text
+                    or _decimal_text(protection.get("take_profit_price")) != target_text):
                 raise DemoExecutionBlocked(
                     "Broker-confirmed protective orders are missing or do not match the filled position."
                 )
@@ -199,7 +220,8 @@ class DemoExecutionCoordinator:
                 "account_mode": "DEMO", "live_trading": False,
             }
         except Exception:
-            await self._mark_uncertain(intent_id)
+            if journal_created:
+                await self._mark_uncertain(intent_id)
             if submitted:
                 raise DemoExecutionBlocked(
                     "DEMO order outcome is uncertain or incomplete; broker reconciliation is required before any retry."
