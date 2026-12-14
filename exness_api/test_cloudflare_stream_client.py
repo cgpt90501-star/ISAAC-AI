@@ -1,0 +1,142 @@
+import base64
+import json
+import unittest
+from types import SimpleNamespace
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from exness_api.cloudflare_stream_client import CloudflareExnessStream, CloudflareStreamError
+
+
+class FakeProxy:
+    def __init__(self, callback):
+        self.callback = callback
+        self.destroyed = False
+
+    def __call__(self, event):
+        self.callback(event)
+
+    def destroy(self):
+        self.destroyed = True
+
+
+class FakeSocket:
+    def __init__(self):
+        self.listeners = {}
+        self.sent = []
+        self.accepted = False
+        self.closed = False
+
+    def accept(self):
+        self.accepted = True
+
+    def addEventListener(self, name, callback):
+        self.listeners[name] = callback
+
+    def send(self, value):
+        self.sent.append(json.loads(value))
+
+    def close(self):
+        self.closed = True
+
+    def emit(self, name, data=None):
+        event = SimpleNamespace(data=data)
+        self.listeners[name](event)
+
+
+class CloudflareExnessStreamTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.socket = FakeSocket()
+        self.calls = []
+        private_key = Ed25519PrivateKey.from_private_bytes(bytes([7]) * 32)
+        self.client = SimpleNamespace(
+            config=SimpleNamespace(
+                account_id="123456789",
+                api_key="test-api-key",
+                private_key=private_key,
+            ),
+            _access_point="https://access.example.test",
+            discover_access_point=lambda: "https://access.example.test",
+        )
+
+        async def fetch(url, init):
+            self.calls.append((url, init))
+            return SimpleNamespace(webSocket=self.socket)
+
+        self.stream = CloudflareExnessStream(
+            self.client, fetch_impl=fetch,
+            proxy_factory=lambda callback: FakeProxy(callback),
+            to_js=lambda value: value,
+        )
+
+    async def test_signed_fetch_upgrade_and_tick_subscription(self):
+        await self.stream.connect_ticks(("EURUSD",))
+        url, init = self.calls[0]
+        self.assertEqual(
+            url, "https://access.example.test/v1/server-events/accounts/123456789/ws/ticks"
+        )
+        self.assertEqual(init["headers"]["Upgrade"], "websocket")
+        self.assertEqual(init["headers"]["User-Agent"], "ISAAC-AI-Cloudflare-Stream/1.0")
+        signed = json.loads(base64.urlsafe_b64decode(
+            init["headers"]["EXN-DATA"] + "=" * (-len(init["headers"]["EXN-DATA"]) % 4)
+        ))
+        self.assertEqual(signed["method"], "GET")
+        self.assertEqual(signed["path"], "/v1/server-events/accounts/123456789/ws/ticks")
+        self.assertTrue(self.socket.accepted)
+        self.assertEqual(self.socket.sent[0]["subscribe"], {
+            "event": "ticks", "instruments": ["EURUSD"]
+        })
+
+    async def test_tick_message_is_validated(self):
+        await self.stream.connect_ticks()
+        self.socket.emit("message", json.dumps({
+            "instrument": "EURUSD", "bid": 1.08231, "ask": 1.08243,
+            "timestamp": "2026-12-12T10:15:00Z",
+        }))
+        tick = await self.stream.receive_tick()
+        self.assertEqual(tick["instrument"], "EURUSD")
+
+    async def test_transaction_delta_blocks_strategy_until_rest_reconciliation(self):
+        await self.stream.connect_events(("transactions", "account_state"))
+        snapshot = {
+            "event_type": "trading_state_snapshot",
+            "payload": {"orders": [], "positions": [], "account_state": {}},
+        }
+        self.socket.emit("message", json.dumps(snapshot))
+        await self.stream.receive_event()
+        self.assertTrue(self.stream.ready_for_strategy)
+
+        self.socket.emit("message", json.dumps({
+            "event_type": "transaction_event", "status": "success", "payload": {}
+        }))
+        await self.stream.receive_event()
+        self.assertFalse(self.stream.ready_for_strategy)
+
+        await self.stream.mark_reconciled(snapshot["payload"])
+        self.assertTrue(self.stream.ready_for_strategy)
+
+    async def test_handshake_without_websocket_fails_closed(self):
+        async def rejected_fetch(_url, _init):
+            return SimpleNamespace(webSocket=None)
+
+        self.stream.fetch_impl = rejected_fetch
+        with self.assertRaises(CloudflareStreamError):
+            await self.stream.connect_ticks()
+        self.assertFalse(self.stream.ready_for_strategy)
+
+    async def test_close_releases_callbacks_and_blocks_readiness(self):
+        await self.stream.connect_events(("transactions",))
+        proxies = list(self.stream._proxies)
+        await self.stream.close()
+        self.assertTrue(self.socket.closed)
+        self.assertTrue(all(proxy.destroyed for proxy in proxies))
+        self.assertFalse(self.stream.ready_for_strategy)
+
+    async def test_invalid_subscription_is_rejected_before_network(self):
+        with self.assertRaises(CloudflareStreamError):
+            await self.stream.connect_ticks(("EUR/USD",))
+        self.assertEqual(self.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
