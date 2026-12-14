@@ -285,7 +285,7 @@ class CloudflareExnessStream:
 
     async def mark_reconciled(self, rest_snapshot):
         try:
-            payload = rest_snapshot.get("payload", rest_snapshot)
+            payload = rest_snapshot.get("payload", rest_snapshot.get("snapshot", rest_snapshot))
             validate_trading_state_snapshot({
                 "event_type": "trading_state_snapshot", "payload": payload,
             })
