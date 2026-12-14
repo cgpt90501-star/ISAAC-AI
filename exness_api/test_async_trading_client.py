@@ -166,7 +166,9 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
             "operation_id": "987654321",
             "status": "confirmed",
         }
-        result = await self.client.read_operation_status("987654321")
+        result = await self.client.read_operation_status(
+            "987654321", expected_client_request_id="idem-12345"
+        )
         self.assertEqual(result["status"], "confirmed")
         method, url, headers, body, timeout = self.transport.calls[0]
         self.assertEqual(method, "GET")
@@ -180,7 +182,20 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
             "status": "filled",
         }
         with self.assertRaises(Exception):
-            await self.client.read_operation_status("987654321")
+            await self.client.read_operation_status(
+                "987654321", expected_client_request_id="idem-12345"
+            )
+
+    async def test_operation_status_must_match_original_request_id(self):
+        self.transport.response = {
+            "operation_id": "987654321",
+            "client_request_id": "different-request",
+            "status": "confirmed",
+        }
+        with self.assertRaises(Exception):
+            await self.client.read_operation_status(
+                "987654321", expected_client_request_id="idem-12345"
+            )
 
 
 if __name__ == "__main__":
