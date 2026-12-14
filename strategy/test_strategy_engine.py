@@ -5,6 +5,7 @@ from strategy_engine import evaluate_eurusd, evaluate_account_risk, calculate_vo
 class StrategyEngineTests(unittest.TestCase):
     def snapshot(self):
         return {"symbol": "EURUSD", "account_mode": "DEMO", "timestamp_ms": 1000000,
+                "source": "EXNESS_SIGNED_READ_ONLY", "quote_source": "EXNESS_SIGNED_TICKS",
                 "strategy_context": {
                     "h1_close": 1.1000, "h4_close": 1.1000,
                     "ema50_h1": 1.0900, "ema200_h1": 1.0800,
