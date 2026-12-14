@@ -133,6 +133,10 @@ class DemoExecutionCoordinator:
                     or any(evidence["gates"].get(name) is not True for name in _REQUIRED_CLOSE_GATES)):
                 raise DemoExecutionBlocked("Close preflight is missing, stale or failed a required gate.")
 
+            await self.journal.append_event(
+                uuid.uuid4().hex, intent_id, "PREFLIGHT_RESULT",
+                {"action": "close", "passed": True, "gates": evidence["gates"]},
+            )
             submitted = True
             ack = await self.trading_client.close_position(
                 position_id=position_id,
