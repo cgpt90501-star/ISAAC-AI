@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 import time
+
+from exness_api.stream_validation import StreamValidationError, validate_trading_state_snapshot
 from decimal import Decimal, InvalidOperation
 
 
@@ -31,13 +33,13 @@ def _snapshot_payload(response):
     payload = response.get("snapshot")
     if not isinstance(payload, dict):
         raise BrokerReconciliationError("Broker trading snapshot payload is missing.")
-    positions, orders = payload.get("positions"), payload.get("orders")
-    account_state = payload.get("account_state")
-    if (not isinstance(positions, list) or any(not isinstance(x, dict) for x in positions)
-            or not isinstance(orders, list) or any(not isinstance(x, dict) for x in orders)
-            or not isinstance(account_state, dict)):
-        raise BrokerReconciliationError("Broker snapshot orders, positions or account state are malformed.")
-    return positions, orders
+    try:
+        validated = validate_trading_state_snapshot({
+            "event_type": "trading_state_snapshot", "payload": payload,
+        })
+    except StreamValidationError:
+        raise BrokerReconciliationError("Broker trading snapshot failed schema validation.") from None
+    return validated["payload"]["positions"], validated["payload"]["orders"]
 
 
 def _freshness(checked_at_ms, now_ms):
