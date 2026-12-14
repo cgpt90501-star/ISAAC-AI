@@ -8,6 +8,7 @@ deltas block strategy readiness until a fresh REST state is reconciled.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import re
 import uuid
@@ -314,7 +315,7 @@ class CloudflareExnessStream:
                 if snapshot is None:
                     raise CloudflareStreamError("Fresh trading snapshot was not received.")
                 accepted = reconcile(snapshot)
-                if asyncio.iscoroutine(accepted):
+                if inspect.isawaitable(accepted):
                     accepted = await accepted
                 if accepted is not True:
                     raise CloudflareStreamError(
