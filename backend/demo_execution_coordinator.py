@@ -13,7 +13,7 @@ import time
 import uuid
 from decimal import Decimal, InvalidOperation
 
-from exness_api.stream_validation import extract_confirmed_open_fill
+from exness_api.stream_validation import extract_confirmed_open_fill, transaction_matches_ack
 
 _REQUIRED_GATES = (
     "demo_account_verified", "account_permission_verified", "symbol_verified",
@@ -21,6 +21,11 @@ _REQUIRED_GATES = (
     "spread_within_limit", "price_within_slippage", "risk_limits_passed",
     "volume_matches_broker_step", "margin_sufficient", "stop_loss_valid",
     "take_profit_valid", "no_conflicting_open_position", "broker_state_reconciled",
+)
+_REQUIRED_CLOSE_GATES = (
+    "demo_account_verified", "account_permission_verified", "symbol_verified",
+    "market_data_fresh", "price_within_slippage", "broker_state_reconciled",
+    "position_verified",
 )
 _ID = re.compile(r"^[A-Za-z0-9._~-]{5,128}$")
 _POSITIVE = re.compile(r"^[+]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$")
@@ -50,12 +55,13 @@ class DemoExecutionCoordinator:
     """Coordinates durable preflight, DEMO submission, fill and protection proof."""
 
     def __init__(self, *, journal, trading_client, preflight,
-                 wait_for_transaction, verify_protection, enabled=False):
+                 wait_for_transaction, verify_protection, verify_closed=None, enabled=False):
         self.journal = journal
         self.trading_client = trading_client
         self.preflight = preflight
         self.wait_for_transaction = wait_for_transaction
         self.verify_protection = verify_protection
+        self.verify_closed = verify_closed
         self.enabled = enabled
 
     async def _mark_uncertain(self, intent_id):
@@ -77,6 +83,106 @@ class DemoExecutionCoordinator:
         except Exception:
             # Never hide the original error or attempt a second broker mutation.
             return
+
+    async def close_position(self, *, intent_id, position_id,
+                            idempotency_key, close_price, deviation):
+        """Close the full confirmed DEMO position and verify its absence in a fresh snapshot."""
+        if self.enabled is not True:
+            raise DemoExecutionBlocked("DEMO execution is disabled; no broker request was sent.")
+        if (not isinstance(intent_id, str) or not _ID.fullmatch(intent_id)
+                or not isinstance(position_id, str)
+                or not re.fullmatch(r"[1-9][0-9]{0,19}", position_id)
+                or not isinstance(idempotency_key, str) or not _ID.fullmatch(idempotency_key)):
+            raise ValueError("Close intent, position or idempotency identifier is invalid.")
+        price_text = _decimal_text(close_price)
+        deviation_text = _decimal_text(deviation, allow_zero=True)
+        if (not callable(self.preflight) or not callable(self.wait_for_transaction)
+                or not callable(self.verify_closed)
+                or not callable(getattr(self.trading_client, "preflight", None))):
+            raise DemoExecutionBlocked("Close preflight, transaction waiter and broker snapshot verifier are required.")
+
+        submitted = False
+        record_created = False
+        try:
+            record = await self.journal.get_intent(intent_id)
+            if not isinstance(record, dict) or record.get("state") != "POSITION_MONITORING":
+                raise DemoExecutionBlocked("Only a broker-confirmed monitored position can be closed.")
+            events = record.get("events")
+            fills = [
+                item.get("payload", {}) for item in events or []
+                if isinstance(item, dict) and item.get("event_type") == "BROKER_FILL"
+            ]
+            if not any(
+                fill.get("confirmed") is True and fill.get("position_id") == position_id
+                for fill in fills
+            ):
+                raise DemoExecutionBlocked("Position ID does not match the journal-confirmed open fill.")
+
+            close_intent = {
+                "action": "close_position", "instrument": "EURUSD",
+                "position_id": position_id, "price": price_text,
+                "deviation": deviation_text,
+            }
+            evidence = await _resolve(self.preflight(dict(close_intent)))
+            now_ms = time.time_ns() // 1_000_000
+            checked_at = evidence.get("checked_at_ms") if isinstance(evidence, dict) else None
+            if (not isinstance(evidence, dict) or evidence.get("passed") is not True
+                    or evidence.get("source") != "ISAAC_TRUSTED_PREFLIGHT"
+                    or not isinstance(checked_at, int) or isinstance(checked_at, bool)
+                    or checked_at > now_ms or now_ms - checked_at > 10_000
+                    or not isinstance(evidence.get("gates"), dict)
+                    or any(evidence["gates"].get(name) is not True for name in _REQUIRED_CLOSE_GATES)):
+                raise DemoExecutionBlocked("Close preflight is missing, stale or failed a required gate.")
+
+            submitted = True
+            ack = await self.trading_client.close_position(
+                position_id=position_id,
+                idempotency_key=idempotency_key,
+                price=price_text,
+                deviation=deviation_text,
+            )
+            if (not isinstance(ack, dict) or ack.get("status") != "accepted"
+                    or not isinstance(ack.get("operation_id"), str)
+                    or not re.fullmatch(r"[1-9][0-9]{0,19}", ack["operation_id"])
+                    or ack.get("client_request_id") != idempotency_key):
+                raise DemoExecutionBlocked("Close ACK is invalid; reconciliation is required.")
+            await self.journal.append_event(
+                uuid.uuid4().hex, intent_id, "BROKER_ACK",
+                {"action": "close", "operation_id": ack["operation_id"],
+                 "client_request_id": idempotency_key},
+            )
+            event = await _resolve(self.wait_for_transaction(dict(ack)))
+            if (not isinstance(event, dict) or event.get("status") != "success"
+                    or not transaction_matches_ack(event, ack)):
+                raise DemoExecutionBlocked("Close transaction event is not a successful match for its ACK.")
+            closed = await _resolve(self.verify_closed(position_id, dict(event)))
+            checked = closed.get("checked_at_ms") if isinstance(closed, dict) else None
+            checked_now = time.time_ns() // 1_000_000
+            if (not isinstance(closed, dict)
+                    or closed.get("source") != "EXNESS_SIGNED_TRADING_SNAPSHOT"
+                    or closed.get("position_id") != position_id
+                    or closed.get("position_absent") is not True
+                    or not isinstance(checked, int) or isinstance(checked, bool)
+                    or checked > checked_now or checked_now - checked > 10_000):
+                raise DemoExecutionBlocked("Fresh broker snapshot did not confirm the position is closed.")
+            await self.journal.append_event(
+                uuid.uuid4().hex, intent_id, "CLOSE_CONFIRMED",
+                {"closed": True, "position_id": position_id,
+                 "close_operation_id": ack["operation_id"],
+                 "client_request_id": idempotency_key},
+            )
+            await self.journal.transition_intent(intent_id, "CLOSED")
+            return {
+                "intent_id": intent_id, "state": "CLOSED",
+                "position_id": position_id, "account_mode": "DEMO",
+                "live_trading": False,
+            }
+        except Exception:
+            if submitted or record_created:
+                await self._mark_uncertain(intent_id)
+            raise DemoExecutionBlocked(
+                "Position close outcome is incomplete or uncertain; reconcile broker state before retrying."
+            ) from None
 
     async def open_position(self, *, intent_id, idempotency_key, plan,
                             requested_volume, entry_price, deviation):
