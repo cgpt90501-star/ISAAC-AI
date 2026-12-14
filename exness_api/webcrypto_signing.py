@@ -104,45 +104,78 @@ async def _webcrypto_sign(seed: bytes, payload: bytes, public_half: bytes | None
         ) from None
 
 
-async def async_signed_get_headers(
+async def async_signed_request_headers(
     api_key: str,
     private_key: object,
+    method: str,
     path_with_query: str,
+    body: bytes | None = None,
+    idempotency_key: str = "",
     timestamp_ms: int | None = None,
 ) -> dict[str, str]:
-    """Create the official Exness GET signature in local Python or Workers."""
-    if not isinstance(private_key, WorkerPrivateKeyMaterial):
-        return signed_get_headers(api_key, private_key, path_with_query, timestamp_ms)
+    """Create signed Exness headers for reads and mutations in Workers or CPython."""
+    from exness_api.read_only_client import signed_request_headers
 
+    method = method.upper() if isinstance(method, str) else ""
+    if method not in {"GET", "POST", "PATCH", "DELETE"}:
+        raise ValueError("Unsupported Exness request method.")
     if not isinstance(path_with_query, str) or not path_with_query.startswith("/") or "#" in path_with_query:
         raise ValueError("A request path beginning with / is required.")
+    if method == "GET":
+        if idempotency_key != "" or body not in (None, b""):
+            raise ValueError("Signed GET requests require an empty body and idempotency key.")
+    elif (not isinstance(idempotency_key, str)
+          or not re.fullmatch(r"[A-Za-z0-9._~-]{5,128}", idempotency_key)):
+        raise ValueError("Mutating requests require a valid idempotency key.")
+    if body is not None and not isinstance(body, bytes):
+        raise ValueError("Signed request body must be bytes or None.")
+    if not isinstance(private_key, WorkerPrivateKeyMaterial):
+        return signed_request_headers(
+            api_key, private_key, method, path_with_query, body,
+            idempotency_key, timestamp_ms,
+        )
+
     timestamp = timestamp_ms if timestamp_ms is not None else time.time_ns() // 1_000_000
     if not isinstance(timestamp, int) or timestamp <= 0:
         raise ValueError("Timestamp must be a positive Unix millisecond integer.")
-
+    raw_body = body or b""
     payload = json.dumps(
         {
             "api_key": api_key,
-            "idempotency_key": "",
+            "idempotency_key": idempotency_key,
             "timestamp": timestamp,
             "sign_version": 1,
-            "method": "GET",
+            "method": method,
             "path": path_with_query,
-            "body_hash": base64.urlsafe_b64encode(hashlib.sha256(b"").digest())
-            .decode("ascii")
-            .rstrip("="),
+            "body_hash": base64.urlsafe_b64encode(hashlib.sha256(raw_body).digest())
+            .decode("ascii").rstrip("="),
         },
         separators=(",", ":"),
         ensure_ascii=False,
     ).encode("utf-8")
     seed, public_half = _extract_ed25519_material(private_key.material)
     signature = await _webcrypto_sign(seed, payload, public_half)
-    return {
-        "User-Agent": "ISAAC-AI-Exness-ReadOnly/1.0",
+    headers = {
+        "User-Agent": "ISAAC-AI-Exness/1.0",
         "EXN-API-KEY": api_key,
-        "EXN-IDEMPOTENCY-KEY": "",
+        "EXN-IDEMPOTENCY-KEY": idempotency_key,
         "EXN-TIMESTAMP": str(timestamp),
         "EXN-SIGN-VERSION": "1",
         "EXN-DATA": base64.urlsafe_b64encode(payload).decode("ascii").rstrip("="),
         "EXN-SIGN": base64.urlsafe_b64encode(signature).decode("ascii").rstrip("="),
     }
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    return headers
+
+
+async def async_signed_get_headers(
+    api_key: str,
+    private_key: object,
+    path_with_query: str,
+    timestamp_ms: int | None = None,
+) -> dict[str, str]:
+    """Backward-compatible async signed GET helper."""
+    return await async_signed_request_headers(
+        api_key, private_key, "GET", path_with_query, None, "", timestamp_ms
+    )
