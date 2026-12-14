@@ -13,7 +13,7 @@ class ExnessStreamValidationTests(unittest.TestCase):
             "instrument": "EURUSD", "bid": 1.08231, "ask": 1.08243,
             "timestamp": "2026-12-12T10:15:00.123Z",
         }
-        self.assertEqual(validate_tick(tick, "EURUSD"), tick)
+        self.assertEqual(validate_tick(tick, "EURUSD", now_ms=1797243300123), tick)
 
     def test_tick_rejects_wrong_symbol_bad_prices_and_bad_time(self):
         valid = {
@@ -32,7 +32,7 @@ class ExnessStreamValidationTests(unittest.TestCase):
         for message, expected in cases:
             with self.subTest(message=message):
                 with self.assertRaises(StreamValidationError):
-                    validate_tick(message, expected)
+                    validate_tick(message, expected, now_ms=1797243300000)
 
     def test_snapshot_requires_expected_event_and_complete_state(self):
         snapshot = {
