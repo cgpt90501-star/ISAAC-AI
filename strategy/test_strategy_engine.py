@@ -68,36 +68,39 @@ class StrategyEngineTests(unittest.TestCase):
         from datetime import datetime, timedelta, timezone
         from strategy_engine import derive_strategy_context
         base = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
-        def candles(count, offset=0):
+        def candles(count, offset=0, interval_seconds=60):
             rows = []
             for i in range(count):
                 close = 1.0 + offset + i * 0.00001
+                candle_time = base - timedelta(seconds=(count - i) * interval_seconds)
                 rows.append({
-                    "time": (base + timedelta(seconds=i)).isoformat().replace("+00:00", "Z"),
+                    "time": candle_time.isoformat().replace("+00:00", "Z"),
                     "bid": {"open": close - 0.00002, "high": close + 0.00005,
                             "low": close - 0.00005, "close": close},
                     "volume": 10,
                 })
             return rows
-        snap = {"candles": candles(20), "candles_h1": candles(205, 0.01),
-                "candles_h4": candles(205, 0.02), "candles_closed": True,
+        snap = {"candles": candles(20, interval_seconds=15 * 60),
+                "candles_h1": candles(205, 0.01, 60 * 60),
+                "candles_h4": candles(205, 0.02, 4 * 60 * 60), "candles_closed": True,
                 "bid": 1.0001, "ask": 1.0002, "timestamp_ms": 1797242400000}
         context = derive_strategy_context(snap)
         self.assertIn("ema200_h1", context)
 
     def test_news_clearance_requires_recent_explicit_source_evidence(self):
         from strategy_engine import derive_strategy_context
-        def candles(count, offset=0):
+        stamp = 1797242400000
+        def candles(count, offset=0, interval_ms=60_000):
             rows = []
             for i in range(count):
                 close = 1.0 + offset + i * 0.00001
-                rows.append({"time": 1700000000 + i * 60,
+                rows.append({"time": stamp - (count - i) * interval_ms,
                     "open": close - 0.00002, "high": close + 0.00005,
                     "low": close - 0.00005, "close": close})
             return rows
-        stamp = 1797242400000
-        snap = {"candles": candles(20), "candles_h1": candles(205, 0.01),
-                "candles_h4": candles(205, 0.02), "candles_closed": True,
+        snap = {"candles": candles(20, interval_ms=15 * 60_000),
+                "candles_h1": candles(205, 0.01, 60 * 60_000),
+                "candles_h4": candles(205, 0.02, 4 * 60 * 60_000), "candles_closed": True,
                 "bid": 1.0001, "ask": 1.0002, "timestamp_ms": stamp}
         self.assertFalse(derive_strategy_context(snap)["news_clear"])
         fresh_calendar = {
@@ -138,16 +141,18 @@ class StrategyEngineTests(unittest.TestCase):
 
     def test_strategy_context_requires_attested_closed_candles_and_derives_indicators(self):
         from strategy_engine import derive_strategy_context
-        def candles(count, offset=0):
+        stamp = 1797242400000
+        def candles(count, offset=0, interval_ms=60_000):
             rows = []
             for i in range(count):
                 close = 1.0 + offset + i * 0.00001
-                rows.append({"time": 1700000000 + i * 60, "open": close - 0.00002,
+                rows.append({"time": stamp - (count - i) * interval_ms, "open": close - 0.00002,
                     "high": close + 0.00005, "low": close - 0.00005, "close": close})
             return rows
-        snapshot = {"candles": candles(20), "candles_h1": candles(205, 0.01),
-            "candles_h4": candles(205, 0.02), "candles_closed": True,
-            "bid": 1.0001, "ask": 1.0002}
+        snapshot = {"candles": candles(20, interval_ms=15 * 60_000),
+            "candles_h1": candles(205, 0.01, 60 * 60_000),
+            "candles_h4": candles(205, 0.02, 4 * 60 * 60_000), "candles_closed": True,
+            "bid": 1.0001, "ask": 1.0002, "timestamp_ms": stamp}
         context = derive_strategy_context(snapshot)
         self.assertIn("ema200_h1", context)
         self.assertIn("ema200_h4", context)
