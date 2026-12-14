@@ -177,7 +177,8 @@ class IsaacExecutionJournal(DurableObject):
             expected_request_id = rows[0].idempotency_key
             acknowledgements = recorded.get("BROKER_ACK", [])
             matching_ack = any(
-                item.get("operation_id") == operation_id
+                item.get("action") == "open"
+                and item.get("operation_id") == operation_id
                 and item.get("client_request_id") == expected_request_id
                 for item in acknowledgements
             )
