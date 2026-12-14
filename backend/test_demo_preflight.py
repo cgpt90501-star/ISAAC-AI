@@ -113,6 +113,23 @@ class DemoPreflightTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertFalse(self.evaluate(evidence)["passed"])
 
+    def test_each_user_risk_limit_and_martingale_rule_is_enforced(self):
+        cases = (
+            {"trades_today": 3},
+            {"daily_losses": 2},
+            {"consecutive_losses": 4},
+            {"daily_loss_pct": "3.0"},
+            {"daily_profit_pct": "4.0"},
+            {"weekly_loss_pct": "6.0"},
+            {"risk_pct": "1.01"},
+            {"martingale_detected": True},
+        )
+        for patch in cases:
+            evidence = self.evidence()
+            evidence["risk"].update(patch)
+            with self.subTest(patch=patch):
+                self.assertFalse(self.evaluate(evidence)["passed"])
+
     def test_conflicting_position_spread_or_slippage_blocks(self):
         evidence = self.evidence()
         evidence["snapshot"]["snapshot"]["positions"] = [{
