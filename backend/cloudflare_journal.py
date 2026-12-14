@@ -231,14 +231,26 @@ class IsaacExecutionJournal(DurableObject):
                 if item.get("confirmed") is True
             }
             closes = recorded.get("CLOSE_CONFIRMED", [])
-            if not any(
+            close_acks = recorded.get("BROKER_ACK", [])
+            confirmed_close = any(
                 item.get("closed") is True
                 and item.get("position_id") in fill_position_ids
                 and isinstance(item.get("close_operation_id"), str)
                 and _IDENTIFIER.fullmatch(item.get("close_operation_id"))
+                and isinstance(item.get("client_request_id"), str)
+                and _IDENTIFIER.fullmatch(item.get("client_request_id"))
+                and any(
+                    ack.get("action") == "close"
+                    and ack.get("operation_id") == item.get("close_operation_id")
+                    and ack.get("client_request_id") == item.get("client_request_id")
+                    for ack in close_acks
+                )
                 for item in closes
-            ):
-                raise ValueError("A broker-confirmed close event for the filled position is required.")
+            )
+            if not confirmed_close:
+                raise ValueError(
+                    "A close ACK and matching broker-confirmed close event for the filled position are required."
+                )
 
         now = time.time_ns() // 1_000_000
         cursor = self.sql.exec(
