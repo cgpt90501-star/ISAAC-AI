@@ -342,7 +342,7 @@ class CloudflareExnessStream:
                 self.reconciliation_required = True
                 await self.close()
                 if attempt + 1 < attempts:
-                    await sleep(base_delay_seconds * (2 ** attempt))
+                    await sleep(min(base_delay_seconds * (2 ** attempt), 30.0))
         raise CloudflareStreamError(
             "Events stream could not be safely reconnected and reconciled."
         )
