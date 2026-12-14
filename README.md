@@ -21,7 +21,7 @@ This repository contains the ISAAC-AI Android application, strategy/risk analysi
 - The new read-only market-data endpoints are code-level integration only. They have not yet passed a Cloudflare runtime smoke test or a real Exness read-only connection test.
 - Cloudflare-native signed Exness WebSocket transport now exists with tick/event validation, bounded reconnect, and mandatory fresh-snapshot reconciliation before strategy readiness. It has not yet been exercised inside the deployed Cloudflare runtime.
 - Economic-calendar validation now requires a configured provider identity, fresh fetch timestamp, one hour of lookback, 24 hours of forward coverage, and EUR/USD high/medium-impact blackout checks. The authenticated provider adapter and /v1/news/clearance endpoint are present; a real provider URL/token and successful live response are still required.
-- The Durable Object journal now binds protective SL/TP evidence and close confirmation to the exact filled position, including broker order IDs and prices. The integrated execution coordinator, broker reconciliation, and Android-to-backend integration are still not verified end-to-end.
+- The Durable Object journal now binds protective SL/TP evidence and close confirmation to the exact filled position, including broker order IDs and prices. `backend/broker_reconciliation.py` verifies those proofs against fresh signed Exness trading snapshots. `backend/demo_execution_coordinator.py` now has disabled-by-default open and full-close orchestration; it is not wired to live preflight/stream callbacks or a public route, and no DEMO order has been submitted.
 - DEMO-only policy remains mandatory; live trading is not supported.
 
 ## Trusted backend setup
