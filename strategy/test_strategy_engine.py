@@ -149,7 +149,7 @@ class StrategyEngineTests(unittest.TestCase):
                 rows.append({"time": stamp - (count - i) * interval_ms, "open": close - 0.00002,
                     "high": close + 0.00005, "low": close - 0.00005, "close": close})
             return rows
-        snapshot = {"candles": candles(20, interval_ms=15 * 60_000),
+        snapshot = {"symbol": "EURUSD", "account_mode": "DEMO",\n            "source": "EXNESS_SIGNED_READ_ONLY", "quote_source": "EXNESS_SIGNED_TICKS",\n            "candles": candles(20, interval_ms=15 * 60_000),
             "candles_h1": candles(205, 0.01, 60 * 60_000),
             "candles_h4": candles(205, 0.02, 4 * 60 * 60_000), "candles_closed": True,
             "bid": 1.0001, "ask": 1.0002, "timestamp_ms": stamp}
