@@ -198,6 +198,15 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.journal.transition_intent("intent-001", "CLOSED")
         await self.journal.append_event(
+            "event-close-preflight", "intent-001", "PREFLIGHT_RESULT",
+            {"action": "close", "passed": True, "gates": {
+                "demo_account_verified": True, "account_permission_verified": True,
+                "symbol_verified": True, "market_data_fresh": True,
+                "price_within_slippage": True, "broker_state_reconciled": True,
+                "position_verified": True,
+            }}
+        )
+        await self.journal.append_event(
             "event-close-ack-wrong-position", "intent-001", "BROKER_ACK",
             {"action": "close", "operation_id": "456788", "client_request_id": "close-00001"}
         )
