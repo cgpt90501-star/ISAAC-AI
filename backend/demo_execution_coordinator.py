@@ -199,8 +199,8 @@ class DemoExecutionCoordinator:
                     or not _ID.fullmatch(protection["stop_loss_order_id"])
                     or not isinstance(protection.get("take_profit_order_id"), str)
                     or not _ID.fullmatch(protection["take_profit_order_id"])
-                    or _decimal_text(protection.get("stop_loss_price")) != stop_text
-                    or _decimal_text(protection.get("take_profit_price")) != target_text):
+                    or Decimal(_decimal_text(protection.get("stop_loss_price"))) != Decimal(stop_text)
+                    or Decimal(_decimal_text(protection.get("take_profit_price"))) != Decimal(target_text)):
                 raise DemoExecutionBlocked(
                     "Broker-confirmed protective orders are missing or do not match the filled position."
                 )
