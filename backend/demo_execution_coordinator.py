@@ -115,6 +115,9 @@ class DemoExecutionCoordinator:
         if side == "sell" and not target < price < stop:
             raise DemoExecutionBlocked("SELL order levels are not correctly ordered.")
 
+        if not callable(getattr(self.trading_client, "preflight", None)):
+            raise DemoExecutionBlocked("Broker adapter has no independent preflight callback.")
+
         intent = {
             "instrument": "EURUSD", "side": side, "volume": requested_volume,
             "price": entry_price, "deviation": deviation,
@@ -149,21 +152,13 @@ class DemoExecutionCoordinator:
                 intent_id, "ORDER_PENDING", {"gates": evidence["gates"]},
             )
 
-            async def frozen_preflight(candidate):
-                return candidate == intent
-
-            original_preflight = self.trading_client.preflight
-            self.trading_client.preflight = frozen_preflight
             submitted = True
-            try:
-                ack = await self.trading_client.open_position(
-                    side=side, volume=requested_volume, price=entry_price,
-                    deviation=deviation_text, stop_loss_price=stop_text,
-                    take_profit_price=target_text,
-                    idempotency_key=idempotency_key,
-                )
-            finally:
-                self.trading_client.preflight = original_preflight
+            ack = await self.trading_client.open_position(
+                side=side, volume=requested_volume, price=entry_price,
+                deviation=deviation_text, stop_loss_price=stop_text,
+                take_profit_price=target_text,
+                idempotency_key=idempotency_key,
+            )
             if (not isinstance(ack, dict) or ack.get("status") != "accepted"
                     or not isinstance(ack.get("operation_id"), str)
                     or not re.fullmatch(r"[1-9][0-9]{0,19}", ack["operation_id"])
