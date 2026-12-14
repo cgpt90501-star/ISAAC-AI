@@ -160,6 +160,12 @@ class StrategyEngineTests(unittest.TestCase):
         self.assertEqual(context["rsi14_m15"], 100.0)
         snapshot["candles_closed"] = False
         self.assertEqual(derive_strategy_context(snapshot), {})
+        snapshot["candles_closed"] = True
+        snapshot["candles"][-1]["time"] = snapshot["timestamp_ms"]
+        self.assertEqual(derive_strategy_context(snapshot), {})
+        snapshot["candles"][-1]["time"] -= 15 * 60_000
+        snapshot["timestamp_ms"] += 12 * 60 * 60_000
+        self.assertEqual(derive_strategy_context(snapshot), {})
 
     def test_invalid_numeric_strategy_evidence_is_rejected(self):
         data = self.snapshot()
