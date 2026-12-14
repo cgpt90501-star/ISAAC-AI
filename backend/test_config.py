@@ -20,7 +20,7 @@ def _environment():
         "EXN_PRIVATE_KEY": private_pem,
         "EXN_ACCOUNT_ID": "123456789",
         "EXN_DEMO_ACCOUNT_ID": "123456789",
-        "EXN_DISCOVERY_BASE_URL": "https://example.invalid",
+        "EXN_DISCOVERY_BASE_URL": "https://mainapi.exness.com",
     }
 
 
@@ -29,6 +29,24 @@ class BackendConfigTests(unittest.TestCase):
         config = BackendConfig.from_environment(_environment())
         self.assertTrue(config.demo_account_verified)
         self.assertEqual(config.exness.account_id, "123456789")
+        self.assertEqual(config.exness.discovery_base_url, "https://mainapi.exness.com")
+
+    def test_accepts_alternative_dns_widget_gateway(self):
+        env = _environment()
+        env["EXN_DISCOVERY_BASE_URL"] = "https://AlternativeAPI.Exness-API.com"
+        config = BackendConfig.from_environment(env)
+        self.assertEqual(
+            config.exness.discovery_base_url,
+            "https://alternativeapi.exness-api.com",
+        )
+
+    def test_rejects_documentation_example_hosts(self):
+        for host in ("https://api.exness.com", "https://api.exness-api.com"):
+            with self.subTest(host=host):
+                env = _environment()
+                env["EXN_DISCOVERY_BASE_URL"] = host
+                with self.assertRaises(ValueError):
+                    BackendConfig.from_environment(env)
 
     def test_rejects_missing_or_short_backend_token(self):
         env = _environment()
@@ -44,7 +62,7 @@ class BackendConfigTests(unittest.TestCase):
 
     def test_rejects_http_discovery_endpoint(self):
         env = _environment()
-        env["EXN_DISCOVERY_BASE_URL"] = "http://example.invalid"
+        env["EXN_DISCOVERY_BASE_URL"] = "http://mainapi.exness.com"
         with self.assertRaises(ValueError):
             BackendConfig.from_environment(env)
 
