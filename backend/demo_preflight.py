@@ -103,9 +103,13 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
             gates["broker_state_reconciled"] = False
 
         gates["strategy_signal_valid"] = (
-            isinstance(plan, dict) and plan.get("allowed") is True
+            isinstance(plan, dict) and isinstance(intent, dict)
+            and plan.get("allowed") is True
             and plan.get("symbol") == "EURUSD" and plan.get("account_mode") == "DEMO"
+            and plan.get("side") == intent.get("side")
             and "take_profit_2" not in plan
+            and _decimal(plan.get("stop_loss")) == _decimal(intent.get("stop_loss_price"))
+            and _decimal(plan.get("take_profit_1")) == _decimal(intent.get("take_profit_price"))
         )
         gates["news_and_session_clear"] = (
             isinstance(context, dict) and context.get("session_allowed") is True
