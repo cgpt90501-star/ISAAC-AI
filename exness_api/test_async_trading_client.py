@@ -43,9 +43,9 @@ class FakeReadClient:
                 "point_digits": 5,
                 "exec_mode": "instant",
                 "trade_mode": "enabled",
-                "volume_min": "0.01",
+                "volume_min": "0.001",
                 "volume_max": "10",
-                "volume_step": "0.01",
+                "volume_step": "0.001",
             }
         raise AssertionError("Unexpected market-data path")
 
@@ -154,7 +154,19 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_invalid_volume_step_blocks_mutation(self):
         with self.assertRaises(AsyncTradingDisabled):
-            await self._open(volume="0.015")
+            await self._open(volume="0.0155")
+        self.assertEqual(self.transport.calls, [])
+
+    async def test_open_is_blocked_when_half_volume_cannot_meet_broker_minimum(self):
+        async def minimum_lot_conditions(host, path):
+            return {
+                "instrument": "EURUSD", "point_digits": 5,
+                "exec_mode": "instant", "trade_mode": "enabled",
+                "volume_min": "0.01", "volume_max": "10", "volume_step": "0.01",
+            }
+        self.read._get_json = minimum_lot_conditions
+        with self.assertRaisesRegex(AsyncTradingDisabled, "50/50 partial close"):
+            await self._open(volume="0.01")
         self.assertEqual(self.transport.calls, [])
 
     async def test_market_execution_without_enforceable_deviation_is_blocked(self):
@@ -168,7 +180,7 @@ class AsyncExnessTradingClientTests(unittest.IsolatedAsyncioTestCase):
         return {
             "instrument": "EURUSD", "point_digits": 5,
             "exec_mode": "market", "trade_mode": "enabled",
-            "volume_min": "0.01", "volume_max": "10", "volume_step": "0.01",
+            "volume_min": "0.001", "volume_max": "10", "volume_step": "0.001",
         }
 
     async def test_entry_price_and_deviation_are_mandatory_and_precision_checked(self):
