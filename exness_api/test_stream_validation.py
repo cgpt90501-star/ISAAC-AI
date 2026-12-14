@@ -3,6 +3,7 @@ import unittest
 from exness_api.stream_validation import (
     StreamValidationError, validate_tick, validate_trading_state_snapshot,
     validate_transaction_event, transaction_matches_ack,
+    extract_confirmed_open_fill,
 )
 
 
@@ -86,6 +87,56 @@ class ExnessStreamValidationTests(unittest.TestCase):
             validate_transaction_event({
                 "event_type": "transaction_event", "status": "unknown", "payload": {}
             })
+
+    def test_open_fill_extraction_requires_correlated_success_and_exact_position(self):
+        ack = {"operation_id": "12345", "client_request_id": "idem-12345"}
+        event = validate_transaction_event({
+            "event_type": "transaction_event",
+            "operation_id": "12345",
+            "client_request_id": "idem-12345",
+            "status": "success",
+            "payload": {
+                "orders": [{"order_id": "1001", "position_id": "2001", "state": "filled"}],
+                "positions": [{
+                    "position_id": "2001", "direction": "buy",
+                    "instrument": "EURUSD", "volume": "0.01", "state": "open",
+                }],
+                "deals": [],
+            },
+        })
+        proof = extract_confirmed_open_fill(
+            event, ack, expected_instrument="EURUSD",
+            expected_side="buy", expected_volume="0.01",
+        )
+        self.assertEqual(proof["position_id"], "2001")
+        self.assertEqual(proof["filled_volume"], "0.01")
+        self.assertTrue(proof["confirmed"])
+
+    def test_open_fill_extraction_rejects_mismatch_partial_or_ambiguous_positions(self):
+        ack = {"operation_id": "12345", "client_request_id": "idem-12345"}
+        base = {
+            "event_type": "transaction_event", "operation_id": "12345",
+            "client_request_id": "idem-12345", "status": "success",
+            "payload": {"positions": [{
+                "position_id": "2001", "direction": "buy",
+                "instrument": "EURUSD", "volume": "0.005", "state": "open",
+            }]},
+        }
+        cases = (
+            base,
+            {**base, "status": "rejected"},
+            {**base, "client_request_id": "wrong-12345"},
+            {**base, "payload": {"positions": [
+                base["payload"]["positions"][0],
+                {**base["payload"]["positions"][0], "position_id": "2002", "volume": "0.01"},
+            ]}},
+        )
+        for event in cases:
+            with self.subTest(event=event), self.assertRaises(StreamValidationError):
+                extract_confirmed_open_fill(
+                    event, ack, expected_instrument="EURUSD",
+                    expected_side="buy", expected_volume="0.01",
+                )
 
     def test_transaction_event_is_a_delta_not_a_snapshot(self):
         event = {"event_type": "transaction_event", "payload": {"changed": []}}
