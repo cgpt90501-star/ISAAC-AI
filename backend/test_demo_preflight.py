@@ -41,13 +41,6 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
             },
             "strategy_context": {"session_allowed": True, "source": "EXNESS_SIGNED_READ_ONLY",
                                 "quote_source": "EXNESS_SIGNED_TICKS", "timestamp_ms": self.NOW - 1000},
-            "news_calendar": {
-                "source": "trusted-calendar",
-                "fetched_at_ms": self.NOW - 1000,
-                "coverage_start_ms": self.NOW - 3_600_000,
-                "coverage_end_ms": self.NOW + 86_400_000,
-                "events": [],
-            },
             "risk": {"allowed": True, "checked_at_ms": self.NOW,
                       "trades_today": 1, "daily_losses": 0, "consecutive_losses": 0,
                       "daily_loss_pct": "0.5", "daily_profit_pct": "0.5",
@@ -63,8 +56,7 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
 
     def evaluate(self, evidence):
         return build_demo_preflight(
-            evidence, expected_account_id="123456789",
-            expected_news_source="trusted-calendar", now_ms=self.NOW,
+            evidence, expected_account_id="123456789", now_ms=self.NOW,
         )
 
     async def test_async_preflight_adapter_fetches_evidence_and_fails_closed(self):
@@ -82,7 +74,6 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
         provider = TrustedDemoPreflight(
             lambda _intent: self.evidence(),
             expected_account_id="123456789",
-            expected_news_source="trusted-calendar",
             risk_ledger=ledger,
             clock_ms=lambda: self.NOW,
         )
@@ -116,9 +107,8 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
         evidence["instrument_conditions"]["exec_mode"] = "market"
         self.assertFalse(self.evaluate(evidence)["passed"])
 
-    def test_stale_news_risk_or_margin_blocks(self):
+    def test_stale_risk_or_margin_blocks(self):
         for field, patch in (
-            ("news_calendar", {"fetched_at_ms": self.NOW - 400_000}),
             ("risk", {"checked_at_ms": self.NOW - 20_000}),
             ("margin", {"checked_at_ms": self.NOW - 20_000}),
         ):

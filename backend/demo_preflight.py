@@ -5,7 +5,6 @@ import time
 import hashlib
 from decimal import Decimal, InvalidOperation
 
-from exness_api.economic_calendar import CalendarEvidenceError, validate_calendar_clearance
 from exness_api.stream_validation import StreamValidationError, validate_trading_state_snapshot
 
 
@@ -15,7 +14,7 @@ class DemoPreflightError(ValueError):
 
 _REQUIRED_GATES = (
     "demo_account_verified", "account_permission_verified", "symbol_verified",
-    "market_data_fresh", "strategy_signal_valid", "news_and_session_clear",
+    "market_data_fresh", "strategy_signal_valid", "session_allowed",
     "spread_within_limit", "price_within_slippage", "risk_limits_passed", "no_martingale",
     "volume_matches_broker_step", "margin_sufficient", "stop_loss_valid",
     "take_profit_valid", "no_conflicting_open_position", "broker_state_reconciled",
@@ -31,12 +30,12 @@ def _decimal(value):
     return parsed
 
 
-def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
+def build_demo_preflight(evidence, *, expected_account_id,
                          now_ms=None, max_spread_pips=2.0):
     """Return the coordinator's trusted evidence envelope; never submits an order.
 
     Required evidence keys: account, instrument_conditions, quote, snapshot,
-    strategy_plan, strategy_context, news_calendar, risk, margin, and intent.
+    strategy_plan, strategy_context, risk, margin, and intent.
     Risk and margin providers must be independently verified upstream.
     """
     now = now_ms if now_ms is not None else time.time_ns() // 1_000_000
@@ -157,19 +156,9 @@ def build_demo_preflight(evidence, *, expected_account_id, expected_news_source,
             and _decimal(plan.get("stop_loss")) == _decimal(intent.get("stop_loss_price"))
             and targets_match
         )
-        gates["news_and_session_clear"] = (
+        gates["session_allowed"] = (
             isinstance(context, dict) and context.get("session_allowed") is True
         )
-        try:
-            calendar = validate_calendar_clearance(
-                evidence.get("news_calendar"), now_ms=now,
-                expected_source=expected_news_source,
-            )
-            gates["news_and_session_clear"] = (
-                gates["news_and_session_clear"] and calendar.get("status") == "clear"
-            )
-        except CalendarEvidenceError:
-            gates["news_and_session_clear"] = False
 
         if quote_ok and gates["symbol_verified"]:
             spread_pips = (ask - bid) / Decimal("0.0001")
@@ -404,19 +393,16 @@ class TrustedDemoPreflight:
     """Async coordinator callback around a trusted live-evidence provider."""
 
     def __init__(self, evidence_provider, *, expected_account_id,
-                 expected_news_source, risk_ledger, clock_ms=None):
+                 risk_ledger, clock_ms=None):
         if not callable(evidence_provider):
             raise ValueError("A trusted live evidence provider is required.")
         if not isinstance(expected_account_id, str) or not expected_account_id.isdigit():
             raise ValueError("A verified DEMO account ID is required.")
-        if not isinstance(expected_news_source, str) or not expected_news_source.strip():
-            raise ValueError("A configured economic-calendar source is required.")
         if not all(callable(getattr(risk_ledger, name, None)) for name in
                    ("record_account_snapshot", "get_risk_state")):
             raise ValueError("A persistent Durable Object risk ledger is required.")
         self.evidence_provider = evidence_provider
         self.expected_account_id = expected_account_id
-        self.expected_news_source = expected_news_source
         self.risk_ledger = risk_ledger
         self.clock_ms = clock_ms or (lambda: time.time_ns() // 1_000_000)
 
@@ -521,7 +507,6 @@ class TrustedDemoPreflight:
             return build_demo_preflight(
                 evidence,
                 expected_account_id=self.expected_account_id,
-                expected_news_source=self.expected_news_source,
                 now_ms=self.clock_ms(),
             )
         except DemoPreflightError:
