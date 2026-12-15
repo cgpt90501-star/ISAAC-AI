@@ -455,7 +455,10 @@ async def automation_diagnostics(
                 except Exception:
                     pass
     if not execution_runtime_ready:
-        blockers.append("trusted_demo_execution_runtime_composition_unavailable")
+        blockers.extend([
+            "trusted_demo_execution_runtime_composition_unavailable",
+            "strategy_preflight_and_execution_coordinator_not_wired",
+        ])
 
     monitor_scheduler_ready = False
     journal = _execution_journal(request)
