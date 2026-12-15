@@ -31,6 +31,64 @@ from exness_api.stream_validation import validate_trading_state_snapshot
 from strategy.strategy_engine import build_trade_plan, derive_strategy_context
 
 
+def _eurusd_proposed_risk_percent(*, account, conditions, intent, equity):
+    """Conservative USD-account EURUSD stop-risk estimate including deviation and commission."""
+    from decimal import Decimal, InvalidOperation
+    try:
+        settings = account.get("settings") if isinstance(account, dict) else None
+        commission = conditions.get("commission_settings") if isinstance(conditions, dict) else None
+        if (not isinstance(settings, dict) or settings.get("currency") != "USD"
+                or not isinstance(conditions, dict)
+                or conditions.get("instrument") != "EURUSD"
+                or conditions.get("quote_currency") != "USD"
+                or conditions.get("calc_mode") != "forex"
+                or not isinstance(commission, dict)):
+            raise ValueError("Only verified USD-account EURUSD Forex risk can be calculated.")
+        digits = conditions.get("point_digits")
+        if not isinstance(digits, int) or isinstance(digits, bool) or not 1 <= digits <= 8:
+            raise ValueError("Broker price precision is unavailable.")
+        volume = Decimal(str(intent.get("volume")))
+        entry = Decimal(str(intent.get("price")))
+        stop = Decimal(str(intent.get("stop_loss_price")))
+        deviation = Decimal(str(intent.get("deviation")))
+        contract = Decimal(str(conditions.get("contract_size")))
+        equity_value = Decimal(str(equity))
+        point = Decimal(10) ** (-digits)
+        if (not all(v.is_finite() for v in
+                    (volume, entry, stop, deviation, contract, equity_value, point))
+                or min(volume, entry, stop, contract, equity_value, point) <= 0
+                or deviation < 0 or entry == stop):
+            raise ValueError("Trade risk inputs are invalid.")
+        commission_type = commission.get("commission_type")
+        commission_value = commission.get("commission_value")
+        commission_cost = Decimal("0")
+        if commission_type == "undefined":
+            commission_cost = Decimal("0")
+        elif commission_type in {"per_lot_per_side", "per_lot_per_trade", "per_million_usd"}:
+            if not isinstance(commission_value, dict) or commission_value.get("currency") != "USD":
+                raise ValueError("USD commission specification is unavailable.")
+            amount = Decimal(str(commission_value.get("amount")))
+            if not amount.is_finite() or amount < 0:
+                raise ValueError("Broker commission amount is invalid.")
+            if commission_type == "per_lot_per_side":
+                commission_cost = amount * volume * 2
+            elif commission_type == "per_lot_per_trade":
+                commission_cost = amount * volume
+            else:
+                commission_cost = amount * (volume * contract * entry) / Decimal("1000000")
+        else:
+            raise ValueError("Unsupported commission calculation mode.")
+        # Reserve the full configured deviation plus two additional broker points.
+        buffered_distance = abs(entry - stop) + (deviation + Decimal("2")) * point
+        loss_amount = volume * contract * buffered_distance + commission_cost
+        risk_pct = loss_amount / equity_value * Decimal("100")
+        if not risk_pct.is_finite() or risk_pct <= 0:
+            raise ValueError("Proposed stop risk is invalid.")
+        return format(risk_pct, "f")
+    except (InvalidOperation, TypeError, ValueError, ArithmeticError, KeyError):
+        raise ValueError("Fresh broker specifications cannot prove the proposed trade is within 1% risk.") from None
+
+
 class SignedExnessPreflightEvidence:
     """Fetch fresh signed broker evidence for every preflight evaluation.
 
@@ -191,6 +249,17 @@ class SignedExnessPreflightEvidence:
             proposed_volume=intent.get("volume"),
             risk_percent=1.0,
         )
+        from decimal import Decimal
+        proposed_risk_pct = _eurusd_proposed_risk_percent(
+            account=account, conditions=conditions, intent=intent,
+            equity=snapshot.get("account_state", {}).get("equity"),
+        )
+        risk["proposed_risk_pct"] = proposed_risk_pct
+        if Decimal(proposed_risk_pct) > Decimal("1"):
+            risk["allowed"] = False
+            risk.setdefault("reasons", []).append(
+                "Proposed stop-loss risk exceeds the 1% account-equity limit."
+            )
         evidence["risk"] = risk
         evidence["margin"] = build_eur_usd_margin_evidence(
             account=account, conditions=conditions, quote=quote,

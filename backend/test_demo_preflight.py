@@ -53,7 +53,7 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
                 "allowed": True, "checked_at_ms": self.NOW,
                 "trades_today": 1, "daily_losses": 0, "consecutive_losses": 0,
                 "daily_loss_pct": "0.5", "daily_profit_pct": "0.5",
-                "weekly_loss_pct": "1.0", "drawdown_pct": "0", "risk_pct": "1.0",
+                "weekly_loss_pct": "1.0", "drawdown_pct": "0", "risk_pct": "1.0", "proposed_risk_pct": "0.2",
                 "martingale_detected": False,
             },
             "intent": {
@@ -143,6 +143,7 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
             {"daily_profit_pct": "4.0"},
             {"weekly_loss_pct": "6.0"},
             {"risk_pct": "1.01"},
+            {"proposed_risk_pct": "1.01"},
             {"martingale_detected": True},
         )
         for patch in cases:

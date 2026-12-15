@@ -45,6 +45,7 @@ _SECRET_NAMES = (
 )
 
 _CALENDAR_NAMES = ("ECONOMIC_CALENDAR_URL", "ECONOMIC_CALENDAR_TOKEN", "ECONOMIC_CALENDAR_SOURCE")
+_RUNTIME_NAMES = ("ISAAC_DEMO_EXECUTION_ENABLED",)
 
 
 def _binding_value(bindings, name):
@@ -76,7 +77,7 @@ def _request_environment(request: Request) -> dict[str, str] | None:
     except (ImportError, AttributeError):
         worker_env = None
 
-    for name in _SECRET_NAMES + _CALENDAR_NAMES:
+    for name in _SECRET_NAMES + _CALENDAR_NAMES + _RUNTIME_NAMES:
         value = _binding_value(scope_bindings, name)
         if value is None or value == "":
             value = _binding_value(worker_env, name)
@@ -504,6 +505,73 @@ async def automation_diagnostics(
         "blockers": blockers,
         "source": "LIVE_READ_ONLY_DIAGNOSTICS",
     }
+
+
+@app.post("/v1/demo/positions/open", include_in_schema=False)
+async def open_demo_position(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """Submit one operator-supplied plan through fresh signed DEMO preflight.
+
+    The route is inert unless ISAAC_DEMO_EXECUTION_ENABLED is explicitly set
+    to the exact string "true" in the Cloudflare Worker environment. The
+    strategy plan is re-derived from signed broker candles and quote before
+    the coordinator can submit any mutation.
+    """
+    config = _require_config(request, authorization)
+    env = _request_environment(request) or {}
+    if env.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+        raise HTTPException(
+            status_code=403,
+            detail="DEMO execution is disabled; no broker order was sent.",
+        )
+    journal = _execution_journal(request)
+    if journal is None or not await _journal_ready(request):
+        raise HTTPException(status_code=503, detail="Persistent DEMO execution journal is unavailable.")
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="A valid JSON execution request is required.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Execution request must be an object.")
+    required = ("intent_id", "idempotency_key", "plan",
+                "requested_volume", "entry_price", "deviation")
+    if any(name not in payload for name in required):
+        raise HTTPException(status_code=400, detail="Execution request is missing required fields.")
+    if (not isinstance(payload.get("plan"), dict)
+            or any(not isinstance(payload.get(name), str) for name in
+                   ("intent_id", "idempotency_key", "requested_volume", "entry_price", "deviation"))):
+        raise HTTPException(status_code=400, detail="Execution request fields have invalid types.")
+    runtime = None
+    try:
+        from backend.demo_runtime import create_demo_execution_coordinator
+        runtime = await create_demo_execution_coordinator(
+            config=config, journal=journal, enabled=True,
+            operator_authorized=True,
+        )
+        result = await runtime["coordinator"].open_position(
+            intent_id=payload["intent_id"],
+            idempotency_key=payload["idempotency_key"],
+            plan=payload["plan"],
+            requested_volume=payload["requested_volume"],
+            entry_price=payload["entry_price"],
+            deviation=payload["deviation"],
+        )
+        return result
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=409,
+            detail="DEMO execution was blocked or requires broker reconciliation; inspect trusted diagnostics.",
+        ) from None
+    finally:
+        if isinstance(runtime, dict) and runtime.get("stream") is not None:
+            try:
+                await runtime["stream"].close()
+            except Exception:
+                pass
 
 
 @app.get("/v1/account/verification", include_in_schema=False)

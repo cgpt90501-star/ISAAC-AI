@@ -280,16 +280,19 @@ def build_demo_preflight(evidence, *, expected_account_id,
         )
         risk_percentages_ok = False
         risk_pct = Decimal("NaN")
+        proposed_risk_pct = Decimal("NaN")
         if isinstance(risk, dict):
             daily_loss = _decimal(risk.get("daily_loss_pct"))
             daily_profit = _decimal(risk.get("daily_profit_pct"))
             weekly_loss = _decimal(risk.get("weekly_loss_pct"))
             risk_pct = _decimal(risk.get("risk_pct"))
+            proposed_risk_pct = _decimal(risk.get("proposed_risk_pct"))
             risk_percentages_ok = (
                 daily_loss >= 0 and daily_loss < 3
                 and daily_profit >= 0 and daily_profit < 4
                 and weekly_loss >= 0 and weekly_loss < 6
                 and risk_pct > 0 and risk_pct <= 1
+                and proposed_risk_pct > 0 and proposed_risk_pct <= 1
             )
         risk_fresh = (
             isinstance(risk, dict)
@@ -527,6 +530,8 @@ class TrustedDemoPreflight:
                     or not isinstance(account_state, dict) or not isinstance(positions, list)
                     or not isinstance(risk_input, dict)
                     or not isinstance(risk_input.get("martingale_detected"), bool)
+                    or not _decimal(risk_input.get("proposed_risk_pct")).is_finite()
+                    or _decimal(risk_input.get("proposed_risk_pct")) <= 0
                     or not isinstance(risk_checked, int) or isinstance(risk_checked, bool)
                     or risk_checked <= 0 or risk_checked > self.clock_ms()
                     or self.clock_ms() - risk_checked > 10_000
@@ -558,6 +563,7 @@ class TrustedDemoPreflight:
                 proposed_volume=proposed_volume,
                 risk_percent=risk_percent,
             )
+            risk_state["proposed_risk_pct"] = risk_input["proposed_risk_pct"]
             for name in ("trades_today", "daily_losses", "consecutive_losses"):
                 risk_state[name] = max(risk_state[name], risk_input[name])
             merged_reasons = list(risk_state.get("reasons", []))
