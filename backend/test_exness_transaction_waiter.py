@@ -5,6 +5,7 @@ import unittest
 from backend.exness_transaction_waiter import (
     TransactionWaitError,
     bind_transaction_stream,
+    connect_reconciled_transaction_stream,
     wait_for_transaction_event,
 )
 
@@ -23,6 +24,21 @@ class _Stream:
         self.stream_kind = "events"
         self.ready_for_strategy = ready
         self.reconciliation_required = not ready
+        self.closed = False
+
+    async def connect_events(self, events):
+        self.stream_kind = "events"
+        self.ready_for_strategy = False
+        self.reconciliation_required = True
+
+    async def mark_reconciled(self, rest_snapshot):
+        self.ready_for_strategy = True
+        self.reconciliation_required = False
+
+    async def close(self):
+        self.closed = True
+        self.ready_for_strategy = False
+        self.reconciliation_required = True
 
     async def receive_event(self, *, timeout_seconds):
         self.calls += 1
@@ -39,6 +55,14 @@ def _event(operation_id, request_id, status="success"):
         "status": status,
         "payload": {"positions": []},
     }
+
+
+class _ReadClient:
+    def __init__(self, snapshot):
+        self.snapshot = snapshot
+
+    async def read_trading_snapshot(self):
+        return self.snapshot
 
 
 class TransactionWaiterTests(unittest.TestCase):
@@ -76,6 +100,46 @@ class TransactionWaiterTests(unittest.TestCase):
         result = asyncio.run(callback(dict(ACK)))
         self.assertEqual(result, matching)
         self.assertEqual(stream.calls, 1)
+
+    def test_stream_delta_invalidates_readiness_and_stops_wait(self):
+        class InvalidatingStream(_Stream):
+            async def receive_event(self, *, timeout_seconds):
+                self.calls += 1
+                self.ready_for_strategy = False
+                self.reconciliation_required = True
+                return _event("111111111", "unrelated-request-0001")
+        stream = InvalidatingStream([])
+        with self.assertRaisesRegex(TransactionWaitError, "state changed"):
+            asyncio.run(wait_for_transaction_event(stream, ACK))
+        self.assertEqual(stream.calls, 1)
+
+    def test_connect_requires_matching_stream_and_rest_snapshots(self):
+        snapshot = {"orders": [], "positions": [],
+                    "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0.00"}}
+        stream = _Stream([{"event_type": "trading_state_snapshot", "payload": snapshot}])
+        accepted = []
+        async def reconcile(stream_state, rest_state):
+            accepted.append((stream_state, rest_state))
+            return True
+        callback = asyncio.run(connect_reconciled_transaction_stream(
+            stream, _ReadClient(snapshot), reconcile,
+        ))
+        self.assertTrue(callable(callback))
+        self.assertTrue(stream.ready_for_strategy)
+        self.assertEqual(len(accepted), 1)
+
+    def test_connect_closes_stream_when_rest_snapshot_disagrees(self):
+        first = {"orders": [], "positions": [],
+                 "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0.00"}}
+        second = {"orders": [], "positions": [],
+                  "account_state": {"balance": "99.00", "equity": "99.00", "used_margin": "0.00"}}
+        stream = _Stream([{"event_type": "trading_state_snapshot", "payload": first}])
+        with self.assertRaisesRegex(TransactionWaitError, "disagree"):
+            asyncio.run(connect_reconciled_transaction_stream(
+                stream, _ReadClient(second), lambda *_: True,
+            ))
+        self.assertTrue(stream.closed)
+        self.assertFalse(stream.ready_for_strategy)
 
     def test_invalid_ack_is_rejected_before_reading_stream(self):
         stream = _Stream([])
