@@ -203,5 +203,46 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.evaluate(evidence)["passed"])
 
 
+    async def test_broker_approval_adapts_trusted_envelope_to_literal_bool(self):
+        now = self.NOW
+
+        class RiskLedger:
+            async def record_account_snapshot(self, *_args):
+                return {"recorded": True}
+            async def get_risk_state(self, **_kwargs):
+                return {"allowed": True, "checked_at_ms": now,
+                        "trades_today": 1, "daily_losses": 0,
+                        "consecutive_losses": 0, "daily_loss_pct": "0",
+                        "daily_profit_pct": "0", "weekly_loss_pct": "0",
+                        "drawdown_pct": "0", "risk_pct": 1.0,
+                        "martingale_detected": False}
+
+        provider = TrustedDemoPreflight(
+            lambda _intent: self.evidence(),
+            expected_account_id="123456789",
+            risk_ledger=RiskLedger(),
+            clock_ms=lambda: now,
+        )
+        self.assertIs(await provider.broker_approval({"side": "buy"}), True)
+
+        evidence = self.evidence()
+        evidence["margin"] = {"sufficient": False, "checked_at_ms": now}
+        blocked = TrustedDemoPreflight(
+            lambda _intent: evidence,
+            expected_account_id="123456789",
+            risk_ledger=RiskLedger(),
+            clock_ms=lambda: now,
+        )
+        self.assertIs(await blocked.broker_approval({"side": "buy"}), False)
+
+        stale = TrustedDemoPreflight(
+            lambda _intent: self.evidence(),
+            expected_account_id="123456789",
+            risk_ledger=RiskLedger(),
+            clock_ms=lambda: now + 20_000,
+        )
+        self.assertIs(await stale.broker_approval({"side": "buy"}), False)
+
+
 if __name__ == "__main__":
     unittest.main()

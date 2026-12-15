@@ -515,3 +515,33 @@ class TrustedDemoPreflight:
             raise DemoPreflightError(
                 "Trusted live preflight evidence is unavailable; no-trade required."
             ) from None
+
+
+    async def broker_approval(self, intent):
+        """Adapt the trusted evidence envelope to the broker adapter's strict bool contract.
+
+        The coordinator consumes the complete evidence envelope. The broker
+        mutation boundary independently calls this method and accepts only
+        literal True after a second, fresh evaluation of the same live source.
+        """
+        result = await self(intent)
+        if not isinstance(result, dict) or result.get("source") != "ISAAC_TRUSTED_PREFLIGHT":
+            return False
+        checked_at = result.get("checked_at_ms")
+        now = self.clock_ms()
+        if (result.get("passed") is not True
+                or not isinstance(checked_at, int) or isinstance(checked_at, bool)
+                or checked_at <= 0 or checked_at > now or now - checked_at > 10_000):
+            return False
+        gates = result.get("gates")
+        if not isinstance(gates, dict):
+            return False
+        action = intent.get("action") if isinstance(intent, dict) else None
+        if action == "partial_close_position":
+            required = (*_REQUIRED_CLOSE_GATES, "partial_target_reached",
+                        "partial_volume_valid", "runner_protection_verified")
+        elif action == "close_position":
+            required = _REQUIRED_CLOSE_GATES
+        else:
+            required = _REQUIRED_GATES
+        return all(gates.get(name) is True for name in required)
