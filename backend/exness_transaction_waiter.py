@@ -6,8 +6,11 @@ validated CloudflareExnessStream and returns the exact event correlated to an AC
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
+
+from exness_api.stream_validation import validate_trading_state_snapshot
 
 from exness_api.stream_validation import transaction_matches_ack
 
@@ -74,10 +77,17 @@ async def wait_for_transaction_event(
             raise TransactionWaitError(
                 "Exness transaction stream ended before the matching event arrived."
             ) from None
-        if not isinstance(event, dict) or event.get("event_type") != "transaction_event":
-            continue
-        if transaction_matches_ack(event, ack):
+        if not isinstance(event, dict):
+            raise TransactionWaitError("Exness event stream returned an invalid event.")
+        if event.get("event_type") == "transaction_event" and transaction_matches_ack(event, ack):
             return event
+        if (
+            getattr(stream, "ready_for_strategy", None) is not True
+            or getattr(stream, "reconciliation_required", None) is not False
+        ):
+            raise TransactionWaitError(
+                "Exness stream state changed before the matching ACK event; reconcile before continuing."
+            )
     raise TransactionWaitError(
         "No matching Exness transaction event arrived before the bounded wait ended."
     )
@@ -107,3 +117,77 @@ def bind_transaction_stream(stream, *, timeout_seconds=15.0, max_events=32):
         )
 
     return wait
+
+
+
+async def connect_reconciled_transaction_stream(
+    stream, read_client, reconcile, *,
+    snapshot_timeout_seconds=10.0, max_initial_messages=20,
+):
+    """Connect events, compare stream and REST snapshots, and bind ACK waiting.
+
+    The caller's reconcile callback must persist/confirm broker-state
+    reconciliation and return exactly True. This helper never submits orders.
+    """
+    if (
+        not callable(getattr(stream, "connect_events", None))
+        or not callable(getattr(stream, "receive_event", None))
+        or not callable(getattr(stream, "mark_reconciled", None))
+        or not callable(getattr(stream, "close", None))
+        or not callable(getattr(read_client, "read_trading_snapshot", None))
+        or not callable(reconcile)
+    ):
+        raise TransactionWaitError(
+            "Stream, signed REST snapshot client and durable reconciliation callback are required."
+        )
+    if (
+        not isinstance(snapshot_timeout_seconds, (int, float))
+        or isinstance(snapshot_timeout_seconds, bool)
+        or not 1 <= snapshot_timeout_seconds <= 30
+        or not isinstance(max_initial_messages, int)
+        or isinstance(max_initial_messages, bool)
+        or not 1 <= max_initial_messages <= 100
+    ):
+        raise TransactionWaitError("Initial reconciliation bounds are invalid.")
+
+    try:
+        await stream.connect_events(("transactions", "account_state"))
+        event = await stream.receive_event(timeout_seconds=snapshot_timeout_seconds)
+        if not isinstance(event, dict) or event.get("event_type") != "trading_state_snapshot":
+            raise TransactionWaitError(
+                "Transaction stream did not begin with an authoritative trading snapshot."
+            )
+        rest_payload = await read_client.read_trading_snapshot()
+        rest_snapshot = validate_trading_state_snapshot({
+            "event_type": "trading_state_snapshot", "payload": rest_payload,
+        })
+        if json.dumps(event["payload"], sort_keys=True, separators=(",", ":")) != json.dumps(
+            rest_snapshot["payload"], sort_keys=True, separators=(",", ":")
+        ):
+            raise TransactionWaitError(
+                "Exness stream and fresh REST trading snapshots disagree; reconciliation is required."
+            )
+        accepted = reconcile(dict(event), dict(rest_snapshot))
+        if hasattr(accepted, "__await__"):
+            accepted = await accepted
+        if accepted is not True:
+            raise TransactionWaitError(
+                "Durable broker-state reconciliation was not confirmed."
+            )
+        await stream.mark_reconciled(rest_snapshot)
+        if (
+            getattr(stream, "ready_for_strategy", None) is not True
+            or getattr(stream, "reconciliation_required", None) is not False
+        ):
+            raise TransactionWaitError("Exness stream did not enter the reconciled-ready state.")
+        return bind_transaction_stream(stream)
+    except Exception as exc:
+        try:
+            await stream.close()
+        except Exception:
+            pass
+        if isinstance(exc, TransactionWaitError):
+            raise
+        raise TransactionWaitError(
+            "Exness transaction stream could not be safely connected and reconciled."
+        ) from None
