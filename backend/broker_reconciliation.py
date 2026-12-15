@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 import time
+import hashlib
+import json
 
 from exness_api.stream_validation import StreamValidationError, validate_trading_state_snapshot
 from decimal import Decimal, InvalidOperation
@@ -157,3 +159,86 @@ class ExnessBrokerSnapshotVerifier:
             response, position_id,
             checked_at_ms=checked_at, now_ms=self.clock_ms(),
         )
+
+
+
+class DurableSnapshotReconciler:
+    """Persist a verified initial stream/REST snapshot match before stream readiness.
+
+    The receipt stores a digest and bounded metadata, never credentials or the
+    full account snapshot. It is intentionally not a DEMO-account authorization:
+    the trusted DEMO preflight must independently verify account identity.
+    """
+
+    def __init__(self, journal, *, clock_ms=None):
+        if not callable(getattr(journal, "create_intent", None)) or not callable(
+            getattr(journal, "append_event", None)
+        ):
+            raise ValueError("A durable execution journal is required.")
+        self.journal = journal
+        self.clock_ms = clock_ms or (lambda: time.time_ns() // 1_000_000)
+
+    async def __call__(self, stream_event, rest_snapshot):
+        import inspect
+
+        try:
+            stream = validate_trading_state_snapshot(stream_event)
+            rest = validate_trading_state_snapshot({
+                "event_type": "trading_state_snapshot", "payload": rest_snapshot,
+            })
+        except StreamValidationError:
+            raise BrokerReconciliationError(
+                "Initial broker snapshot failed strict validation."
+            ) from None
+
+        stream_json = json.dumps(stream["payload"], sort_keys=True, separators=(",", ":"))
+        rest_json = json.dumps(rest["payload"], sort_keys=True, separators=(",", ":"))
+        if stream_json != rest_json:
+            raise BrokerReconciliationError(
+                "Stream and REST snapshots disagree; durable reconciliation refused."
+            )
+
+        checked_at = self.clock_ms()
+        if (not isinstance(checked_at, int) or isinstance(checked_at, bool)
+                or checked_at <= 0):
+            raise BrokerReconciliationError("Reconciliation clock is invalid.")
+
+        digest = hashlib.sha256(rest_json.encode("utf-8")).hexdigest()
+        suffix = digest[:32]
+        intent_id = f"recon-{suffix}"
+        idempotency_key = f"recon-key-{suffix}"
+        event_id = f"recon-event-{suffix}"
+        payload = rest["payload"]
+        metadata = {
+            "kind": "INITIAL_BROKER_SNAPSHOT_RECONCILIATION",
+            "snapshot_sha256": digest,
+            "checked_at_ms": checked_at,
+            "positions_count": len(payload["positions"]),
+            "orders_count": len(payload["orders"]),
+        }
+        try:
+            created = self.journal.create_intent(
+                intent_id, "EURUSD", "DEMO", idempotency_key, metadata,
+            )
+            if inspect.isawaitable(created):
+                await created
+            recorded = self.journal.append_event(
+                event_id, intent_id, "RECONCILIATION", {
+                    **metadata,
+                    "stream_rest_match": True,
+                    "account_state_present": isinstance(payload.get("account_state"), dict),
+                },
+            )
+            if inspect.isawaitable(recorded):
+                recorded = await recorded
+            if not isinstance(recorded, dict) or recorded.get("event_id") != event_id:
+                raise BrokerReconciliationError(
+                    "Durable reconciliation receipt was not confirmed."
+                )
+        except BrokerReconciliationError:
+            raise
+        except Exception:
+            raise BrokerReconciliationError(
+                "Durable reconciliation receipt could not be written."
+            ) from None
+        return True
