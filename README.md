@@ -32,19 +32,25 @@ Use a private server or approved hosting environment. Do not deploy until you ha
 Install dependencies:
 `python -m pip install -r backend/requirements.txt`
 
-Required secrets, configured only in the backend secret manager / Cloudflare Worker secrets:
+Configure the following in the **Production Worker runtime** under Cloudflare Workers & Pages → `isaac-ai-trusted-backend` → Settings → Variables and Secrets:
+
+**Secrets (five; store as secrets, not plain variables):**
 - `ISAAC_BACKEND_BEARER_TOKEN`: a randomly generated secret with at least 32 characters.
 - `EXN_API_KEY`: Exness API key.
 - `EXN_PRIVATE_KEY`: Exness Ed25519 private key (PEM or supported Exness key format).
 - `EXN_ACCOUNT_ID`: account ID used by the Exness API.
 - `EXN_DEMO_ACCOUNT_ID`: same ID, only after the operator manually confirms it is a DEMO account in Exness Personal Area.
-- `EXN_DISCOVERY_BASE_URL`: the actual Exness Trader API DNS-widget Gateway. Use `https://mainapi.exness.com` as primary; `https://alternativeapi.exness-api.com` is the alternate. The generic `api.exness.com` documentation host is rejected.
+
+**Plain-text runtime variable (one; not a secret):**
+- `EXN_DISCOVERY_BASE_URL`: the Exness Trader API DNS-widget Gateway confirmed by Exness Support. The confirmed main host is `https://api.exness.com`; the confirmed alternative is `https://api.exness-api.com`. Use the exact host shown in the account's DNS widget if it differs.
+
+Important: Cloudflare **Build variables** are not a substitute for Production **Worker runtime Variables and Secrets**. The application reads bindings from the running Worker's environment. Do not put private keys or bearer tokens in plain-text variables, build variables, GitHub source, Android, logs, screenshots or chat.
 
 Generate the backend bearer token locally on a trusted device with:
 `python -c "import secrets; print(secrets.token_urlsafe(48))"`
-Store it directly in the secret manager. Never paste it into chat or commit it. Do not place any of these secrets in Wrangler `vars`, GitHub source, Android, logs or screenshots.
+Store it directly as the Worker secret. Never paste it into chat or commit it.
 
-For Cloudflare's Python Worker, the FastAPI routes read the named secret bindings from the per-request ASGI `request.scope["env"]`. Local development without a Worker binding continues to use process environment variables.
+For Cloudflare's Python Worker, the FastAPI routes read named bindings from the per-request ASGI `request.scope["env"]`, as supported by Cloudflare's ASGI integration. Local development without Worker bindings continues to use process environment variables.
 
 
 Economic calendar provider bindings (needed before any strategy can pass the news gate):
