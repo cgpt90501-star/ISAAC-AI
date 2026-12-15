@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from exness_api.economic_calendar import CalendarEvidenceError, validate_calendar_clearance
 
 
 PIP = 0.0001
@@ -426,7 +427,8 @@ def _normalize_broker_candles(raw: object) -> list[dict]:
     return normalized
 
 
-def derive_strategy_context(snapshot: dict, *,
+def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = None,
+                            expected_news_source: str | None = None,
                             execution_price_valid: bool = False) -> dict:
     """Derive technical context only from signed DEMO candles and a signed live tick."""
     if (not isinstance(snapshot, dict) or snapshot.get("symbol") != "EURUSD"
@@ -508,6 +510,15 @@ def derive_strategy_context(snapshot: dict, *,
     retest = buy_retest or sell_retest
     if not retest: pattern = "NONE"
     ema50 = float(ema50_h1)
+    news_ok = False
+    if isinstance(stamp, int) and not isinstance(stamp, bool):
+        try:
+            news_result = validate_calendar_clearance(
+                news_clearance, now_ms=stamp, expected_source=expected_news_source,
+            )
+            news_ok = news_result.get("status") == "clear"
+        except CalendarEvidenceError:
+            news_ok = False
     return {
         "source": "EXNESS_SIGNED_READ_ONLY", "timestamp_ms": stamp,
         "quote_source": "EXNESS_SIGNED_TICKS",
@@ -519,6 +530,6 @@ def derive_strategy_context(snapshot: dict, *,
         "rsi14_m15": float(rsi14_m15),
         "distance_from_ema50_pips": abs(float(m15[-1]["close"]) - ema50) / PIP,
         "spread_pips": (float(snapshot["ask"]) - float(snapshot["bid"])) / PIP,
-        "session_allowed": approved_eat_session(stamp), "data_quality_ok": True,
+        "session_allowed": approved_eat_session(stamp), "news_clear": news_ok, "data_quality_ok": True,
         "execution_price_valid": execution_price_valid is True,
     }
