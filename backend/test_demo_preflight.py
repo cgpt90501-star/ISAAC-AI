@@ -10,18 +10,21 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
     NOW = 1_800_000_000_000
 
     def evidence(self):
-            },
-        }
         evidence = {
             "account_checked_at_ms": self.NOW - 1000,
             "conditions_checked_at_ms": self.NOW - 1000,
             "account": {
                 "account_id": "123456789", "is_demo": True,
-                "settings": {"trade_mode": "enabled", "account_status": "active", "currency": "USD", "leverage": "2000"},
+                "settings": {
+                    "trade_mode": "enabled", "account_status": "active",
+                    "currency": "USD", "leverage": "2000",
+                },
             },
             "instrument_conditions": {
                 "instrument": "EURUSD", "trade_mode": "enabled",
-                "exec_mode": "instant", "point_digits": 5, "calc_mode": "forex",\n                "margin_currency": "EUR", "quote_currency": "USD", "contract_size": "100000",
+                "exec_mode": "instant", "point_digits": 5,
+                "calc_mode": "forex", "margin_currency": "EUR",
+                "quote_currency": "USD", "contract_size": "100000",
                 "volume_min": "0.01", "volume_max": "10", "volume_step": "0.01",
             },
             "quote": {
@@ -39,21 +42,24 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
             },
             "strategy_plan": {
                 "allowed": True, "symbol": "EURUSD", "account_mode": "DEMO",
-                "side": "buy", "stop_loss": 1.08400, "take_profit_1": 1.08760, "take_profit_2": 1.09000,
+                "side": "buy", "stop_loss": 1.08400,
+                "take_profit_1": 1.08760, "take_profit_2": 1.09000,
             },
-            "strategy_context": {"session_allowed": True, "source": "EXNESS_SIGNED_READ_ONLY",
-                                "quote_source": "EXNESS_SIGNED_TICKS", "timestamp_ms": self.NOW - 1000},
-            "risk": {"allowed": True, "checked_at_ms": self.NOW,
-                      "trades_today": 1, "daily_losses": 0, "consecutive_losses": 0,
-                      "daily_loss_pct": "0.5", "daily_profit_pct": "0.5",
-                      "weekly_loss_pct": "1.0", "drawdown_pct": "0", "risk_pct": "1.0",
-                      "martingale_detected": False},
-            "margin": {"sufficient": True, "checked_at_ms": self.NOW},
+            "strategy_context": {
+                "session_allowed": True, "source": "EXNESS_SIGNED_READ_ONLY",
+                "quote_source": "EXNESS_SIGNED_TICKS", "timestamp_ms": self.NOW - 1000,
+            },
+            "risk": {
+                "allowed": True, "checked_at_ms": self.NOW,
+                "trades_today": 1, "daily_losses": 0, "consecutive_losses": 0,
+                "daily_loss_pct": "0.5", "daily_profit_pct": "0.5",
+                "weekly_loss_pct": "1.0", "drawdown_pct": "0", "risk_pct": "1.0",
+                "martingale_detected": False,
+            },
             "intent": {
                 "side": "buy", "volume": "0.01", "price": "1.08520",
                 "deviation": "2", "stop_loss_price": "1.08400",
                 "take_profit_price": "1.09000", "take_profit_1": "1.08760",
-
             },
         }
         evidence["margin"] = build_eur_usd_margin_evidence(
