@@ -106,7 +106,7 @@ class StrategyEngineTests(unittest.TestCase):
         context = derive_strategy_context(snap)
         self.assertIn("ema200_h1", context)
 
-    def test_strategy_context_uses_session_gate_without_calendar_feed(self):
+    def test_news_clearance_requires_recent_explicit_source_evidence(self):
         from strategy_engine import derive_strategy_context
         stamp = 1797242400000
         def candles(count, offset=0, interval_ms=60_000):
@@ -123,11 +123,27 @@ class StrategyEngineTests(unittest.TestCase):
                 "candles_h1": candles(205, 0.01, 60 * 60_000),
                 "candles_h4": candles(205, 0.02, 4 * 60 * 60_000), "candles_closed": True,
                 "bid": 1.0001, "ask": 1.0002, "timestamp_ms": stamp}
-        context = derive_strategy_context(snap, execution_price_valid=True)
-        self.assertIn("session_allowed", context)
-        self.assertNotIn("news_clear", context)
-        self.assertTrue(context["execution_price_valid"])
-
+        self.assertFalse(derive_strategy_context(snap)["news_clear"])
+        fresh_calendar = {
+            "source": "configured-calendar",
+            "fetched_at_ms": stamp - 60_000,
+            "coverage_start_ms": stamp - 3_600_000,
+            "coverage_end_ms": stamp + 86_400_000,
+            "events": [],
+        }
+        allowed = derive_strategy_context(
+            snap, news_clearance=fresh_calendar,
+            expected_news_source="configured-calendar",
+            execution_price_valid=True,
+        )
+        self.assertTrue(allowed["news_clear"])
+        self.assertTrue(allowed["execution_price_valid"])
+        stale_calendar = {**fresh_calendar, "fetched_at_ms": stamp - 600_000}
+        stale = derive_strategy_context(
+            snap, news_clearance=stale_calendar,
+            expected_news_source="configured-calendar",
+        )
+        self.assertFalse(stale["news_clear"])
     def test_approved_eat_sessions_use_server_timestamp_and_reject_boundaries_weekends(self):
         from datetime import datetime, timezone
         from strategy_engine import approved_eat_session
