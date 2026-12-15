@@ -122,7 +122,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         )
         gates = {
             "demo_account_verified", "account_permission_verified", "symbol_verified",
-            "market_data_fresh", "strategy_signal_valid", "session_allowed",
+            "market_data_fresh", "strategy_signal_valid", "news_and_session_clear",
             "spread_within_limit", "price_within_slippage", "risk_limits_passed", "no_martingale",
             "volume_matches_broker_step", "margin_sufficient", "stop_loss_valid",
             "take_profit_valid", "no_conflicting_open_position", "broker_state_reconciled",
