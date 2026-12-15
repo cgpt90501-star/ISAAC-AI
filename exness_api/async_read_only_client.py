@@ -6,6 +6,8 @@ local CPython uses httpx. Redirects are never followed and all reads remain GET.
 from __future__ import annotations
 
 import json
+from datetime import datetime
+from urllib.parse import urlencode
 from typing import Awaitable, Callable
 
 from exness_api.read_only_client import (
@@ -152,4 +154,29 @@ class AsyncExnessReadOnlyClient:
         """Read current open orders, open positions and account state."""
         host = self._access_point or await self.discover_access_point()
         path = f"/v1/trading/accounts/{self.config.account_id}/snapshot"
+        return await self._get_json(host, path)
+
+    async def read_deals_history(self, *, from_time: str, to_time: str,
+                                 instrument: str = "EURUSD", limit: int = 200) -> dict:
+        """Read signed historical deals for strict position-lifetime P&L reconciliation."""
+        if (not isinstance(from_time, str) or not isinstance(to_time, str)
+                or not isinstance(instrument, str)
+                or not instrument or len(instrument) > 11
+                or not isinstance(limit, int) or isinstance(limit, bool)
+                or not 1 <= limit <= 200):
+            raise ValueError("Deal history request parameters are invalid.")
+        try:
+            start = datetime.fromisoformat(from_time.replace("Z", "+00:00"))
+            end = datetime.fromisoformat(to_time.replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError("Deal history timestamps must be ISO-8601.") from None
+        if (start.tzinfo is None or end.tzinfo is None or end <= start
+                or end > datetime.now().astimezone()):
+            raise ValueError("Deal history time range is invalid.")
+        host = self._access_point or await self.discover_access_point()
+        query = urlencode({
+            "from": from_time, "to": to_time,
+            "instrument": instrument, "limit": str(limit),
+        })
+        path = f"/v1/history/accounts/{self.config.account_id}/deals?{query}"
         return await self._get_json(host, path)

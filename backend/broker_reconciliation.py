@@ -218,10 +218,86 @@ class ExnessBrokerSnapshotVerifier:
 
     async def verify_closed(self, position_id, _transaction_event):
         response, checked_at = await self._read()
-        return extract_position_closed(
+        absent = extract_position_closed(
             response, position_id,
             checked_at_ms=checked_at, now_ms=self.clock_ms(),
         )
+        from datetime import datetime, timedelta, timezone
+        from decimal import Decimal, InvalidOperation
+        read_deals = getattr(self.read_only_client, "read_deals_history", None)
+        read_account = getattr(self.read_only_client, "read_account", None)
+        if not callable(read_deals) or not callable(read_account):
+            raise BrokerReconciliationError(
+                "Signed deal history is required to verify final realized P&L."
+            )
+        account = await read_account()
+        settings = account.get("settings") if isinstance(account, dict) else None
+        currency = settings.get("currency") if isinstance(settings, dict) else None
+        if (not isinstance(account, dict) or account.get("is_demo") is not True
+                or not isinstance(currency, str) or not currency):
+            raise BrokerReconciliationError("DEMO account currency could not be verified.")
+        now_dt = datetime.now(timezone.utc)
+        from_dt = now_dt - timedelta(days=7)
+        history = await read_deals(
+            from_time=from_dt.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            to_time=now_dt.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            instrument="EURUSD", limit=200,
+        )
+        items = history.get("items") if isinstance(history, dict) else None
+        if (not isinstance(items, list) or history.get("next_cursor")
+                or history.get("has_more") is True):
+            raise BrokerReconciliationError(
+                "Deal history is missing, incomplete or requires pagination."
+            )
+        related = []
+        for item in items:
+            deal = item.get("deal") if isinstance(item, dict) else None
+            if isinstance(deal, dict) and str(deal.get("position_id", "")) == position_id:
+                related.append((item, deal))
+        opens = [pair for pair in related if pair[1].get("type") == "open"]
+        closes = [pair for pair in related if pair[1].get("type") == "close"]
+        if not opens or not closes:
+            raise BrokerReconciliationError(
+                "Seven-day signed deal history does not prove both this position's opening and closing."
+            )
+        net = Decimal("0")
+        close_times = []
+        for item, deal in related:
+            profit = deal.get("profit")
+            if isinstance(profit, dict):
+                if profit.get("currency") not in (None, currency):
+                    raise BrokerReconciliationError("Position deal profit currency does not match the DEMO account.")
+                amount = profit.get("amount", "0")
+            else:
+                amount = "0"
+            for value in (amount, deal.get("commission", "0"), deal.get("swap", "0")):
+                try:
+                    parsed = Decimal(str(value))
+                except (InvalidOperation, TypeError, ValueError):
+                    raise BrokerReconciliationError("Position deal contains malformed realized P&L.") from None
+                if not parsed.is_finite():
+                    raise BrokerReconciliationError("Position deal contains non-finite realized P&L.")
+                net += parsed
+            if deal.get("type") == "close":
+                stamp = item.get("event_time") or deal.get("create_time")
+                if not isinstance(stamp, str):
+                    raise BrokerReconciliationError("Closing deal timestamp is missing.")
+                try:
+                    parsed_time = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                    if parsed_time.tzinfo is None:
+                        raise ValueError
+                    close_times.append(int(parsed_time.astimezone(timezone.utc).timestamp() * 1000))
+                except (ValueError, OverflowError, OSError):
+                    raise BrokerReconciliationError("Closing deal timestamp is invalid.") from None
+        if not close_times or max(close_times) <= 0:
+            raise BrokerReconciliationError("A valid final closing-deal timestamp is required.")
+        return {
+            **absent,
+            "realized_profit": format(net, "f"),
+            "realized_profit_scope": "POSITION_LIFETIME_NET",
+            "closed_at_ms": max(close_times),
+            "deal_history_source": "EXNESS_SIGNED_DEAL_HISTORY",
+        }
 
 
 
