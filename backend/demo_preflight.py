@@ -545,9 +545,11 @@ class TrustedDemoPreflight:
                 risk_percent = float(risk_input.get("risk_pct", 1.0))
             except (TypeError, ValueError):
                 raise DemoPreflightError("Configured risk percentage is invalid.") from None
+            proposed_volume = intent.get("volume") if isinstance(intent, dict) else None
             risk_state = await self.risk_ledger.get_risk_state(
                 now_ms=now, open_positions=len(positions),
                 martingale_detected=risk_input["martingale_detected"],
+                proposed_volume=proposed_volume,
                 risk_percent=risk_percent,
             )
             for name in ("trades_today", "daily_losses", "consecutive_losses"):

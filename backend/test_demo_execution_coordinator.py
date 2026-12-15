@@ -33,8 +33,8 @@ class FakeJournal:
         self.events.append((event_type, payload))
         return {"recorded": True}
 
-    async def record_trade_open(self, trade_id, opened_at_ms):
-        self.risk_opened.append((trade_id, opened_at_ms))
+    async def record_trade_open(self, trade_id, opened_at_ms, volume):
+        self.risk_opened.append((trade_id, opened_at_ms, volume))
         return {"recorded": True}
 
     async def record_trade_outcome(self, trade_id, closed_at_ms, net_profit):

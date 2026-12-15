@@ -455,6 +455,7 @@ class DemoExecutionCoordinator:
             )
             await self.journal.record_trade_open(
                 fill["position_id"], time.time_ns() // 1_000_000,
+                fill["filled_volume"],
             )
             await self.journal.transition_intent(
                 intent_id, "BROKER_CONFIRMED",

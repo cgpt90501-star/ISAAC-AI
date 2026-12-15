@@ -104,9 +104,16 @@ class IsaacExecutionJournal(DurableObject):
                 trade_id TEXT PRIMARY KEY, opened_at_ms INTEGER NOT NULL,
                 opened_day_key TEXT NOT NULL,
                 status TEXT NOT NULL CHECK(status IN ('OPEN', 'CLOSED')),
-                closed_at_ms INTEGER, net_profit TEXT
+                closed_at_ms INTEGER, net_profit TEXT,
+                opened_volume TEXT
             )
         """)
+        # Upgrade existing Durable Object databases without dropping trade history.
+        try:
+            self.sql.exec("ALTER TABLE risk_trade_ledger ADD COLUMN opened_volume TEXT")
+        except Exception:
+            # The column already exists on newly initialized or previously upgraded databases.
+            pass
     async def health(self):
         row = self.sql.exec("SELECT 1 AS ready").one()
         return {"ready": row.ready == 1, "storage": "SQLITE", "mode": "DEMO_ONLY"}
@@ -411,13 +418,23 @@ class IsaacExecutionJournal(DurableObject):
         return {"recorded": True, "snapshot_id": snapshot_id,
                 "day_key": day_key, "week_key": week_key}
 
-    async def record_trade_open(self, trade_id: str, opened_at_ms: int):
+    async def record_trade_open(self, trade_id: str, opened_at_ms: int, volume):
         """Count a confirmed broker position exactly once using its position ID."""
         if not isinstance(trade_id, str) or not _IDENTIFIER.fullmatch(trade_id):
             raise ValueError("Risk trade ID is invalid.")
         if (not isinstance(opened_at_ms, int) or isinstance(opened_at_ms, bool)
                 or opened_at_ms <= 0 or opened_at_ms > time.time_ns() // 1_000_000):
             raise ValueError("Trade opening timestamp is invalid or future-dated.")
+        from decimal import Decimal, InvalidOperation
+        if isinstance(volume, bool) or not isinstance(volume, (str, int, float)):
+            raise ValueError("Broker-confirmed opening volume is required for anti-martingale protection.")
+        try:
+            volume_value = Decimal(str(volume))
+        except InvalidOperation:
+            raise ValueError("Broker-confirmed opening volume is malformed.") from None
+        if not volume_value.is_finite() or volume_value <= 0:
+            raise ValueError("Broker-confirmed opening volume must be positive and finite.")
+        volume_text = format(volume_value, "f")
         day_key, _ = self._risk_period_keys(opened_at_ms)
         state = self.sql.exec(
             "SELECT day_key FROM risk_account_state WHERE singleton = 1"
@@ -425,18 +442,19 @@ class IsaacExecutionJournal(DurableObject):
         if not state or state[0].day_key != day_key:
             raise ValueError("A current account snapshot for the trade's EAT day is required.")
         prior = self.sql.exec(
-            "SELECT opened_at_ms, opened_day_key FROM risk_trade_ledger WHERE trade_id = ?",
+            "SELECT opened_at_ms, opened_day_key, opened_volume FROM risk_trade_ledger WHERE trade_id = ?",
             trade_id,
         ).toArray()
         if prior:
             row = prior[0]
-            if row.opened_at_ms != opened_at_ms or row.opened_day_key != day_key:
+            if (row.opened_at_ms != opened_at_ms or row.opened_day_key != day_key
+                    or row.opened_volume != volume_text):
                 raise ValueError("Trade ID was reused for a different opening.")
             return {"recorded": False, "trade_id": trade_id}
         self.sql.exec(
             """INSERT INTO risk_trade_ledger
-               (trade_id, opened_at_ms, opened_day_key, status)
-               VALUES (?, ?, ?, 'OPEN')""", trade_id, opened_at_ms, day_key,
+               (trade_id, opened_at_ms, opened_day_key, status, opened_volume)
+               VALUES (?, ?, ?, 'OPEN', ?)""", trade_id, opened_at_ms, day_key, volume_text,
         )
         return {"recorded": True, "trade_id": trade_id}
 
@@ -484,7 +502,8 @@ class IsaacExecutionJournal(DurableObject):
         return {"recorded": True, "trade_id": trade_id, "net_profit": profit_text}
 
     async def get_risk_state(self, *, now_ms: int, open_positions: int,
-                             martingale_detected: bool, risk_percent: float = 1.0):
+                             martingale_detected: bool, proposed_volume=None,
+                             risk_percent: float = 1.0):
         """Rebuild counters from the durable trade ledger after every Worker restart."""
         from datetime import datetime, time as wall_time, timedelta, timezone
         from decimal import Decimal
@@ -494,6 +513,17 @@ class IsaacExecutionJournal(DurableObject):
             raise ValueError("Open-position count is invalid.")
         if not isinstance(martingale_detected, bool):
             raise ValueError("Martingale detection must be explicit true/false.")
+        from decimal import InvalidOperation
+        proposed_volume_value = None
+        if isinstance(proposed_volume, (str, int, float)) and not isinstance(proposed_volume, bool):
+            try:
+                proposed_volume_value = Decimal(str(proposed_volume))
+            except InvalidOperation:
+                proposed_volume_value = None
+        if (proposed_volume_value is None or not proposed_volume_value.is_finite()
+                or proposed_volume_value <= 0):
+            return {"allowed": False, "checked_at_ms": now_ms,
+                    "reason": "Proposed broker lot size is missing or invalid; anti-martingale check cannot run."}
         if (isinstance(risk_percent, bool) or not isinstance(risk_percent, (int, float))
                 or not 0 < risk_percent <= 1.0):
             raise ValueError("Per-trade risk must be above zero and no more than 1%.")
@@ -552,6 +582,27 @@ class IsaacExecutionJournal(DurableObject):
         if counts.daily_losses >= 2: reasons.append("Maximum daily losing trades reached.")
         if consecutive_losses >= 4: reasons.append("Consecutive-loss stop reached.")
         if martingale_detected: reasons.append("Martingale or loss-recovery sizing was detected.")
+        # Independently compare the next proposed lot size with the last
+        # broker-confirmed losing trade. A caller-supplied false flag cannot
+        # override this persistent journal check.
+        last_trade = self.sql.exec(
+            """SELECT net_profit, opened_volume FROM risk_trade_ledger
+               WHERE status = 'CLOSED' AND closed_at_ms IS NOT NULL
+               ORDER BY closed_at_ms DESC, trade_id DESC LIMIT 1"""
+        ).toArray()
+        if last_trade and Decimal(last_trade[0].net_profit) < 0:
+            previous_volume = last_trade[0].opened_volume
+            if not isinstance(previous_volume, str):
+                reasons.append("Previous losing trade has no recorded broker volume; anti-martingale history is incomplete.")
+            else:
+                try:
+                    previous_volume_value = Decimal(previous_volume)
+                except InvalidOperation:
+                    previous_volume_value = Decimal(0)
+                if not previous_volume_value.is_finite() or previous_volume_value <= 0:
+                    reasons.append("Previous losing trade volume is invalid; anti-martingale history is incomplete.")
+                elif proposed_volume_value > previous_volume_value:
+                    reasons.append("Proposed lot size increases after a losing trade; martingale sizing is blocked.")
         return {
             "allowed": not reasons, "checked_at_ms": now_ms,
             "trades_today": counts.trades_today, "daily_losses": counts.daily_losses,

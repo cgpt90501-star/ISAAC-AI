@@ -100,7 +100,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
                 trade_id TEXT PRIMARY KEY, opened_at_ms INTEGER NOT NULL,
                 opened_day_key TEXT NOT NULL,
                 status TEXT NOT NULL CHECK(status IN ('OPEN', 'CLOSED')),
-                closed_at_ms INTEGER, net_profit TEXT
+                closed_at_ms INTEGER, net_profit TEXT, opened_volume TEXT
             )
         """)
         await self.journal.create_intent(
@@ -366,6 +366,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["recorded"])
         state = await journal.get_risk_state(
             now_ms=stamp + 1000, open_positions=0, martingale_detected=False,
+            proposed_volume="0.01",
         )
         self.assertTrue(state["allowed"])
         sql.db.close()
@@ -379,7 +380,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.journal.record_account_snapshot(
             "snapshot-0001", stamp, "100.00", "100.00"
         ))["recorded"])
-        self.assertTrue((await self.journal.record_trade_open("position-001", stamp))["recorded"])
+        self.assertTrue((await self.journal.record_trade_open("position-001", stamp, "0.01"))["recorded"])
         self.assertFalse((await self.journal.record_trade_open("position-001", stamp))["recorded"])
         self.assertTrue((await self.journal.record_trade_outcome(
             "position-001", stamp + 1000, "-1.25"
@@ -391,6 +392,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         restarted.sql = self.journal.sql
         state = await restarted.get_risk_state(
             now_ms=stamp + 2000, open_positions=0, martingale_detected=False,
+            proposed_volume="0.01",
         )
         self.assertTrue(state["allowed"])
         self.assertEqual(state["trades_today"], 1)
@@ -404,12 +406,13 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         await self.journal.record_account_snapshot("snapshot-limits", stamp, "100", "100")
         for index in range(4):
             trade_id = f"position-{1000 + index}"
-            await self.journal.record_trade_open(trade_id, stamp + index)
+            await self.journal.record_trade_open(trade_id, stamp + index, "0.01")
             await self.journal.record_trade_outcome(
                 trade_id, stamp + 1000 + index, "-0.25",
             )
         state = await self.journal.get_risk_state(
             now_ms=stamp + 2000, open_positions=0, martingale_detected=False,
+            proposed_volume="0.01",
         )
         self.assertFalse(state["allowed"])
         self.assertEqual(state["trades_today"], 4)
@@ -425,6 +428,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         await self.journal.record_account_snapshot("snapshot-0003", tuesday, "100", "100")
         state = await self.journal.get_risk_state(
             now_ms=tuesday + 1000, open_positions=1, martingale_detected=False,
+            proposed_volume="0.01",
         )
         self.assertTrue(state["allowed"])
         self.assertEqual(state["trades_today"], 0)
@@ -435,11 +439,13 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         stamp = int(datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
         missing = await self.journal.get_risk_state(
             now_ms=stamp, open_positions=0, martingale_detected=False,
+            proposed_volume="0.01",
         )
         self.assertFalse(missing["allowed"])
         await self.journal.record_account_snapshot("snapshot-0004", stamp, "100", "100")
         stale = await self.journal.get_risk_state(
             now_ms=stamp + 11_000, open_positions=0, martingale_detected=False,
+            proposed_volume="0.01",
         )
         self.assertFalse(stale["allowed"])
         with self.assertRaises(ValueError):
@@ -463,6 +469,34 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
                     await self.journal.append_event(
                         f"event-secret-{index}", "intent-001", "SAFE_PAUSE", payload,
                     )
+
+
+    async def test_persistent_anti_martingale_blocks_lot_increase_after_loss(self):
+        from datetime import datetime, timezone
+        stamp = int(datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        await self.journal.record_account_snapshot("snapshot-sizing", stamp, "100", "100")
+        await self.journal.record_trade_open("position-loss", stamp, "0.01")
+        await self.journal.record_trade_outcome("position-loss", stamp + 1000, "-0.50")
+
+        increased = await self.journal.get_risk_state(
+            now_ms=stamp + 2000, open_positions=0, martingale_detected=False,
+            proposed_volume="0.02",
+        )
+        self.assertFalse(increased["allowed"])
+        self.assertTrue(any("increases after a losing trade" in reason
+                            for reason in increased["reasons"]))
+
+        unchanged = await self.journal.get_risk_state(
+            now_ms=stamp + 2000, open_positions=0, martingale_detected=False,
+            proposed_volume="0.01",
+        )
+        self.assertTrue(unchanged["allowed"])
+
+        missing = await self.journal.get_risk_state(
+            now_ms=stamp + 2000, open_positions=0, martingale_detected=False,
+            proposed_volume=None,
+        )
+        self.assertFalse(missing["allowed"])
 
 
 if __name__ == "__main__":
