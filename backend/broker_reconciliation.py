@@ -238,9 +238,10 @@ class ExnessBrokerSnapshotVerifier:
             raise BrokerReconciliationError("DEMO account currency could not be verified.")
         now_dt = datetime.now(timezone.utc)
         from_dt = now_dt - timedelta(days=7)
+        # Omit "to" so Exness applies its own current server time; local clock
+        # skew must not turn a just-created closing deal into a future-range error.
         history = await read_deals(
             from_time=from_dt.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-            to_time=now_dt.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             instrument="EURUSD", limit=200,
         )
         items = history.get("items") if isinstance(history, dict) else None
