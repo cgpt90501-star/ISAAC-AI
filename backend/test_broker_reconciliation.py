@@ -110,7 +110,7 @@ class BrokerSnapshotReconciliationTests(unittest.TestCase):
 
 class BrokerSnapshotVerifierTests(unittest.IsolatedAsyncioTestCase):
     async def test_signed_client_verifier_builds_protection_and_close_proofs(self):
-        now = 1_800_000_000_000
+        now = int(datetime.now(timezone.utc).timestamp() * 1000)
         snapshot = {
             "orders": [{
                 "order_id": "30001", "position_id": "20001",
@@ -135,12 +135,12 @@ class BrokerSnapshotVerifierTests(unittest.IsolatedAsyncioTestCase):
                 stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
                 return {"items": [
                     {"event_time": stamp, "deal": {
-                        "position_id": "20001", "type": "open",
+                        "position_id": "20001", "instrument": "EURUSD", "type": "open",
                         "profit": {"amount": "0", "currency": "USD"},
                         "commission": "0", "swap": "0",
                     }},
                     {"event_time": stamp, "deal": {
-                        "position_id": "20001", "type": "close",
+                        "position_id": "20001", "instrument": "EURUSD", "type": "close",
                         "profit": {"amount": "2.50", "currency": "USD"},
                         "commission": "0", "swap": "0",
                     }},
