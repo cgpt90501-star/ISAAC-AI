@@ -1,4 +1,4 @@
-"""Backend API boundary tests; read-only routes only, no broker mutation."""
+"""Backend API boundary tests; one explicitly gated DEMO open route only."""
 import asyncio
 import unittest
 from types import SimpleNamespace
@@ -27,12 +27,15 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertIn("/v1/market-data/instruments/{instrument}/conditions", routes)
         self.assertIn("/v1/market-data/candles", routes)
         for path, route in routes.items():
-            if path.startswith("/v1/"):
+            if path == "/v1/demo/positions/open":
+                self.assertEqual(route.methods, {"POST"}, path)
+            elif path.startswith("/v1/"):
                 self.assertEqual(route.methods, {"GET"}, path)
-        self.assertFalse(any(
-            any(term in path for term in ("order", "position", "trade/execute"))
-            for path in routes
-        ))
+        mutation_routes = [
+            path for path, route in routes.items()
+            if path.startswith("/v1/") and route.methods - {"GET"}
+        ]
+        self.assertEqual(mutation_routes, ["/v1/demo/positions/open"])
 
     def test_cloudflare_request_environment_copies_only_known_binding_names(self):
         bindings = SimpleNamespace(

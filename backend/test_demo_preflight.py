@@ -179,6 +179,11 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
             "volume": "0.010", "state": "open",
             "stop_loss_price": "1.08400", "take_profit_price": "1.09000",
         }]
+        evidence["position_protection"] = {
+            "source": "EXNESS_SIGNED_TRADING_SNAPSHOT",
+            "position_id": "20001", "stop_loss": True, "take_profit": True,
+            "stop_loss_price": "1.08400", "take_profit_price": "1.09000",
+        }
         intent = {
             "action": "partial_close_position", "position_id": "20001",
             "volume": "0.005", "price": "1.08770", "deviation": "0",

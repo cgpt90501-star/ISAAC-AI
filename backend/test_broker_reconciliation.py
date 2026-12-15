@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 
 from backend.broker_reconciliation import (
     BrokerReconciliationError,
@@ -127,6 +128,24 @@ class BrokerSnapshotVerifierTests(unittest.IsolatedAsyncioTestCase):
             async def read_trading_snapshot(self):
                 return snapshot
 
+            async def read_account(self):
+                return {"is_demo": True, "settings": {"currency": "USD"}}
+
+            async def read_deals_history(self, **_kwargs):
+                stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                return {"items": [
+                    {"event_time": stamp, "deal": {
+                        "position_id": "20001", "type": "open",
+                        "profit": {"amount": "0", "currency": "USD"},
+                        "commission": "0", "swap": "0",
+                    }},
+                    {"event_time": stamp, "deal": {
+                        "position_id": "20001", "type": "close",
+                        "profit": {"amount": "2.50", "currency": "USD"},
+                        "commission": "0", "swap": "0",
+                    }},
+                ]}
+
         verifier = ExnessBrokerSnapshotVerifier(
             FakeReadOnly(), clock_ms=lambda: now,
         )
@@ -140,6 +159,8 @@ class BrokerSnapshotVerifierTests(unittest.IsolatedAsyncioTestCase):
         snapshot["positions"] = []
         closed = await verifier.verify_closed("20001", {"status": "success"})
         self.assertTrue(closed["position_absent"])
+        self.assertEqual(closed["realized_profit"], "2.50")
+        self.assertEqual(closed["realized_profit_scope"], "POSITION_LIFETIME_NET")
 
 
 if __name__ == "__main__":
