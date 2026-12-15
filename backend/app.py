@@ -303,12 +303,46 @@ async def automation_diagnostics(
         instrument_ready = False
     if not instrument_ready:
         blockers.append("eurusd_market_conditions_not_verified")
+
+    # Probe the real signed Exness tick WebSocket in the Cloudflare runtime.
+    # This is a bounded read-only connection: it receives one validated tick,
+    # then closes. It cannot submit or mutate any trading operation.
+    signed_tick_ready = False
+    signed_tick_timestamp_ms = None
+    tick_stream = None
+    try:
+        from exness_api.cloudflare_stream_client import CloudflareExnessStream
+        tick_stream = CloudflareExnessStream(_read_only_client(config))
+        await tick_stream.connect_ticks(("EURUSD",))
+        quote = await tick_stream.receive_strategy_quote(
+            "EURUSD", timeout_seconds=5,
+        )
+        signed_tick_ready = (
+            isinstance(quote, dict)
+            and quote.get("source") == "EXNESS_SIGNED_TICKS"
+            and quote.get("instrument") == "EURUSD"
+            and isinstance(quote.get("timestamp_ms"), int)
+            and not isinstance(quote.get("timestamp_ms"), bool)
+            and 0 < quote["timestamp_ms"] <= time.time_ns() // 1_000_000
+            and (time.time_ns() // 1_000_000) - quote["timestamp_ms"] <= 3_000
+        )
+        if signed_tick_ready:
+            signed_tick_timestamp_ms = quote["timestamp_ms"]
+    except Exception:
+        signed_tick_ready = False
+    finally:
+        if tick_stream is not None:
+            try:
+                await tick_stream.close()
+            except Exception:
+                pass
+    if not signed_tick_ready:
+        blockers.append("fresh_signed_eurusd_tick_unavailable")
     if not journal_ready:
         blockers.append("durable_execution_journal_unavailable")
 
-    # These are genuine integration blockers in the current codebase, not
-    # transient broker failures: no trusted tick/event consumer is connected
-    # to the strategy and execution coordinator in the Worker request lifecycle.
+    # The tick probe is now proven independently, but it is not yet a
+    # persistent consumer correlated with transaction events and execution.
     blockers.extend([
         "signed_tick_and_transaction_event_runtime_not_wired",
         "strategy_preflight_and_execution_coordinator_not_wired",
@@ -320,6 +354,8 @@ async def automation_diagnostics(
         "broker_demo_account_verified": account_verified,
         "broker_snapshot_ready": broker_snapshot_ready,
         "eurusd_instrument_ready": instrument_ready,
+        "signed_tick_probe_ready": signed_tick_ready,
+        "signed_tick_timestamp_ms": signed_tick_timestamp_ms,
         "durable_journal_ready": journal_ready,
         "order_execution_enabled": False,
         "automated_trading_enabled": False,

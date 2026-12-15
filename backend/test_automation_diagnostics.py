@@ -36,6 +36,26 @@ class _MarketClient:
         }
 
 
+
+class _TickStream:
+    def __init__(self, client):
+        self.closed = False
+
+    async def connect_ticks(self, instruments):
+        assert instruments == ("EURUSD",)
+
+    async def receive_strategy_quote(self, instrument, timeout_seconds):
+        assert instrument == "EURUSD"
+        return {
+            "source": "EXNESS_SIGNED_TICKS", "instrument": "EURUSD",
+            "timestamp_ms": __import__("time").time_ns() // 1_000_000,
+            "bid": 1.08000, "ask": 1.08010,
+        }
+
+    async def close(self):
+        self.closed = True
+
+
 class AutomationDiagnosticsTests(unittest.TestCase):
     def test_diagnostics_probes_read_only_dependencies_but_never_enables_execution(self):
         config = SimpleNamespace(
@@ -56,6 +76,7 @@ class AutomationDiagnosticsTests(unittest.TestCase):
             patch.object(backend_module, "_read_only_client", return_value=_ReadClient()),
             patch.object(backend_module, "_market_data_client", return_value=_MarketClient()),
             patch.object(backend_module, "_journal_ready", return_value=True),
+            patch("exness_api.cloudflare_stream_client.CloudflareExnessStream", _TickStream),
         ):
             response = asyncio.run(request())
 
@@ -64,6 +85,8 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertTrue(result["broker_demo_account_verified"])
         self.assertTrue(result["broker_snapshot_ready"])
         self.assertTrue(result["eurusd_instrument_ready"])
+        self.assertTrue(result["signed_tick_probe_ready"])
+        self.assertIsInstance(result["signed_tick_timestamp_ms"], int)
         self.assertTrue(result["durable_journal_ready"])
         self.assertFalse(result["order_execution_enabled"])
         self.assertFalse(result["automated_trading_enabled"])
