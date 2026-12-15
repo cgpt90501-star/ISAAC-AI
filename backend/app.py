@@ -175,10 +175,8 @@ def _calendar_gate(request: Request):
         ) from None
 
 
-async def _journal_ready(request: Request) -> bool:
-    """Probe the account journal using either supported Worker env access path."""
-    # Python Workers expose bindings through workers.env. Some ASGI adapters
-    # also copy them into request.scope["env"]; support both consistently.
+def _execution_journal(request: Request):
+    """Return the existing account-scoped Durable Object stub, if configured."""
     env = request.scope.get("env")
     namespace = _binding_value(env, "ISAAC_EXECUTION_JOURNAL")
     if namespace is None:
@@ -188,10 +186,19 @@ async def _journal_ready(request: Request) -> bool:
             worker_env = None
         namespace = _binding_value(worker_env, "ISAAC_EXECUTION_JOURNAL")
     if namespace is None:
+        return None
+    try:
+        return namespace.get(namespace.idFromName("isaac-eurusd-demo-primary"))
+    except Exception:
+        return None
+
+
+async def _journal_ready(request: Request) -> bool:
+    """Probe the account journal using either supported Worker env access path."""
+    journal = _execution_journal(request)
+    if journal is None:
         return False
     try:
-        object_id = namespace.idFromName("isaac-eurusd-demo-primary")
-        journal = namespace.get(object_id)
         result = await journal.health()
         return isinstance(result, dict) and result.get("ready") is True and result.get("storage") == "SQLITE"
     except Exception:
@@ -342,13 +349,48 @@ async def automation_diagnostics(
     if not journal_ready:
         blockers.append("durable_execution_journal_unavailable")
 
-    # The tick probe is now proven independently, but it is not yet a
-    # persistent consumer correlated with transaction events and execution.
+    # Exercise the production transaction-stream startup path in read-only
+    # mode. A successful probe must match the first stream snapshot to a fresh
+    # signed REST snapshot and persist a receipt in the existing Durable Object.
+    transaction_reconciliation_ready = False
+    transaction_stream = None
+    if journal_ready and broker_snapshot_ready:
+        try:
+            from exness_api.cloudflare_stream_client import CloudflareExnessStream
+            from backend.broker_reconciliation import DurableSnapshotReconciler
+            from backend.exness_transaction_waiter import connect_reconciled_transaction_stream
+
+            transaction_stream = CloudflareExnessStream(_read_only_client(config))
+            reconcile = DurableSnapshotReconciler(_execution_journal(request))
+            await connect_reconciled_transaction_stream(
+                transaction_stream,
+                _read_only_client(config),
+                reconcile,
+                snapshot_timeout_seconds=10,
+            )
+            transaction_reconciliation_ready = (
+                transaction_stream.ready_for_strategy is True
+                and transaction_stream.reconciliation_required is False
+            )
+        except Exception:
+            transaction_reconciliation_ready = False
+        finally:
+            if transaction_stream is not None:
+                try:
+                    await transaction_stream.close()
+                except Exception:
+                    pass
+    if not transaction_reconciliation_ready:
+        blockers.append("durable_transaction_stream_reconciliation_unavailable")
+
+    # This endpoint deliberately stops short of enabling execution: strategy
+    # context, trusted DEMO preflight, protection verification and the managed
+    # position lifecycle still require their own end-to-end integration.
     blockers.extend([
-        "signed_tick_and_transaction_event_runtime_not_wired",
         "strategy_preflight_and_execution_coordinator_not_wired",
         "position_monitor_and_reconciliation_loop_not_wired",
     ])
+
     return {
         "checked_at_ms": checked_at_ms,
         "account_mode": "DEMO_ONLY",
@@ -358,6 +400,7 @@ async def automation_diagnostics(
         "signed_tick_probe_ready": signed_tick_ready,
         "signed_tick_timestamp_ms": signed_tick_timestamp_ms,
         "durable_journal_ready": journal_ready,
+        "transaction_stream_reconciliation_ready": transaction_reconciliation_ready,
         "order_execution_enabled": False,
         "automated_trading_enabled": False,
         "blockers": blockers,
