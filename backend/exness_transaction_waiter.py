@@ -122,7 +122,7 @@ def bind_transaction_stream(stream, *, timeout_seconds=15.0, max_events=32):
 
 async def connect_reconciled_transaction_stream(
     stream, read_client, reconcile, *,
-    snapshot_timeout_seconds=10.0, max_initial_messages=20,
+    snapshot_timeout_seconds=10.0,
 ):
     """Connect events, compare stream and REST snapshots, and bind ACK waiting.
 
@@ -144,9 +144,6 @@ async def connect_reconciled_transaction_stream(
         not isinstance(snapshot_timeout_seconds, (int, float))
         or isinstance(snapshot_timeout_seconds, bool)
         or not 1 <= snapshot_timeout_seconds <= 30
-        or not isinstance(max_initial_messages, int)
-        or isinstance(max_initial_messages, bool)
-        or not 1 <= max_initial_messages <= 100
     ):
         raise TransactionWaitError("Initial reconciliation bounds are invalid.")
 
