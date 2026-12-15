@@ -1,7 +1,7 @@
 import unittest
 
 from backend.demo_preflight import (
-    DemoPreflightError, TrustedDemoPreflight, build_demo_preflight,
+    DemoPreflightError, TrustedDemoPreflight, build_demo_preflight, build_eur_usd_margin_evidence,
     build_demo_position_close_preflight, _REQUIRED_GATES,
 )
 
@@ -10,16 +10,18 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
     NOW = 1_800_000_000_000
 
     def evidence(self):
-        return {
+            },
+        }
+        evidence = {
             "account_checked_at_ms": self.NOW - 1000,
             "conditions_checked_at_ms": self.NOW - 1000,
             "account": {
                 "account_id": "123456789", "is_demo": True,
-                "settings": {"trade_mode": "enabled", "account_status": "active"},
+                "settings": {"trade_mode": "enabled", "account_status": "active", "currency": "USD", "leverage": "2000"},
             },
             "instrument_conditions": {
                 "instrument": "EURUSD", "trade_mode": "enabled",
-                "exec_mode": "instant", "point_digits": 5,
+                "exec_mode": "instant", "point_digits": 5, "calc_mode": "forex",\n                "margin_currency": "EUR", "quote_currency": "USD", "contract_size": "100000",
                 "volume_min": "0.01", "volume_max": "10", "volume_step": "0.01",
             },
             "quote": {
@@ -51,8 +53,18 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
                 "side": "buy", "volume": "0.01", "price": "1.08520",
                 "deviation": "2", "stop_loss_price": "1.08400",
                 "take_profit_price": "1.09000", "take_profit_1": "1.08760",
+
             },
         }
+        evidence["margin"] = build_eur_usd_margin_evidence(
+            account=evidence["account"],
+            conditions=evidence["instrument_conditions"],
+            quote=evidence["quote"],
+            snapshot=evidence["snapshot"]["snapshot"],
+            intent=evidence["intent"],
+            checked_at_ms=self.NOW,
+        )
+        return evidence
 
     def evaluate(self, evidence):
         return build_demo_preflight(
