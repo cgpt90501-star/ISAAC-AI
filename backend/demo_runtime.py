@@ -139,6 +139,12 @@ class SignedExnessPreflightEvidence:
 
         action = intent.get("action")
         if action in {"close_position", "partial_close_position"}:
+            if action == "partial_close_position":
+                from backend.broker_reconciliation import extract_position_remaining
+                evidence["position_protection"] = extract_position_remaining(
+                    evidence["snapshot"], str(intent.get("position_id")),
+                    checked_at_ms=snapshot_at, now_ms=self.clock_ms(),
+                )
             return evidence
 
         if action not in {None, "open_position"}:
@@ -194,17 +200,18 @@ class SignedExnessPreflightEvidence:
 
 
 async def create_demo_execution_coordinator(*, config, journal, enabled=False,
-                                            clock_ms=None):
+                                            operator_authorized=False, clock_ms=None):
     """Build the production coordinator against the existing account DO.
 
     Stream startup must reconcile its initial signed snapshot with REST and
     persist a receipt before the transaction waiter is bound. Execution remains
     disabled by default, even when all adapters connect successfully.
     """
-    if enabled is not False:
+    if not isinstance(enabled, bool) or not isinstance(operator_authorized, bool):
+        raise ValueError("Execution authorization flags must be explicit booleans.")
+    if enabled and operator_authorized is not True:
         raise ValueError(
-            "Execution activation is deliberately unavailable in this factory; "
-            "complete operator DEMO authorization and deployment review first."
+            "DEMO execution requires the explicit deployment authorization flag."
         )
     read_client = AsyncExnessReadOnlyClient(config.exness)
     market = AsyncExnessMarketData(read_client)
@@ -236,7 +243,7 @@ async def create_demo_execution_coordinator(*, config, journal, enabled=False,
         verify_protection=verifier.verify_protection,
         verify_closed=verifier.verify_closed,
         verify_remaining=verifier.verify_remaining,
-        enabled=False,
+        enabled=enabled,
     )
     return {
         "coordinator": coordinator,
@@ -244,6 +251,6 @@ async def create_demo_execution_coordinator(*, config, journal, enabled=False,
         "read_client": read_client,
         "market": market,
         "stream": stream,
-        "execution_enabled": False,
+        "execution_enabled": enabled,
         "source": "ISAAC_TRUSTED_DEMO_RUNTIME",
     }

@@ -189,7 +189,8 @@ class IsaacExecutionJournal(DurableObject):
             return
         try:
             names = ("ISAAC_BACKEND_BEARER_TOKEN", "EXN_API_KEY", "EXN_PRIVATE_KEY",
-                     "EXN_ACCOUNT_ID", "EXN_DEMO_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL")
+                     "EXN_ACCOUNT_ID", "EXN_DEMO_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL",
+                     "ISAAC_DEMO_EXECUTION_ENABLED")
             values = {}
             for name in names:
                 value = getattr(self._isaac_env, name, None)
@@ -223,7 +224,16 @@ class IsaacExecutionJournal(DurableObject):
                     or quote_at <= 0 or quote_at > now or now - quote_at > 3000):
                 raise ValueError("A fresh signed EURUSD quote is unavailable to the position monitor.")
             positions = snapshot.get("positions", [])
+            execution_authorized = values.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
             for task in tasks:
+                intent_record = await self.get_intent(task.intent_id)
+                if not isinstance(intent_record, dict) or intent_record.get("state") != "POSITION_MONITORING":
+                    task_state = "STOPPED" if isinstance(intent_record, dict) and intent_record.get("state") == "CLOSED" else "RECONCILIATION_REQUIRED"
+                    self.sql.exec(
+                        "UPDATE position_monitor_tasks SET state = ?, last_check_ms = ? WHERE intent_id = ?",
+                        task_state, now, task.intent_id,
+                    )
+                    continue
                 matches = [
                     item for item in positions if isinstance(item, dict)
                     and str(item.get("position_id")) == task.position_id
@@ -243,7 +253,6 @@ class IsaacExecutionJournal(DurableObject):
                     )
                     continue
                 position = matches[0]
-                intent_record = await self.get_intent(task.intent_id)
                 metadata = intent_record.get("metadata", {}) if isinstance(intent_record, dict) else {}
                 plan = metadata.get("plan", {}) if isinstance(metadata, dict) else {}
                 direction = position.get("direction", position.get("side"))
@@ -282,6 +291,61 @@ class IsaacExecutionJournal(DurableObject):
                      "target_1_reached": target_1_reached,
                      "target_2_reached": target_2_reached, "state": "open"},
                 )
+                if execution_authorized and close_quote is not None:
+                    from decimal import Decimal
+                    import hashlib
+                    from backend.demo_runtime import create_demo_execution_coordinator
+                    fills = [
+                        event.get("payload", {}) for event in intent_record.get("events", [])
+                        if isinstance(event, dict) and event.get("event_type") == "BROKER_FILL"
+                    ]
+                    partials = [
+                        event for event in intent_record.get("events", [])
+                        if isinstance(event, dict) and event.get("event_type") == "PARTIAL_CLOSE_CONFIRMED"
+                    ]
+                    if target_1_reached and not partials:
+                        fill = next((item for item in fills
+                                     if item.get("confirmed") is True
+                                     and item.get("position_id") == task.position_id), None)
+                        if not isinstance(fill, dict):
+                            raise ValueError("Journal has no confirmed opening fill for target management.")
+                        half_volume = Decimal(str(fill.get("filled_volume"))) / Decimal("2")
+                        runtime = await create_demo_execution_coordinator(
+                            config=config, journal=self, enabled=True,
+                            operator_authorized=True,
+                        )
+                        try:
+                            await runtime["coordinator"].partial_close_position(
+                                intent_id=task.intent_id, position_id=task.position_id,
+                                idempotency_key="isaac-partial-" + hashlib.sha256(
+                                    (task.intent_id + ":target-1").encode("utf-8")
+                                ).hexdigest()[:24],
+                                partial_volume=format(half_volume, "f"),
+                                close_price=format(Decimal(str(close_quote)), "f"),
+                                deviation="20",
+                            )
+                        finally:
+                            await runtime["stream"].close()
+                    elif target_2_reached and partials:
+                        runtime = await create_demo_execution_coordinator(
+                            config=config, journal=self, enabled=True,
+                            operator_authorized=True,
+                        )
+                        try:
+                            await runtime["coordinator"].close_position(
+                                intent_id=task.intent_id, position_id=task.position_id,
+                                idempotency_key="isaac-final-" + hashlib.sha256(
+                                    (task.intent_id + ":target-2").encode("utf-8")
+                                ).hexdigest()[:24],
+                                close_price=format(Decimal(str(close_quote)), "f"),
+                                deviation="20",
+                            )
+                            self.sql.exec(
+                                "UPDATE position_monitor_tasks SET state = 'STOPPED', last_check_ms = ? WHERE intent_id = ?",
+                                now, task.intent_id,
+                            )
+                        finally:
+                            await runtime["stream"].close()
         except Exception:
             # Persist the failure category and reschedule rather than silently
             # losing the watch after Cloudflare's bounded alarm retry window.

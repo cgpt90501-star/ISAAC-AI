@@ -440,9 +440,15 @@ def build_demo_position_close_preflight(evidence, intent, *, expected_account_id
                 and remainder_steps == remainder_steps.to_integral_value()
                 and current_volume - partial_volume == expected_remaining
             )
+            protection = evidence.get("position_protection")
             gates["runner_protection_verified"] = (
-                _decimal(position.get("stop_loss_price")) > 0
-                and _decimal(position.get("take_profit_price")) == runner_target_2
+                isinstance(protection, dict)
+                and protection.get("source") == "EXNESS_SIGNED_TRADING_SNAPSHOT"
+                and protection.get("position_id") == str(position_id)
+                and protection.get("stop_loss") is True
+                and protection.get("take_profit") is True
+                and _decimal(protection.get("stop_loss_price")) > 0
+                and _decimal(protection.get("take_profit_price")) == runner_target_2
                 and runner_target_2 > 0
             )
             gates["partial_target_reached"] = (
