@@ -43,6 +43,16 @@ async def wait_for_transaction_event(
     receive = getattr(stream, "receive_event", None)
     if not callable(receive):
         raise TransactionWaitError("A connected validated Exness events stream is required.")
+    # A transaction subscription must first be reconciled against a fresh REST
+    # snapshot. Never consume ACKs from a newly connected or stale event socket.
+    if (
+        getattr(stream, "stream_kind", None) != "events"
+        or getattr(stream, "ready_for_strategy", None) is not True
+        or getattr(stream, "reconciliation_required", None) is not False
+    ):
+        raise TransactionWaitError(
+            "Exness events stream is not reconciled with a fresh broker snapshot."
+        )
     if (
         not isinstance(timeout_seconds, (int, float))
         or isinstance(timeout_seconds, bool)
@@ -71,3 +81,29 @@ async def wait_for_transaction_event(
     raise TransactionWaitError(
         "No matching Exness transaction event arrived before the bounded wait ended."
     )
+
+
+
+def bind_transaction_stream(stream, *, timeout_seconds=15.0, max_events=32):
+    """Bind a reconciled Exness event stream to the coordinator's ACK-only callback.
+
+    DemoExecutionCoordinator calls wait_for_transaction(ack). This adapter
+    supplies the stream explicitly, avoiding an easy-to-miss argument mismatch
+    when wiring the production stream into the coordinator.
+    """
+    if (
+        not isinstance(timeout_seconds, (int, float))
+        or isinstance(timeout_seconds, bool)
+        or not 1 <= timeout_seconds <= 60
+        or not isinstance(max_events, int)
+        or isinstance(max_events, bool)
+        or not 1 <= max_events <= 100
+    ):
+        raise TransactionWaitError("Transaction wait bounds are invalid.")
+
+    async def wait(ack):
+        return await wait_for_transaction_event(
+            stream, ack, timeout_seconds=timeout_seconds, max_events=max_events,
+        )
+
+    return wait
