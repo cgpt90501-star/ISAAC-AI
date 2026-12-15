@@ -21,6 +21,13 @@ _REQUIRED_GATES = (
 )
 
 
+_REQUIRED_CLOSE_GATES = (
+    "demo_account_verified", "account_permission_verified", "symbol_verified",
+    "market_data_fresh", "price_within_slippage", "broker_state_reconciled",
+    "position_verified",
+)
+
+
 def _decimal(value):
     if isinstance(value, bool) or not isinstance(value, (str, int, float)):
         raise InvalidOperation
