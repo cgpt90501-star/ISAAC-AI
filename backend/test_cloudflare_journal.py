@@ -381,7 +381,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
             "snapshot-0001", stamp, "100.00", "100.00"
         ))["recorded"])
         self.assertTrue((await self.journal.record_trade_open("position-001", stamp, "0.01"))["recorded"])
-        self.assertFalse((await self.journal.record_trade_open("position-001", stamp))["recorded"])
+        self.assertFalse((await self.journal.record_trade_open("position-001", stamp, "0.01"))["recorded"])
         self.assertTrue((await self.journal.record_trade_outcome(
             "position-001", stamp + 1000, "-1.25"
         ))["recorded"])
@@ -424,7 +424,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         monday = int(datetime(2026, 12, 7, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
         tuesday = int(datetime(2026, 12, 8, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
         await self.journal.record_account_snapshot("snapshot-0002", monday, "100", "100")
-        await self.journal.record_trade_open("position-002", monday)
+        await self.journal.record_trade_open("position-002", monday, "0.01")
         await self.journal.record_account_snapshot("snapshot-0003", tuesday, "100", "100")
         state = await self.journal.get_risk_state(
             now_ms=tuesday + 1000, open_positions=1, martingale_detected=False,
