@@ -601,7 +601,10 @@ class TrustedDemoPreflight:
         mutation boundary independently calls this method and accepts only
         literal True after a second, fresh evaluation of the same live source.
         """
-        result = await self(intent)
+        try:
+            result = await self(intent)
+        except DemoPreflightError:
+            return False
         if not isinstance(result, dict) or result.get("source") != "ISAAC_TRUSTED_PREFLIGHT":
             return False
         checked_at = result.get("checked_at_ms")
