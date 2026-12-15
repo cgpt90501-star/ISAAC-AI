@@ -183,9 +183,16 @@ class DurableSnapshotReconciler:
 
         try:
             stream = validate_trading_state_snapshot(stream_event)
-            rest = validate_trading_state_snapshot({
-                "event_type": "trading_state_snapshot", "payload": rest_snapshot,
-            })
+            # connect_reconciled_transaction_stream passes the already
+            # validated {event_type, payload} envelope; direct callers may
+            # provide the raw REST payload. Accept both without double-wrapping.
+            rest_event = (
+                rest_snapshot
+                if isinstance(rest_snapshot, dict)
+                and rest_snapshot.get("event_type") == "trading_state_snapshot"
+                else {"event_type": "trading_state_snapshot", "payload": rest_snapshot}
+            )
+            rest = validate_trading_state_snapshot(rest_event)
         except StreamValidationError:
             raise BrokerReconciliationError(
                 "Initial broker snapshot failed strict validation."
