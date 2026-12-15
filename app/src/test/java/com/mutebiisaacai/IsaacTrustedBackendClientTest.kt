@@ -2,6 +2,8 @@ package com.mutebi.isaacai
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Test
 
 class IsaacTrustedBackendClientTest {
@@ -61,4 +63,20 @@ class IsaacTrustedBackendClientTest {
             valid.copy(volume = -1.0).isValid()
         )
     }
+    @Test
+    fun demoOrderSubmissionRequiresExplicitOperatorConfirmation() {
+        val client = IsaacTrustedBackendClient(bearerToken = "a".repeat(40))
+        val request = DemoPositionRequest(
+            intentId = "test-intent",
+            idempotencyKey = "test-idempotency",
+            plan = JSONObject(),
+            requestedVolume = "0.01",
+            entryPrice = "1.10000",
+            deviation = "10"
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { client.submitDemoPosition(request, operatorConfirmedDemo = false) }
+        }
+    }
+
 }

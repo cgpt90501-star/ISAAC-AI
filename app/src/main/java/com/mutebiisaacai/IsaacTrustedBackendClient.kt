@@ -5,6 +5,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,6 +44,63 @@ class IsaacTrustedBackendClient(
             accountMode = json.optString("account_mode", "UNKNOWN"),
             reason = json.optString("reason", "Status unavailable.")
         )
+    }
+
+
+    suspend fun readAutomationDiagnostics(): AutomationDiagnostics = withContext(Dispatchers.IO) {
+        val json = get("v1/automation/diagnostics")
+        val blockersJson = json.optJSONArray("blockers") ?: JSONArray()
+        val blockers = buildList {
+            for (index in 0 until blockersJson.length()) {
+                val value = blockersJson.optString(index).takeIf { it.isNotBlank() }
+                if (value != null) add(value)
+            }
+        }
+        AutomationDiagnostics(
+            accountMode = json.optString("account_mode", "UNKNOWN"),
+            demoAccountVerified = json.optBoolean("broker_demo_account_verified", false),
+            brokerSnapshotReady = json.optBoolean("broker_snapshot_ready", false),
+            eurusdInstrumentReady = json.optBoolean("eurusd_instrument_ready", false),
+            signedTickReady = json.optBoolean("signed_tick_probe_ready", false),
+            strategyContextReady = json.optBoolean("strategy_context_ready", false),
+            durableJournalReady = json.optBoolean("durable_journal_ready", false),
+            transactionReconciliationReady = json.optBoolean("transaction_stream_reconciliation_ready", false),
+            executionRuntimeReady = json.optBoolean("trusted_execution_runtime_ready", false),
+            monitorSchedulerReady = json.optBoolean("persistent_position_monitor_scheduler_ready", false),
+            orderExecutionEnabled = json.optBoolean("order_execution_enabled", false),
+            automatedTradingEnabled = json.optBoolean("automated_trading_enabled", false),
+            blockers = blockers,
+            source = json.optString("source", "UNKNOWN")
+        )
+    }
+
+    /** Explicitly operator-confirmed DEMO request; never called automatically. */
+    suspend fun submitDemoPosition(
+        request: DemoPositionRequest,
+        operatorConfirmedDemo: Boolean
+    ): JSONObject = withContext(Dispatchers.IO) {
+        require(operatorConfirmedDemo) { "Explicit DEMO operator confirmation is required." }
+        require(request.intentId.isNotBlank() && request.idempotencyKey.isNotBlank()) {
+            "Execution identifiers are required."
+        }
+        require(request.requestedVolume.toDoubleOrNull()?.let { it > 0.0 } == true) {
+            "Requested volume is invalid."
+        }
+        require(request.entryPrice.toDoubleOrNull()?.let { it > 0.0 } == true) {
+            "Entry price is invalid."
+        }
+        require(request.deviation.toIntOrNull()?.let { it in 0..1000 } == true) {
+            "Price deviation is invalid."
+        }
+        val payload = JSONObject().apply {
+            put("intent_id", request.intentId)
+            put("idempotency_key", request.idempotencyKey)
+            put("plan", request.plan)
+            put("requested_volume", request.requestedVolume)
+            put("entry_price", request.entryPrice)
+            put("deviation", request.deviation)
+        }
+        postJson("v1/demo/positions/open", payload)
     }
 
     suspend fun verifyDemoAccount(): DemoAccountVerification = withContext(Dispatchers.IO) {
@@ -89,6 +148,29 @@ class IsaacTrustedBackendClient(
             "Broker candle timestamps are not strictly increasing."
         }
         candles
+    }
+
+
+    private fun postJson(path: String, payload: JSONObject): JSONObject {
+        val url = root.newBuilder().addPathSegments(path).build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $bearerToken")
+            .header("Accept", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("ISAAC DEMO request was blocked (HTTP ${response.code}); no success is assumed.")
+            }
+            val body = response.body?.string()
+                ?: throw IOException("ISAAC backend returned an empty response.")
+            return try {
+                JSONObject(body)
+            } catch (_: Exception) {
+                throw IOException("ISAAC backend returned an invalid response.")
+            }
+        }
     }
 
     private fun get(path: String, query: Map<String, String> = emptyMap()): JSONObject {
@@ -166,6 +248,33 @@ class IsaacTrustedBackendClient(
         }
     }
 }
+
+
+data class DemoPositionRequest(
+    val intentId: String,
+    val idempotencyKey: String,
+    val plan: JSONObject,
+    val requestedVolume: String,
+    val entryPrice: String,
+    val deviation: String
+)
+
+data class AutomationDiagnostics(
+    val accountMode: String,
+    val demoAccountVerified: Boolean,
+    val brokerSnapshotReady: Boolean,
+    val eurusdInstrumentReady: Boolean,
+    val signedTickReady: Boolean,
+    val strategyContextReady: Boolean,
+    val durableJournalReady: Boolean,
+    val transactionReconciliationReady: Boolean,
+    val executionRuntimeReady: Boolean,
+    val monitorSchedulerReady: Boolean,
+    val orderExecutionEnabled: Boolean,
+    val automatedTradingEnabled: Boolean,
+    val blockers: List<String>,
+    val source: String
+)
 
 data class BackendStatus(
     val backendConfigured: Boolean,

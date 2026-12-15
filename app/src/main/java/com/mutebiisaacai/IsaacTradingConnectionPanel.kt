@@ -39,6 +39,8 @@ internal fun IsaacTradingConnectionPanel() {
     var status by remember { mutableStateOf("Pairing has not been tested.") }
     var account by remember { mutableStateOf("Not verified") }
     var market by remember { mutableStateOf("Not connected") }
+    var automation by remember { mutableStateOf("Not checked") }
+    var blockers by remember { mutableStateOf("Not checked") }
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("CONNECTION & SECURITY", color = ConnectionCyan, fontSize = 12.sp)
@@ -68,7 +70,10 @@ internal fun IsaacTradingConnectionPanel() {
                             val from = utcFormat.format(Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)))
                             val candles = client.readCandles("M15", from, 20)
                             market = "Verified " + candles.size + " EURUSD M15 candles"
-                            status = "Authenticated backend, DEMO identity and signed market data verified. Orders remain disabled."
+                            val diagnostics = client.readAutomationDiagnostics()
+                            automation = if (diagnostics.automatedTradingEnabled) "AUTOMATION ENABLED" else "NOT ENABLED · SAFE"
+                            blockers = if (diagnostics.blockers.isEmpty()) "No reported blockers" else diagnostics.blockers.joinToString(", ")
+                            status = "Authenticated backend and signed DEMO market data verified. Execution remains locked unless separately authorized."
                         } else { market = "Not connected"; status = "DEMO verification failed. Trading remains locked." }
                     }
                 } catch (_: Exception) { account = "Not verified"; market = "Not connected"; status = "Connection failed. Check Cloudflare configuration and network; no order was sent." }
@@ -78,6 +83,8 @@ internal fun IsaacTradingConnectionPanel() {
         Text("Backend: $status", color = ConnectionMuted, fontSize = 9.sp)
         Text("Exness account: $account", color = ConnectionGold, fontSize = 9.sp)
         Text("EURUSD market feed: $market", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Automation readiness: $automation", color = ConnectionGold, fontSize = 9.sp)
+        Text("Outstanding checks: $blockers", color = ConnectionMuted, fontSize = 8.sp)
         Text("Order permission", color = ConnectionMuted, fontSize = 9.sp)
         Text("DISABLED", color = ConnectionRed, fontSize = 10.sp)
         Text("Development mode: DEMO ONLY", color = ConnectionMuted, fontSize = 9.sp)
