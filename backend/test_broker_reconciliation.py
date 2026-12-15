@@ -3,6 +3,7 @@ import unittest
 from backend.broker_reconciliation import (
     BrokerReconciliationError,
     ExnessBrokerSnapshotVerifier,
+    DurableSnapshotReconciler,
     extract_position_closed,
     extract_position_protection,
 )
@@ -139,6 +140,79 @@ class BrokerSnapshotVerifierTests(unittest.IsolatedAsyncioTestCase):
         snapshot["positions"] = []
         closed = await verifier.verify_closed("20001", {"status": "success"})
         self.assertTrue(closed["position_absent"])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+
+class DurableSnapshotReconcilerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_matching_snapshots_are_persisted_as_idempotent_receipt(self):
+        now = 1_800_000_000_000
+        snapshot = {
+            "orders": [],
+            "positions": [],
+            "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"},
+        }
+
+        class Journal:
+            def __init__(self):
+                self.intents = []
+                self.events = []
+
+            async def create_intent(self, *args):
+                self.intents.append(args)
+                return {"created": True}
+
+            async def append_event(self, *args):
+                self.events.append(args)
+                return {"recorded": True, "event_id": args[0]}
+
+        journal = Journal()
+        reconcile = DurableSnapshotReconciler(journal, clock_ms=lambda: now)
+        event = {"event_type": "trading_state_snapshot", "payload": snapshot}
+        self.assertIs(await reconcile(event, snapshot), True)
+        self.assertEqual(len(journal.intents), 1)
+        self.assertEqual(len(journal.events), 1)
+        self.assertEqual(journal.events[0][2], "RECONCILIATION")
+        self.assertTrue(journal.events[0][3]["stream_rest_match"])
+        self.assertEqual(journal.events[0][3]["positions_count"], 0)
+
+        # Replaying the same initial snapshot uses stable IDs and remains safe.
+        self.assertIs(await reconcile(event, snapshot), True)
+        self.assertEqual(journal.intents[0][0], journal.intents[1][0])
+        self.assertEqual(journal.events[0][0], journal.events[1][0])
+
+    async def test_mismatched_or_invalid_snapshot_is_not_persisted(self):
+        class Journal:
+            def __init__(self):
+                self.calls = 0
+            async def create_intent(self, *args):
+                self.calls += 1
+            async def append_event(self, *args):
+                self.calls += 1
+
+        journal = Journal()
+        reconcile = DurableSnapshotReconciler(
+            journal, clock_ms=lambda: 1_800_000_000_000,
+        )
+        stream = {
+            "event_type": "trading_state_snapshot",
+            "payload": {
+                "orders": [], "positions": [],
+                "account_state": {"balance": "100", "equity": "100", "used_margin": "0"},
+            },
+        }
+        different = dict(stream["payload"])
+        different["account_state"] = {
+            "balance": "99", "equity": "99", "used_margin": "0",
+        }
+        with self.assertRaises(BrokerReconciliationError):
+            await reconcile(stream, different)
+        with self.assertRaises(BrokerReconciliationError):
+            await reconcile(stream, {"orders": [], "positions": []})
+        self.assertEqual(journal.calls, 0)
 
 
 if __name__ == "__main__":
