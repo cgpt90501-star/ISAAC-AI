@@ -369,15 +369,7 @@ private fun TradingTabContent(selectedTab: String) {
                 }
             }
             "SETTINGS" -> {
-                NeonPanel(Modifier.fillMaxWidth()) {
-                    Text("CONNECTION & SECURITY", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    InfoLine("Exness API", "Not connected")
-                    InfoLine("Account eligibility", "Not verified")
-                    InfoLine("Signing service", "Not configured")
-                    InfoLine("Order permission", "DISABLED")
-                    InfoLine("Development mode", "DEMO ONLY")
-                    Text("Exness requires signing secrets to remain outside mobile and browser code. The approved phone-only requirement conflicts with that security boundary, so authentication and order execution must remain disabled until a compliant architecture is approved.", color = AiMuted, fontSize = 10.sp)
-                }
+                IsaacTradingConnectionPanel()
                 NeonPanel(Modifier.fillMaxWidth()) {
                     Text("ACCOUNT PROTECTION POLICY", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     InfoLine("Risk per trade", "1% maximum")
