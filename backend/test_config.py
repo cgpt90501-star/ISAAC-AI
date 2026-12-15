@@ -40,13 +40,17 @@ class BackendConfigTests(unittest.TestCase):
             "https://alternativeapi.exness-api.com",
         )
 
-    def test_rejects_documentation_example_hosts(self):
-        for host in ("https://api.exness.com", "https://api.exness-api.com"):
-            with self.subTest(host=host):
-                env = _environment()
-                env["EXN_DISCOVERY_BASE_URL"] = host
-                with self.assertRaises(ValueError):
-                    BackendConfig.from_environment(env)
+    def test_accepts_exness_confirmed_main_dns_widget_gateway(self):
+        env = _environment()
+        env["EXN_DISCOVERY_BASE_URL"] = "https://api.exness.com"
+        config = BackendConfig.from_environment(env)
+        self.assertEqual(config.exness.discovery_base_url, "https://api.exness.com")
+
+    def test_accepts_exness_confirmed_alternative_dns_widget_gateway(self):
+        env = _environment()
+        env["EXN_DISCOVERY_BASE_URL"] = "https://api.exness-api.com"
+        config = BackendConfig.from_environment(env)
+        self.assertEqual(config.exness.discovery_base_url, "https://api.exness-api.com")
 
     def test_rejects_missing_or_short_backend_token(self):
         env = _environment()
