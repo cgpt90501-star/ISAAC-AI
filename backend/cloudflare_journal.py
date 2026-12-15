@@ -3,6 +3,7 @@ This persists idempotent intent records and append-only lifecycle events only.
 It never signs Exness requests or places, modifies, or closes orders.
 """
 from __future__ import annotations
+import hashlib
 import json
 import re
 import time
@@ -240,16 +241,69 @@ class IsaacExecutionJournal(DurableObject):
                     and item.get("instrument") == "EURUSD"
                     and item.get("state") == "open"
                 ]
+                if len(matches) == 0:
+                    try:
+                        from backend.broker_reconciliation import ExnessBrokerSnapshotVerifier
+                        verifier = ExnessBrokerSnapshotVerifier(client)
+                        closed = await verifier.verify_closed(task.position_id, {})
+                        account_state = snapshot.get("account_state", {})
+                        balance = account_state.get("balance")
+                        equity = account_state.get("equity")
+                        digest = hashlib.sha256(
+                            f"{now}|{balance}|{equity}".encode("utf-8")
+                        ).hexdigest()[:16]
+                        await self.record_account_snapshot(
+                            f"monitor-close-{now}-{digest}", now, balance, equity,
+                        )
+                        await self.record_trade_outcome(
+                            task.position_id, closed["closed_at_ms"],
+                            closed["realized_profit"],
+                        )
+                        await self.append_event(
+                            hashlib.sha256(
+                                f"close-confirmed:{task.position_id}:{closed['closed_at_ms']}".encode("utf-8")
+                            ).hexdigest()[:32], task.intent_id, "CLOSE_CONFIRMED",
+                            {"source": "EXNESS_SIGNED_DEAL_HISTORY",
+                             "position_id": task.position_id,
+                             "position_absent": True,
+                             "realized_profit": closed["realized_profit"],
+                             "realized_profit_scope": "POSITION_LIFETIME_NET",
+                             "closed_at_ms": closed["closed_at_ms"]},
+                        )
+                        await self.transition_intent(
+                            task.intent_id, "CLOSED",
+                            {"broker_confirmed": True,
+                             "position_id": task.position_id,
+                             "realized_profit": closed["realized_profit"],
+                             "closed_at_ms": closed["closed_at_ms"]},
+                        )
+                        self.sql.exec(
+                            """UPDATE position_monitor_tasks SET state = 'STOPPED',
+                               last_check_ms = ?, last_error = NULL WHERE intent_id = ?""",
+                            now, task.intent_id,
+                        )
+                    except Exception:
+                        await self.transition_intent(
+                            task.intent_id, "RECONCILIATION_REQUIRED",
+                            {"reason": "position_absent_but_signed_deal_reconciliation_failed",
+                             "position_id": task.position_id},
+                        )
+                        self.sql.exec(
+                            """UPDATE position_monitor_tasks SET state = 'RECONCILIATION_REQUIRED',
+                               last_check_ms = ?, last_error = ? WHERE intent_id = ?""",
+                            now, "closed_position_deal_reconciliation_failed", task.intent_id,
+                        )
+                    continue
                 if len(matches) != 1:
                     await self.transition_intent(
                         task.intent_id, "RECONCILIATION_REQUIRED",
-                        {"reason": "position_missing_or_ambiguous_in_signed_snapshot",
+                        {"reason": "position_ambiguous_in_signed_snapshot",
                          "position_id": task.position_id},
                     )
                     self.sql.exec(
                         """UPDATE position_monitor_tasks SET state = 'RECONCILIATION_REQUIRED',
                            last_check_ms = ?, last_error = ? WHERE intent_id = ?""",
-                        now, "position_missing_or_ambiguous", task.intent_id,
+                        now, "position_ambiguous", task.intent_id,
                     )
                     continue
                 position = matches[0]
