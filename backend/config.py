@@ -15,29 +15,27 @@ from exness_api.read_only_client import ExnessReadOnlyConfig, _load_private_key
 
 
 _ACCOUNT_ID = re.compile(r"^[1-9][0-9]{0,19}$")
-# These are documentation/review examples, not Trader API DNS-widget gateways.
-_REVIEW_ONLY_GATEWAYS = {"api.exness.com", "api.exness-api.com"}
+# Exness Support confirmed these DNS widget hostnames: main and alternative.
+# Keep the exact documented hosts plus Exness-owned DNS-widget subdomains.
+_OFFICIAL_GATEWAYS = {"api.exness.com", "api.exness-api.com"}
 
 
 def _gateway_origin(value: str) -> str:
-    """Validate and canonicalize the actual Trader API DNS-widget Gateway."""
+    """Validate and canonicalize the Trader API DNS-widget Gateway."""
     parsed = urlsplit(value.strip() if isinstance(value, str) else "")
     if (parsed.scheme.lower() != "https" or not parsed.hostname
             or parsed.username or parsed.password or parsed.path not in ("", "/")
             or parsed.query or parsed.fragment):
         raise ValueError("Expected the HTTPS Gateway host copied from the Exness DNS widget.")
     hostname = parsed.hostname.lower()
-    if hostname in _REVIEW_ONLY_GATEWAYS:
-        raise ValueError("The configured Exness host is a documentation example, not a DNS-widget Gateway.")
-    # This host receives signed requests and API-key headers. Never permit an
-    # arbitrary HTTPS origin: a misconfigured or malicious hostname could
-    # receive broker credentials. DNS-widget Access Points are Exness-owned
-    # subdomains; the bare domains and lookalike suffixes are not accepted.
+    # The two DNS widget hostnames were confirmed by Exness Support. Other
+    # permitted hosts must be Exness-owned subdomains, never lookalike domains.
     if not (
-        hostname.endswith(".exness.com")
+        hostname in _OFFICIAL_GATEWAYS
+        or hostname.endswith(".exness.com")
         or hostname.endswith(".exness-api.com")
     ):
-        raise ValueError("The Exness Gateway must be an Exness-owned DNS-widget subdomain.")
+        raise ValueError("The Exness Gateway must be an official Exness DNS-widget hostname.")
     try:
         port = parsed.port
     except ValueError:
