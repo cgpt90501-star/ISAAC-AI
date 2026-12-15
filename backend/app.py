@@ -245,6 +245,89 @@ async def status(
     }
 
 
+@app.get("/v1/automation/diagnostics", include_in_schema=False)
+async def automation_diagnostics(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """Run read-only broker and journal probes; this endpoint never places orders."""
+    config = _require_config(request, authorization)
+    checked_at_ms = time.time_ns() // 1_000_000
+    account_verified = False
+    broker_snapshot_ready = False
+    instrument_ready = False
+    journal_ready = await _journal_ready(request)
+    blockers = []
+
+    try:
+        account = await _read_only_client(config).read_account()
+        account_verified = (
+            isinstance(account, dict)
+            and str(account.get("account_id", "")) == config.exness.account_id
+            and account.get("is_demo") is True
+            and isinstance(account.get("settings"), dict)
+            and account["settings"].get("account_status") == "active"
+            and account["settings"].get("trade_mode") == "enabled"
+        )
+    except Exception:
+        account_verified = False
+    if not account_verified:
+        blockers.append("broker_demo_account_not_verified")
+
+    try:
+        snapshot = await _read_only_client(config).read_trading_snapshot()
+        from exness_api.stream_validation import validate_trading_state_snapshot
+        validate_trading_state_snapshot({
+            "event_type": "trading_state_snapshot",
+            "payload": snapshot,
+        })
+        broker_snapshot_ready = True
+    except Exception:
+        broker_snapshot_ready = False
+    if not broker_snapshot_ready:
+        blockers.append("fresh_valid_broker_snapshot_unavailable")
+
+    try:
+        market = _market_data_client(config)
+        instruments = await market.read_instruments()
+        conditions = await market.read_instrument_conditions("EURUSD")
+        instrument_ready = (
+            isinstance(instruments, list)
+            and "EURUSD" in instruments
+            and isinstance(conditions, dict)
+            and conditions.get("instrument") == "EURUSD"
+            and conditions.get("trade_mode") == "enabled"
+            and conditions.get("exec_mode") == "instant"
+        )
+    except Exception:
+        instrument_ready = False
+    if not instrument_ready:
+        blockers.append("eurusd_market_conditions_not_verified")
+    if not journal_ready:
+        blockers.append("durable_execution_journal_unavailable")
+
+    # These are genuine integration blockers in the current codebase, not
+    # transient broker failures: no trusted tick/event consumer is connected
+    # to the strategy and execution coordinator in the Worker request lifecycle.
+    blockers.extend([
+        "signed_tick_and_transaction_event_runtime_not_wired",
+        "strategy_preflight_and_execution_coordinator_not_wired",
+        "position_monitor_and_reconciliation_loop_not_wired",
+    ])
+    return {
+        "checked_at_ms": checked_at_ms,
+        "account_mode": "DEMO_ONLY",
+        "broker_demo_account_verified": account_verified,
+        "broker_snapshot_ready": broker_snapshot_ready,
+        "eurusd_instrument_ready": instrument_ready,
+        "durable_journal_ready": journal_ready,
+        "order_execution_enabled": False,
+        "automated_trading_enabled": False,
+        "blockers": blockers,
+        "source": "LIVE_READ_ONLY_DIAGNOSTICS",
+    }
+
+
 @app.get("/v1/account/verification", include_in_schema=False)
 async def verify_demo_account(
     request: Request,
