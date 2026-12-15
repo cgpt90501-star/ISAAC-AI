@@ -1,70 +1,87 @@
-# Cloudflare Runtime Assessment — ISAAC-AI
+# Cloudflare Runtime and DEMO Execution Assessment — ISAAC-AI
 
-Assessment date: 2026-12-14  
+Assessment date: 2026-12-15  
 Repository: `cgpt90501-star/ISAAC-AI`  
-Approved branch: `isaac-reliable-agent-dev-2026-12-09`
+Approved branch: `isaac-reliable-agent-dev-2026-12-09`  
+Android workflow: existing `Build ISAAC APK` workflow (do not create a replacement)
 
 ## Decision
 
-Cloudflare Workers Free remains a **candidate for a carefully adapted backend**, not yet an approved host for unattended automated trading. The current CI dry-run is not proof that the service has been deployed or that its routes work against Exness.
+**NO AUTOMATED EXECUTION. DEMO ONLY.**
 
-The backend remains fail-closed. It has no order-placement, position-management or other trading-mutation route. Automated trading remains disabled.
+The deployed backend configuration and journal readiness have previously been confirmed by the operator's `/health` response. That confirms configuration and journal binding readiness at that time; it does not establish broker connectivity, fresh market data, trading permission, order acceptance, fills, position protection, or successful position management.
 
-## Current code
+The current backend intentionally exposes no order-placement, position-management, or other trading-mutation HTTP route. Do not enable automatic order placement until the complete lifecycle described below is implemented and independently verified against an Exness DEMO account.
 
-1. `cloudflare_worker/worker.py` exposes the existing FastAPI app through Cloudflare's ASGI entrypoint.
-2. `backend/app.py` exposes `/health`, authenticated `/v1/status`, authenticated read-only `/v1/market-data/instruments`, and authenticated read-only `/v1/market-data/candles`.
-3. The two market-data routes create a fresh async Exness client for each request. They return instrument metadata or validated candle data only. They do not place orders or publish strategy signals.
-4. Cloudflare bindings are read from the per-request ASGI `request.scope["env"]`, following Cloudflare's FastAPI example which accesses `request.scope["env"]`. Only the explicitly allowlisted backend/Exness secrets and economic-calendar configuration bindings are copied into the validated configuration mapping. Local development continues to use process environment variables.
-5. `exness_api/async_read_only_client.py` reuses the existing Ed25519 GET signing and HTTPS-origin validation. Its default transport uses `httpx.AsyncClient` with redirects disabled and environment proxy trust disabled.
-6. `exness_api/async_market_data.py` adds async instrument list, instrument conditions and candle reads, reusing the synchronous adapter's validation rules for instruments, candle limits, timestamps, OHLC values and volume.
-7. Unit tests cover request validation, malformed broker data, broker candle limits, auth boundaries, Cloudflare environment binding allowlisting and the absence of mutation routes. `backend/test_cloudflare_asgi_scope.py` additionally injects fake bindings into the real FastAPI ASGI app and checks `/health` and authenticated `/v1/status`. This validates the ASGI scope adapter, but it is still a simulated ASGI test—not execution inside the Cloudflare workerd/Pyodide runtime and not a real Exness connection.
-8. `exness_api/cloudflare_stream_client.py` now provides a Cloudflare fetch-Upgrade/Pyodide callback transport for signed Exness ticks and server events, with bounded reconnect and fresh-snapshot reconciliation callbacks. It is covered by injectable unit-test fixtures but has not been run in workerd/Pyodide or against Exness. The legacy `stream_client.py` remains a local conventional-socket implementation.
-9. `backend/demo_preflight.py` now evaluates signed DEMO account, broker conditions, fresh tick, news, strategy, risk, margin, volume-step, spread, slippage, SL/TP and conflicting-position evidence. `backend/demo_execution_coordinator.py` contains a disabled-by-default, injectable EURUSD DEMO open and full-close lifecycle coordinator. `backend/broker_reconciliation.py` independently verifies a fresh signed snapshot, the exact open position, and its active SLTP order(s), or confirms the position is absent after close. The coordinator requires fresh trusted preflight, durable intent/ACK/fill evidence, a correlated transaction event, position-bound SL/TP proof, and a fresh broker snapshot confirming a close. It is not wired to a public route, has not been integrated with real preflight/stream/DO callbacks, and has not submitted a DEMO order.
+## Actual repository entry points and read-only API
 
-## What CI dry-run proves
+- The Cloudflare Worker entry point is the repository-root `worker.py`, which exports the ASGI app through the Worker entrypoint. There is no `cloudflare_worker/worker.py` entry point in the current layout.
+- `backend/app.py` exposes:
+  - `GET /health` (non-authenticated, configuration/journal readiness only);
+  - authenticated `GET /v1/status`;
+  - authenticated read-only account verification at `GET /v1/account/verification`;
+  - authenticated read-only account/positions/orders snapshot at `GET /v1/trading/snapshot`;
+  - authenticated read-only economic-calendar clearance at `GET /v1/news/clearance`;
+  - authenticated read-only instrument list and instrument trading conditions;
+  - authenticated read-only candle data.
+- `/v1/status` deliberately reports broker, market-data, news-clearance and execution-preflight readiness as false until those checks are actually completed. It reports automated trading as disabled.
+- The account verification route requires the broker response to identify the configured account and explicitly confirm `is_demo == true`. An operator-supplied account allowlist is not accepted as broker proof.
+- The trading snapshot is read-only. None of these routes submits or modifies an order.
 
-The existing Cloudflare compatibility job runs:
+## Runtime configuration and journal
 
-```sh
-uv sync --all-groups
-uv run pywrangler deploy --dry-run
-```
+- `backend/app.py` reads explicitly allowlisted bindings from ASGI `request.scope["env"]` and, where available, the Cloudflare Python Worker `workers.env` object. Local development falls back to process environment variables.
+- Required backend/Exness runtime bindings are validated by `backend/config.py`. The DEMO account binding must match the configured Exness account ID. Secret values are never returned by readiness responses.
+- The Cloudflare Durable Object binding is `ISAAC_EXECUTION_JOURNAL`, with class `IsaacExecutionJournal` and the existing SQLite migration. `_journal_ready` probes its health method.
+- The operator previously reported a successful `/health` result with `status: configured` and `journal_ready: true`. Do not ask the operator to recreate these bindings without fresh evidence of a regression.
+- A ready journal is not evidence that the execution coordinator is connected to it end-to-end.
 
-A successful run verifies dependency resolution and Worker packaging. It does not prove production deployment, runtime route behavior, secret binding configuration, Exness authentication, market-data correctness or order management.
+## Implemented safety components (not yet integrated)
 
-## Cloudflare platform constraints
+1. `exness_api/async_read_only_client.py` performs signed Ed25519 GET requests and validates the HTTPS Exness gateway origin.
+2. `exness_api/async_market_data.py` validates instrument metadata, instrument conditions and candle responses.
+3. `backend/calendar_client.py` provides public/custom calendar handling with freshness and coverage checks. A calendar clearance response is evidence for the checked interval only.
+4. `backend/demo_preflight.py` evaluates evidence for DEMO identity and permissions, symbol conditions, fresh quote, market/news/session state, strategy, risk, margin, volume step, spread, slippage, stop-loss/take-profit and conflicting positions. Missing or stale evidence must fail closed.
+5. `backend/demo_execution_coordinator.py` contains an injectable, disabled-by-default EURUSD DEMO lifecycle coordinator. It requires trusted preflight, durable intent/acknowledgement/fill evidence, a correlated transaction event, position-bound protection proof and broker reconciliation.
+6. `exness_api/async_trading_client.py` contains signed trading mutation operations, but they are not exposed through the FastAPI app. The adapter's accepted-operation acknowledgement is not proof of a fill.
+7. `backend/broker_reconciliation.py` verifies a fresh signed snapshot, the exact open position and its active SL/TP order evidence, or confirms that a position is absent after a close.
+8. `backend/cloudflare_journal.py` implements durable intent/event and risk-ledger operations. A journal class existing and passing its health probe does not by itself connect it to live execution orchestration.
+9. `exness_api/cloudflare_stream_client.py` provides a Cloudflare fetch-Upgrade/Pyodide callback transport with bounded reconnect and snapshot-reconciliation callbacks. Its injectable tests do not establish compatibility with the live Exness stream protocol.
 
-- Cloudflare documents FastAPI/ASGI support in Python Workers.
-- Cloudflare's FastAPI example shows the ASGI request environment available at `request.scope["env"]`; this is the access pattern used by the new backend configuration adapter.
-- Cloudflare documents Python Workers as Pyodide running inside a V8 isolate.
-- Workers Free is event-driven, not a conventional always-running Python server. CPU, request, storage and connection limits must be designed around.
-- WebSocket connection interruption, Worker restarts and uncertain broker responses require reconnect and fresh REST snapshot reconciliation.
-- A successful dry-run is not a live Cloudflare runtime test.
+## Verified CI evidence
 
-Official references:
+The existing branch head before this assessment update was `64e30e2430f92929d96c0d69ba1b6422bf070ea8`. Existing workflow run #941, run ID `49517115182`, completed the Android build/test and Cloudflare Worker packaging/smoke jobs successfully.
+
+The uploaded `ISAAC-APK` artifact was produced by that existing workflow. The CI run included Android strategy/risk and execution-safety tests, lint, unit tests, display instrumentation tests, APK packaging, and a Cloudflare Python Worker dry-run/workerd smoke test.
+
+This evidence establishes that the tested source built and the CI checks passed. It does **not** establish a production Cloudflare deployment test, live Exness authentication, actual DEMO account permissions, signed real-time streaming, order submission, broker fill, position-bound protection, or a complete trade lifecycle. CI test environments are not bundled into the APK.
+
+## Exact remaining engineering gates
+
+The following items are still required before any order-mutation route may be added or enabled:
+
+1. **Real broker read-only verification:** from the deployed Worker, verify signed Exness account identity, explicit DEMO mode, account trading permissions, instrument metadata/conditions, fresh candles/quotes and current trading snapshot. Do not copy secrets into source control, APK, logs or chat.
+2. **Runtime stream verification:** execute the Cloudflare-native stream transport in the actual Worker runtime and validate the official Exness stream handshake, signed subscription, tick/event schemas, disconnect handling, bounded reconnect and fresh REST snapshot reconciliation. Unit fakes are insufficient.
+3. **Trusted evidence assembly:** implement one concrete provider that obtains and timestamps every required preflight input from trusted broker/calendar/strategy/risk sources. Do not accept client-supplied evidence as authorization.
+4. **Durable execution orchestration:** connect the coordinator to the real Durable Object journal, with atomic/idempotent intent transitions, transaction-event correlation, uncertain-submission recovery and restart-safe state restoration. Never blindly retry an uncertain order submission.
+5. **Position management:** implement and test broker-confirmed monitoring for the strategy's 1:2 partial close and 4R runner, broker-valid partial volume, safe stop updates, full close, and durable daily/weekly risk-ledger recovery. A strategy target alone must never trigger a mutation without fresh broker state and all gates.
+6. **Independent DEMO lifecycle proof:** in an isolated DEMO account, verify preflight rejection cases and a controlled complete open → broker acknowledgement → correlated fill → exact position identification → broker-confirmed SL/TP protection → partial/runner management → confirmed close → durable risk outcome. Include timeout, duplicate, restart, stale-data, malformed-event and broker-disconnect tests.
+7. **Only after all above:** expose narrowly scoped authenticated DEMO-only mutation routes, default disabled, with explicit server-side account-mode enforcement and idempotency. Keep live accounts prohibited.
+
+Until these gates pass, the correct behavior is **NO TRADE**. Do not claim the automated trading system is finished or ready based only on a green build or a configured Worker.
+
+## Platform and cost constraints
+
+- Keep the existing Cloudflare Worker and its current bindings; do not create duplicate Workers or duplicate journal namespaces.
+- Keep the existing Android repository, branch and `Build ISAAC APK` workflow.
+- Do not introduce paid hosting, subscriptions, payment-card requirements or unexpected charges.
+- Workers are event-driven and may restart. Execution correctness must not depend on an in-memory task surviving.
+- Never place API keys, private signing keys or bearer tokens in source control, the APK, logs, screenshots or chat.
+
+## Official Cloudflare references
+
 - https://developers.cloudflare.com/workers/languages/python/packages/fastapi/
 - https://developers.cloudflare.com/workers/languages/python/basics/
 - https://developers.cloudflare.com/workers/runtime-apis/bindings/
 - https://developers.cloudflare.com/workers/configuration/secrets/
 - https://developers.cloudflare.com/workers/languages/python/how-python-workers-work/
-
-## Remaining engineering path
-
-1. Run the updated existing CI workflow and fix any test or packaging failures.
-2. Run the Worker locally with `uv run pywrangler dev` (Cloudflare documents this as the local Python Worker command) and test health/status/market-data route behavior using fake bindings and a mocked Exness transport. Do not include real secrets in CI. The ASGI-scope unit test is not a substitute for this workerd/Pyodide runtime check.
-3. After the user securely configures Cloudflare secrets, perform a controlled read-only Exness discovery/account and market-data smoke test. This requires user action and must not be simulated.
-4. Run the new Cloudflare-native stream adapter inside workerd/Pyodide and verify signed tick/event subscriptions, event callbacks, reconnect and REST snapshot reconciliation. Do not treat unit fakes as runtime proof.
-5. Configure the authenticated normalized economic-calendar provider (`ECONOMIC_CALENDAR_URL`, `ECONOMIC_CALENDAR_TOKEN`, `ECONOMIC_CALENDAR_SOURCE`) and verify fresh provider responses, event coverage and blackout behavior. Complete execution-price freshness and the approved maximum adverse slippage gate. Missing evidence must remain NO TRADE.
-6. Integrate and independently review `backend/demo_execution_coordinator.py` with the real Cloudflare Durable Object, trusted preflight provider, stream transaction waiter, broker snapshot reconciler and position-protection verifier. Add persistent target monitoring, 1:2 partial-close/4R runner management, safe SLTP modification, risk-ledger persistence and restart recovery before enabling any order mutation. The coordinator deliberately blocks the current two-target strategy plan until this management path exists.
-7. Keep all order mutations unavailable until the complete system passes isolated DEMO end-to-end testing.
-8. Connect the Android display to authenticated backend data and verify it on the user's Samsung device.
-
-## Non-negotiable constraints
-
-- Continue only on `isaac-reliable-agent-dev-2026-12-09` and the existing `Build ISAAC APK` workflow.
-- Preserve the existing Android app and its working features.
-- No paid hosting, subscription, payment card or unexpected charge.
-- Never place API keys, private signing keys or bearer tokens in source control, the APK, logs, screenshots or chat.
-- No fabricated market data, signals, positions, fills, balances or performance.
-- Live-account execution remains prohibited. Until every DEMO safety gate is independently verified, the correct decision is **NO TRADE**.
