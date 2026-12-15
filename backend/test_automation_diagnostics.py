@@ -47,7 +47,7 @@ class _TickStream:
     async def receive_strategy_quote(self, instrument, timeout_seconds):
         assert instrument == "EURUSD"
         return {
-            "source": "EXNESS_SIGNED_TICKS", "instrument": "EURUSD",
+            "source": "EXNESS_SIGNED_TICKS",
             "timestamp_ms": __import__("time").time_ns() // 1_000_000,
             "bid": 1.08000, "ask": 1.08010,
         }

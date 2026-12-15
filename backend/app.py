@@ -320,7 +320,8 @@ async def automation_diagnostics(
         signed_tick_ready = (
             isinstance(quote, dict)
             and quote.get("source") == "EXNESS_SIGNED_TICKS"
-            and quote.get("instrument") == "EURUSD"
+            # receive_strategy_quote validates the subscribed instrument before
+            # normalization; the normalized quote intentionally omits that field.
             and isinstance(quote.get("timestamp_ms"), int)
             and not isinstance(quote.get("timestamp_ms"), bool)
             and 0 < quote["timestamp_ms"] <= time.time_ns() // 1_000_000
