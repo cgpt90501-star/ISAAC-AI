@@ -35,6 +35,19 @@ class _MarketClient:
             "exec_mode": "instant", "point_digits": 5,
         }
 
+    async def read_candles(self, *, instrument, timeframe, from_time, count, price_type):
+        now = __import__("time").time_ns() // 1_000_000
+        interval = {"M15": 15, "H1": 60, "H4": 240}[timeframe] * 60_000
+        last_open = now - interval - 60_000
+        return [{
+            "time": __import__("datetime").datetime.fromtimestamp(
+                (last_open - (count - index - 1) * interval) / 1000,
+                tz=__import__("datetime").timezone.utc,
+            ).isoformat().replace("+00:00", "Z"),
+            "bid": {"open": 1.08, "high": 1.081, "low": 1.079, "close": 1.08},
+            "volume": 1,
+        } for index in range(count)]
+
 
 
 class _TickStream:
@@ -119,6 +132,9 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertTrue(result["eurusd_instrument_ready"])
         self.assertTrue(result["signed_tick_probe_ready"])
         self.assertIsInstance(result["signed_tick_timestamp_ms"], int)
+        self.assertTrue(result["strategy_context_ready"])
+        self.assertEqual(result["strategy_context"]["data_quality_ok"], True)
+        self.assertFalse(result["strategy_context"]["execution_price_valid"])
         self.assertTrue(result["durable_journal_ready"])
         self.assertTrue(result["transaction_stream_reconciliation_ready"])
         self.assertFalse(result["order_execution_enabled"])

@@ -10,6 +10,7 @@ from __future__ import annotations
 import hmac
 import os
 import time
+from datetime import datetime, timezone
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -23,6 +24,7 @@ from exness_api.async_market_data import AsyncExnessMarketData
 from exness_api.async_read_only_client import AsyncExnessReadOnlyClient
 from exness_api.market_data import MarketDataValidationError
 from exness_api.read_only_client import ExnessApiError
+from strategy.strategy_engine import derive_strategy_context
 
 
 app = FastAPI(
@@ -316,6 +318,7 @@ async def automation_diagnostics(
     # then closes. It cannot submit or mutate any trading operation.
     signed_tick_ready = False
     signed_tick_timestamp_ms = None
+    signed_quote = None
     tick_stream = None
     try:
         from exness_api.cloudflare_stream_client import CloudflareExnessStream
@@ -324,6 +327,7 @@ async def automation_diagnostics(
         quote = await tick_stream.receive_strategy_quote(
             "EURUSD", timeout_seconds=5,
         )
+        signed_quote = quote
         signed_tick_ready = (
             isinstance(quote, dict)
             and quote.get("source") == "EXNESS_SIGNED_TICKS"
@@ -346,6 +350,49 @@ async def automation_diagnostics(
                 pass
     if not signed_tick_ready:
         blockers.append("fresh_signed_eurusd_tick_unavailable")
+
+    # Build technical evidence directly from signed Exness candles and the
+    # signed live quote. All requested candles must be closed, ordered and
+    # fresh; derive_strategy_context rejects forming or stale bars.
+    strategy_context = {}
+    strategy_context_ready = False
+    if signed_tick_ready and isinstance(signed_quote, dict):
+        try:
+            stamp = signed_quote["timestamp_ms"]
+            market = _market_data_client(config)
+            candle_requests = (
+                ("M15", 24, 15 * 60_000),
+                ("H1", 205, 60 * 60_000),
+                ("H4", 205, 4 * 60 * 60_000),
+            )
+            candles = {}
+            for timeframe, count, interval_ms in candle_requests:
+                start_ms = stamp - (count + 2) * interval_ms
+                start_time = datetime.fromtimestamp(
+                    start_ms / 1000.0, tz=timezone.utc,
+                ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                candles[timeframe] = await market.read_candles(
+                    instrument="EURUSD", timeframe=timeframe,
+                    from_time=start_time, count=count, price_type="bid",
+                )
+            strategy_snapshot = {
+                "symbol": "EURUSD", "account_mode": "DEMO",
+                "source": "EXNESS_SIGNED_READ_ONLY",
+                "quote_source": "EXNESS_SIGNED_TICKS",
+                "timestamp_ms": stamp,
+                "bid": signed_quote.get("bid"), "ask": signed_quote.get("ask"),
+                "candles": candles["M15"], "candles_h1": candles["H1"],
+                "candles_h4": candles["H4"], "candles_closed": True,
+            }
+            strategy_context = derive_strategy_context(
+                strategy_snapshot, execution_price_valid=False,
+            )
+            strategy_context_ready = bool(strategy_context)
+        except Exception:
+            strategy_context = {}
+            strategy_context_ready = False
+    if not strategy_context_ready:
+        blockers.append("signed_strategy_candle_context_unavailable")
     if not journal_ready:
         blockers.append("durable_execution_journal_unavailable")
 
@@ -399,6 +446,15 @@ async def automation_diagnostics(
         "eurusd_instrument_ready": instrument_ready,
         "signed_tick_probe_ready": signed_tick_ready,
         "signed_tick_timestamp_ms": signed_tick_timestamp_ms,
+        "strategy_context_ready": strategy_context_ready,
+        "strategy_context": ({
+            "h1_structure": strategy_context.get("h1_structure"),
+            "session_allowed": strategy_context.get("session_allowed"),
+            "spread_pips": strategy_context.get("spread_pips"),
+            "rsi14_m15": strategy_context.get("rsi14_m15"),
+            "data_quality_ok": strategy_context.get("data_quality_ok"),
+            "execution_price_valid": False,
+        } if strategy_context_ready else None),
         "durable_journal_ready": journal_ready,
         "transaction_stream_reconciliation_ready": transaction_reconciliation_ready,
         "order_execution_enabled": False,
