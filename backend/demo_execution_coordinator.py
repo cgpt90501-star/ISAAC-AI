@@ -432,7 +432,7 @@ class DemoExecutionCoordinator:
             ack = await self.trading_client.open_position(
                 side=side, volume=requested_volume, price=entry_price,
                 deviation=deviation_text, stop_loss_price=stop_text,
-                take_profit_price=target_text,
+                take_profit_price=target_text, take_profit_1=target_1_text,
                 idempotency_key=idempotency_key,
             )
             if (not isinstance(ack, dict) or ack.get("status") != "accepted"
@@ -495,6 +495,17 @@ class DemoExecutionCoordinator:
                 uuid.uuid4().hex, intent_id, "PROTECTION_CONFIRMED", protection,
             )
             await self.journal.transition_intent(intent_id, "POSITION_MONITORING")
+            schedule_monitor = getattr(self.journal, "schedule_position_monitoring", None)
+            if callable(schedule_monitor):
+                scheduled = await _resolve(schedule_monitor(intent_id, fill["position_id"]))
+                if not isinstance(scheduled, dict) or scheduled.get("scheduled") is not True:
+                    raise DemoExecutionBlocked(
+                        "The broker-confirmed position could not be registered for persistent monitoring."
+                    )
+            else:
+                raise DemoExecutionBlocked(
+                    "Persistent Durable Object position monitoring is not connected."
+                )
             return {
                 "intent_id": intent_id, "state": "POSITION_MONITORING",
                 "position_id": fill["position_id"], "filled_volume": fill["filled_volume"],

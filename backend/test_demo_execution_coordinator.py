@@ -37,6 +37,9 @@ class FakeJournal:
         self.risk_opened.append((trade_id, opened_at_ms, volume))
         return {"recorded": True}
 
+    async def schedule_position_monitoring(self, intent_id, position_id):
+        return {"scheduled": True, "intent_id": intent_id, "position_id": position_id}
+
     async def record_trade_outcome(self, trade_id, closed_at_ms, net_profit):
         self.risk_closed.append((trade_id, closed_at_ms, net_profit))
         return {"recorded": True}

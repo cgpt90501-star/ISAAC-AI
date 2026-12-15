@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import uuid
 from workers import DurableObject
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9._~-]{5,128}$")
@@ -54,6 +55,7 @@ class IsaacExecutionJournal(DurableObject):
     """Single serialized EURUSD DEMO journal backed by private SQLite."""
     def __init__(self, ctx, env):
         super().__init__(ctx, env)
+        self._isaac_env = env
         self.sql = ctx.storage.sql
         self.sql.exec("""
             CREATE TABLE IF NOT EXISTS execution_intents (
@@ -114,6 +116,187 @@ class IsaacExecutionJournal(DurableObject):
         except Exception:
             # The column already exists on newly initialized or previously upgraded databases.
             pass
+        self.sql.exec("""
+            CREATE TABLE IF NOT EXISTS position_monitor_tasks (
+                intent_id TEXT PRIMARY KEY,
+                position_id TEXT NOT NULL,
+                state TEXT NOT NULL CHECK(state IN ('ACTIVE', 'RECONCILIATION_REQUIRED', 'STOPPED')),
+                next_check_ms INTEGER NOT NULL,
+                last_check_ms INTEGER,
+                last_error TEXT
+            )
+        """)
+    async def schedule_position_monitoring(self, intent_id: str, position_id: str,
+                                           interval_ms: int = 5000):
+        """Persist a position watch and ensure a Durable Object alarm survives restarts."""
+        if not isinstance(intent_id, str) or not _IDENTIFIER.fullmatch(intent_id):
+            raise ValueError("Monitor intent ID is invalid.")
+        if not isinstance(position_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", position_id):
+            raise ValueError("Monitor position ID is invalid.")
+        if (not isinstance(interval_ms, int) or isinstance(interval_ms, bool)
+                or interval_ms < 5000 or interval_ms > 60000):
+            raise ValueError("Monitor interval must be between 5 and 60 seconds.")
+        rows = self.sql.exec(
+            "SELECT position_id, state FROM position_monitor_tasks WHERE intent_id = ?",
+            intent_id,
+        ).toArray()
+        if rows and rows[0].position_id != position_id:
+            raise ValueError("An intent cannot be rebound to a different broker position.")
+        now = time.time_ns() // 1_000_000
+        due = now + interval_ms
+        self.sql.exec(
+            """INSERT INTO position_monitor_tasks
+               (intent_id, position_id, state, next_check_ms, last_check_ms, last_error)
+               VALUES (?, ?, 'ACTIVE', ?, NULL, NULL)
+               ON CONFLICT(intent_id) DO UPDATE SET
+                 state = 'ACTIVE', next_check_ms = excluded.next_check_ms,
+                 last_error = NULL""",
+            intent_id, position_id, due,
+        )
+        alarm = await self.ctx.storage.getAlarm()
+        if alarm is None or due < alarm:
+            self.ctx.storage.setAlarm(due)
+        return {"scheduled": True, "intent_id": intent_id, "position_id": position_id,
+                "next_check_ms": due, "persistent": True}
+
+    async def monitor_health(self):
+        rows = self.sql.exec(
+            "SELECT COUNT(*) AS active FROM position_monitor_tasks WHERE state = 'ACTIVE'"
+        ).one()
+        return {"scheduler_ready": True, "active_positions": rows.active,
+                "storage": "SQLITE_ALARM"}
+
+    async def alarm(self, alarm_info=None):
+        """Reconcile every persisted watch against a fresh signed broker snapshot.
+
+        This is intentionally read-only. Missing positions are escalated to
+        RECONCILIATION_REQUIRED; they are never assumed closed without deal/P&L
+        evidence. Watches survive Worker instance replacement because both the
+        task and alarm timestamp are stored by the Durable Object.
+        """
+        now = time.time_ns() // 1_000_000
+        tasks = self.sql.exec(
+            """SELECT intent_id, position_id FROM position_monitor_tasks
+               WHERE state = 'ACTIVE' AND next_check_ms <= ? ORDER BY next_check_ms""",
+            now,
+        ).toArray()
+        if not tasks:
+            upcoming = self.sql.exec(
+                "SELECT MIN(next_check_ms) AS next_ms FROM position_monitor_tasks WHERE state = 'ACTIVE'"
+            ).one()
+            if upcoming.next_ms is not None:
+                self.ctx.storage.setAlarm(upcoming.next_ms)
+            return
+        try:
+            names = ("ISAAC_BACKEND_BEARER_TOKEN", "EXN_API_KEY", "EXN_PRIVATE_KEY",
+                     "EXN_ACCOUNT_ID", "EXN_DEMO_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL")
+            values = {}
+            for name in names:
+                value = getattr(self._isaac_env, name, None)
+                if value is None and isinstance(self._isaac_env, dict):
+                    value = self._isaac_env.get(name)
+                if value is not None:
+                    values[name] = str(value)
+            from backend.config import BackendConfig
+            from exness_api.async_read_only_client import AsyncExnessReadOnlyClient
+            from exness_api.cloudflare_stream_client import CloudflareExnessStream
+            from exness_api.stream_validation import validate_trading_state_snapshot
+            config = BackendConfig.from_environment(values)
+            client = AsyncExnessReadOnlyClient(config.exness)
+            account = await client.read_account()
+            snapshot = await client.read_trading_snapshot()
+            validate_trading_state_snapshot({
+                "event_type": "trading_state_snapshot", "payload": snapshot,
+            })
+            if (str(account.get("account_id", "")) != config.exness.account_id
+                    or account.get("is_demo") is not True):
+                raise ValueError("DEMO account identity could not be re-verified.")
+            tick_stream = CloudflareExnessStream(client)
+            try:
+                await tick_stream.connect_ticks(("EURUSD",))
+                quote = await tick_stream.receive_strategy_quote("EURUSD", timeout_seconds=5)
+            finally:
+                await tick_stream.close()
+            quote_at = quote.get("timestamp_ms") if isinstance(quote, dict) else None
+            if (not isinstance(quote, dict) or quote.get("source") != "EXNESS_SIGNED_TICKS"
+                    or not isinstance(quote_at, int) or isinstance(quote_at, bool)
+                    or quote_at <= 0 or quote_at > now or now - quote_at > 3000):
+                raise ValueError("A fresh signed EURUSD quote is unavailable to the position monitor.")
+            positions = snapshot.get("positions", [])
+            for task in tasks:
+                matches = [
+                    item for item in positions if isinstance(item, dict)
+                    and str(item.get("position_id")) == task.position_id
+                    and item.get("instrument") == "EURUSD"
+                    and item.get("state") == "open"
+                ]
+                if len(matches) != 1:
+                    await self.transition_intent(
+                        task.intent_id, "RECONCILIATION_REQUIRED",
+                        {"reason": "position_missing_or_ambiguous_in_signed_snapshot",
+                         "position_id": task.position_id},
+                    )
+                    self.sql.exec(
+                        """UPDATE position_monitor_tasks SET state = 'RECONCILIATION_REQUIRED',
+                           last_check_ms = ?, last_error = ? WHERE intent_id = ?""",
+                        now, "position_missing_or_ambiguous", task.intent_id,
+                    )
+                    continue
+                position = matches[0]
+                intent_record = await self.get_intent(task.intent_id)
+                metadata = intent_record.get("metadata", {}) if isinstance(intent_record, dict) else {}
+                plan = metadata.get("plan", {}) if isinstance(metadata, dict) else {}
+                direction = position.get("direction", position.get("side"))
+                close_quote = quote.get("bid") if direction == "buy" else quote.get("ask") if direction == "sell" else None
+                target_1 = plan.get("take_profit_1") if isinstance(plan, dict) else None
+                target_2 = plan.get("take_profit_2") if isinstance(plan, dict) else None
+                from decimal import Decimal, InvalidOperation
+                try:
+                    close_value = Decimal(str(close_quote))
+                    first_target = Decimal(str(target_1))
+                    final_target = Decimal(str(target_2))
+                    target_1_reached = (
+                        close_value >= first_target if direction == "buy"
+                        else close_value <= first_target if direction == "sell" else False
+                    )
+                    target_2_reached = (
+                        close_value >= final_target if direction == "buy"
+                        else close_value <= final_target if direction == "sell" else False
+                    )
+                except (InvalidOperation, TypeError, ValueError):
+                    target_1_reached = False
+                    target_2_reached = False
+                self.sql.exec(
+                    """UPDATE position_monitor_tasks SET last_check_ms = ?,
+                       next_check_ms = ?, last_error = NULL WHERE intent_id = ?""",
+                    now, now + 5000, task.intent_id,
+                )
+                await self.append_event(
+                    uuid.uuid4().hex, task.intent_id, "POSITION_SNAPSHOT",
+                    {"source": "EXNESS_SIGNED_TRADING_SNAPSHOT",
+                     "quote_source": "EXNESS_SIGNED_TICKS",
+                     "checked_at_ms": now, "quote_timestamp_ms": quote_at,
+                     "position_id": task.position_id, "position_present": True,
+                     "volume": position.get("volume"), "direction": direction,
+                     "close_quote": str(close_quote) if close_quote is not None else None,
+                     "target_1_reached": target_1_reached,
+                     "target_2_reached": target_2_reached, "state": "open"},
+                )
+        except Exception:
+            # Persist the failure category and reschedule rather than silently
+            # losing the watch after Cloudflare's bounded alarm retry window.
+            retry_at = now + 15000
+            self.sql.exec(
+                """UPDATE position_monitor_tasks SET last_check_ms = ?,
+                   next_check_ms = ?, last_error = ? WHERE state = 'ACTIVE'""",
+                now, retry_at, "signed_broker_reconciliation_failed",
+            )
+        upcoming = self.sql.exec(
+            "SELECT MIN(next_check_ms) AS next_ms FROM position_monitor_tasks WHERE state = 'ACTIVE'"
+        ).one()
+        if upcoming.next_ms is not None:
+            self.ctx.storage.setAlarm(upcoming.next_ms)
+
     async def health(self):
         row = self.sql.exec("SELECT 1 AS ready").one()
         return {"ready": row.ready == 1, "storage": "SQLITE", "mode": "DEMO_ONLY"}

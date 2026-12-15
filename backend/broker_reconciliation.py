@@ -127,6 +127,62 @@ def extract_position_closed(response, position_id, *, checked_at_ms, now_ms):
     }
 
 
+def extract_position_remaining(response, position_id, *, checked_at_ms, now_ms):
+    """Return the broker's actual remaining volume and attached protection."""
+    if not isinstance(position_id, str) or not _POSITION_ID.fullmatch(position_id):
+        raise BrokerReconciliationError("Position identifier is invalid.")
+    _freshness(checked_at_ms, now_ms)
+    positions, orders = _snapshot_payload(response)
+    matches = [
+        item for item in positions
+        if item.get("position_id") == position_id
+        and item.get("instrument") == "EURUSD"
+        and item.get("state") == "open"
+    ]
+    if len(matches) != 1:
+        raise BrokerReconciliationError("The remaining broker position was not found uniquely.")
+    volume = matches[0].get("volume")
+    try:
+        parsed_volume = Decimal(str(volume))
+    except (InvalidOperation, TypeError, ValueError):
+        raise BrokerReconciliationError("Broker remaining volume is missing or malformed.") from None
+    if not parsed_volume.is_finite() or parsed_volume <= 0:
+        raise BrokerReconciliationError("Broker remaining volume must be positive and finite.")
+    active = [
+        item for item in orders
+        if item.get("order_type") == "sltp"
+        and item.get("state") == "placed"
+        and item.get("position_id") == position_id
+        and isinstance(item.get("order_id"), str)
+        and _ORDER_ID.fullmatch(item.get("order_id"))
+    ]
+    stop_orders = []
+    target_orders = []
+    for item in active:
+        for field, destination in (("stop_loss_price", stop_orders),
+                                   ("take_profit_price", target_orders)):
+            value = item.get(field)
+            try:
+                price = Decimal(str(value))
+            except (InvalidOperation, TypeError, ValueError):
+                continue
+            if price.is_finite() and price > 0:
+                destination.append((item, format(price, "f")))
+    if len(stop_orders) != 1 or len(target_orders) != 1:
+        raise BrokerReconciliationError("Unique active SL and TP protection could not be proven.")
+    return {
+        "source": "EXNESS_SIGNED_TRADING_SNAPSHOT",
+        "checked_at_ms": checked_at_ms,
+        "position_id": position_id,
+        "position_present": True,
+        "remaining_volume": format(parsed_volume, "f"),
+        "stop_loss": True,
+        "take_profit": True,
+        "stop_loss_price": stop_orders[0][1],
+        "take_profit_price": target_orders[0][1],
+    }
+
+
 
 class ExnessBrokerSnapshotVerifier:
     """Concrete verifier backed by the signed Exness read-only client."""
@@ -150,6 +206,13 @@ class ExnessBrokerSnapshotVerifier:
             expected_instrument=intent.get("instrument"),
             expected_stop_loss=intent.get("stop_loss_price"),
             expected_take_profit=intent.get("take_profit_price"),
+            checked_at_ms=checked_at, now_ms=self.clock_ms(),
+        )
+
+    async def verify_remaining(self, position_id, _transaction_event):
+        response, checked_at = await self._read()
+        return extract_position_remaining(
+            response, position_id,
             checked_at_ms=checked_at, now_ms=self.clock_ms(),
         )
 

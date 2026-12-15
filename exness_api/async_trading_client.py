@@ -207,6 +207,7 @@ class AsyncExnessTradingClient:
     async def open_position(
         self, *, side: str, volume: str, price: str, deviation: str,
         stop_loss_price: str, take_profit_price: str, idempotency_key: str,
+        take_profit_1: str | None = None,
         comment: str = "ISAAC-AI DEMO",
     ) -> dict:
         if not isinstance(idempotency_key, str) or not _IDEMPOTENCY.fullmatch(idempotency_key):
@@ -221,6 +222,8 @@ class AsyncExnessTradingClient:
             "stop_loss_price": stop_loss_price,
             "take_profit_price": take_profit_price,
         }
+        if take_profit_1 is not None:
+            intent["take_profit_1"] = take_profit_1
         await self._assert_preflight(intent)
         await self._validate_open_intent(intent)
         if not isinstance(comment, str) or not comment or len(comment) > 64:
@@ -229,7 +232,8 @@ class AsyncExnessTradingClient:
         result = await self._request_json(
             "POST",
             f"/v1/trading/accounts/{account}/positions",
-            payload={**intent, "comment": comment},
+            payload={**{key: value for key, value in intent.items()
+                       if key != "take_profit_1"}, "comment": comment},
             idempotency_key=idempotency_key,
         )
         operation_id = result.get("operation_id")

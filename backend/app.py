@@ -430,13 +430,50 @@ async def automation_diagnostics(
     if not transaction_reconciliation_ready:
         blockers.append("durable_transaction_stream_reconciliation_unavailable")
 
-    # This endpoint deliberately stops short of enabling execution: strategy
-    # context, trusted DEMO preflight, protection verification and the managed
-    # position lifecycle still require their own end-to-end integration.
-    blockers.extend([
-        "strategy_preflight_and_execution_coordinator_not_wired",
-        "position_monitor_and_reconciliation_loop_not_wired",
-    ])
+    # Compose the actual production adapters against the existing Durable
+    # Object. The factory is hard-disabled and performs no order mutations.
+    execution_runtime_ready = False
+    if journal_ready and transaction_reconciliation_ready:
+        runtime = None
+        try:
+            from backend.demo_runtime import create_demo_execution_coordinator
+            runtime = await create_demo_execution_coordinator(
+                config=config, journal=_execution_journal(request), enabled=False,
+            )
+            execution_runtime_ready = (
+                isinstance(runtime, dict)
+                and runtime.get("source") == "ISAAC_TRUSTED_DEMO_RUNTIME"
+                and runtime.get("execution_enabled") is False
+                and getattr(runtime.get("coordinator"), "enabled", None) is False
+            )
+        except Exception:
+            execution_runtime_ready = False
+        finally:
+            if isinstance(runtime, dict) and runtime.get("stream") is not None:
+                try:
+                    await runtime["stream"].close()
+                except Exception:
+                    pass
+    if not execution_runtime_ready:
+        blockers.append("trusted_demo_execution_runtime_composition_unavailable")
+
+    monitor_scheduler_ready = False
+    journal = _execution_journal(request)
+    if journal is not None:
+        try:
+            monitor_health = await journal.monitor_health()
+            monitor_scheduler_ready = (
+                isinstance(monitor_health, dict)
+                and monitor_health.get("scheduler_ready") is True
+            )
+        except Exception:
+            monitor_scheduler_ready = False
+    if not monitor_scheduler_ready:
+        blockers.append("durable_position_monitor_scheduler_unavailable")
+
+    # Actual broker order execution stays disabled until a separate, explicit
+    # operator authorization and a verified DEMO lifecycle test are completed.
+    blockers.append("demo_order_execution_disabled_pending_operator_authorization")
 
     return {
         "checked_at_ms": checked_at_ms,
@@ -457,6 +494,8 @@ async def automation_diagnostics(
         } if strategy_context_ready else None),
         "durable_journal_ready": journal_ready,
         "transaction_stream_reconciliation_ready": transaction_reconciliation_ready,
+        "trusted_execution_runtime_ready": execution_runtime_ready,
+        "persistent_position_monitor_scheduler_ready": monitor_scheduler_ready,
         "order_execution_enabled": False,
         "automated_trading_enabled": False,
         "blockers": blockers,
