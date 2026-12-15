@@ -37,6 +37,68 @@ def _decimal(value):
     return parsed
 
 
+def build_eur_usd_margin_evidence(*, account, conditions, quote, snapshot,
+                                  intent, checked_at_ms):
+    """Conservatively estimate EURUSD margin from fresh signed Exness evidence.
+
+    Supports USD-denominated accounts and standard Forex EURUSD only. Caps
+    leverage at 1:200 to cover Exness Forex HMR. Unsupported currencies,
+    calculation modes, missing broker fields, or malformed values fail closed.
+    """
+    try:
+        if (not isinstance(account, dict) or account.get("is_demo") is not True
+                or not isinstance(account.get("settings"), dict)
+                or account["settings"].get("currency") != "USD"
+                or not isinstance(conditions, dict)
+                or conditions.get("instrument") != "EURUSD"
+                or conditions.get("calc_mode") != "forex"
+                or conditions.get("margin_currency") != "EUR"
+                or conditions.get("quote_currency") != "USD"
+                or not isinstance(quote, dict)
+                or quote.get("source") != "EXNESS_SIGNED_TICKS"
+                or not isinstance(snapshot, dict)
+                or not isinstance(snapshot.get("account_state"), dict)
+                or not isinstance(intent, dict)
+                or intent.get("instrument", "EURUSD") != "EURUSD"
+                or not isinstance(checked_at_ms, int) or isinstance(checked_at_ms, bool)
+                or checked_at_ms <= 0):
+            raise ValueError("Unsupported or untrusted margin inputs.")
+        leverage_text = account["settings"].get("leverage")
+        leverage = Decimal(str(leverage_text))
+        volume = _decimal(intent.get("volume"))
+        contract_size = _decimal(conditions.get("contract_size"))
+        ask = _decimal(quote.get("ask"))
+        equity = _decimal(snapshot["account_state"].get("equity"))
+        used_margin = _decimal(snapshot["account_state"].get("used_margin"))
+        if (not leverage.is_finite() or leverage <= 0 or volume <= 0
+                or contract_size <= 0 or ask <= 0 or equity <= 0 or used_margin < 0):
+            raise ValueError("Margin inputs must be positive and finite.")
+        # Forex HMR for EURUSD is capped at 1:200. Applying that cap at all
+        # times is deliberately conservative; a lower account leverage wins.
+        effective_leverage = min(leverage, Decimal("200"))
+        required = volume * contract_size * ask / effective_leverage
+        available = equity - used_margin
+        buffered_required = required * Decimal("1.25")
+        if required <= 0 or available < 0:
+            raise ValueError("Margin capacity is invalid.")
+        return {
+            "source": "EXNESS_SIGNED_MARGIN_ESTIMATE",
+            "checked_at_ms": checked_at_ms,
+            "required_margin": format(required, "f"),
+            "buffered_required_margin": format(buffered_required, "f"),
+            "available_free_margin": format(available, "f"),
+            "leverage_used": format(effective_leverage, "f"),
+            "margin_buffer_pct": "25",
+            "sufficient": available >= buffered_required,
+        }
+    except (InvalidOperation, TypeError, ValueError, KeyError, ArithmeticError):
+        return {
+            "source": "EXNESS_SIGNED_MARGIN_ESTIMATE",
+            "checked_at_ms": checked_at_ms if isinstance(checked_at_ms, int) and not isinstance(checked_at_ms, bool) else 0,
+            "sufficient": False,
+        }
+
+
 def build_demo_preflight(evidence, *, expected_account_id,
                          now_ms=None, max_spread_pips=2.0):
     """Return the coordinator's trusted evidence envelope; never submits an order.
@@ -244,12 +306,20 @@ def build_demo_preflight(evidence, *, expected_account_id,
             isinstance(risk, dict) and risk.get("allowed") is True
             and risk_fresh and risk_counts_ok and risk_percentages_ok
         )
+        margin_checked = margin.get("checked_at_ms") if isinstance(margin, dict) else None
+        required_margin = _decimal(margin.get("required_margin")) if isinstance(margin, dict) else Decimal("NaN")
+        buffered_margin = _decimal(margin.get("buffered_required_margin")) if isinstance(margin, dict) else Decimal("NaN")
+        available_margin = _decimal(margin.get("available_free_margin")) if isinstance(margin, dict) else Decimal("NaN")
         gates["margin_sufficient"] = (
-            isinstance(margin, dict) and margin.get("sufficient") is True
-            and isinstance(margin.get("checked_at_ms"), int)
-            and not isinstance(margin.get("checked_at_ms"), bool)
-            and 0 < margin["checked_at_ms"] <= now
-            and now - margin["checked_at_ms"] <= 10_000
+            isinstance(margin, dict)
+            and margin.get("source") == "EXNESS_SIGNED_MARGIN_ESTIMATE"
+            and margin.get("sufficient") is True
+            and isinstance(margin_checked, int) and not isinstance(margin_checked, bool)
+            and 0 < margin_checked <= now and now - margin_checked <= 10_000
+            and required_margin.is_finite() and required_margin > 0
+            and buffered_margin.is_finite() and buffered_margin >= required_margin
+            and available_margin.is_finite() and available_margin >= buffered_margin
+            and margin.get("margin_buffer_pct") == "25"
         )
         positions = payload.get("positions", []) if isinstance(payload, dict) else []
         gates["no_conflicting_open_position"] = (
