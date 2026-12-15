@@ -290,6 +290,7 @@ class AsyncExnessTradingClient:
     async def close_position(
         self, *, position_id: str, idempotency_key: str, volume: str | None = None,
         price: str | None = None, deviation: str | None = None,
+        preflight_context: dict | None = None,
     ) -> dict:
         await self._assert_demo_account("close")
         if not isinstance(position_id, str) or not _ID.fullmatch(position_id):
@@ -327,7 +328,20 @@ class AsyncExnessTradingClient:
                 raise ValueError("Close price precision exceeds broker specification.")
             query["deviation"] = deviation
         suffix = "?" + urlencode(query) if query else ""
-        await self._assert_preflight({"action": "close_position", "position_id": position_id, **query})
+        if preflight_context is not None:
+            if (not isinstance(preflight_context, dict)
+                    or preflight_context.get("action") != "partial_close_position"
+                    or str(preflight_context.get("position_id")) != position_id
+                    or preflight_context.get("volume") != volume
+                    or preflight_context.get("price") != price
+                    or preflight_context.get("deviation") != deviation):
+                raise AsyncTradingDisabled(
+                    "Partial-close preflight context does not match the requested broker close."
+                )
+            preflight_intent = dict(preflight_context)
+        else:
+            preflight_intent = {"action": "close_position", "position_id": position_id, **query}
+        await self._assert_preflight(preflight_intent)
         account = self.client.config.account_id
         result = await self._request_json(
             "DELETE", f"/v1/trading/accounts/{account}/positions/{position_id}{suffix}",

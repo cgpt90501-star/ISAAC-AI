@@ -283,7 +283,7 @@ class DemoExecutionCoordinator:
             ack = await self.trading_client.close_position(
                 position_id=position_id, volume=volume_text,
                 idempotency_key=idempotency_key, price=price_text,
-                deviation=deviation_text,
+                deviation=deviation_text, preflight_context=partial_intent,
             )
             if (not isinstance(ack, dict) or ack.get("status") != "accepted"
                     or not isinstance(ack.get("operation_id"), str)
