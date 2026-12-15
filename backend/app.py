@@ -1,9 +1,10 @@
-"""Authenticated, read-only Exness status and market-data API.
+"""Authenticated Exness diagnostics and explicitly gated DEMO execution API.
 
-No order mutation route is exposed. Automated execution remains disabled until
-news, slippage, broker reconciliation and independent preflight are verified.
-Cloudflare bindings are read from the ASGI request scope; local development
-continues to use process environment variables.
+The DEMO open route is disabled unless the operator explicitly sets
+ISAAC_DEMO_EXECUTION_ENABLED=true in the Cloudflare Worker environment.
+Every request still passes fresh signed broker preflight and the durable
+execution coordinator. Cloudflare bindings are read from the ASGI request
+scope; local development continues to use process environment variables.
 """
 from __future__ import annotations
 
