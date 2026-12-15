@@ -85,7 +85,6 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
 
         unavailable = TrustedDemoPreflight(
             broken, expected_account_id="123456789",
-            expected_news_source="trusted-calendar",
             risk_ledger=ledger,
             clock_ms=lambda: self.NOW,
         )
