@@ -4,6 +4,7 @@ import unittest
 
 from backend.exness_transaction_waiter import (
     TransactionWaitError,
+    bind_transaction_stream,
     wait_for_transaction_event,
 )
 
@@ -16,9 +17,12 @@ ACK = {
 
 
 class _Stream:
-    def __init__(self, events):
+    def __init__(self, events, *, ready=True):
         self.events = list(events)
         self.calls = 0
+        self.stream_kind = "events"
+        self.ready_for_strategy = ready
+        self.reconciliation_required = not ready
 
     async def receive_event(self, *, timeout_seconds):
         self.calls += 1
@@ -58,6 +62,20 @@ class TransactionWaiterTests(unittest.TestCase):
     def test_timeout_without_correlated_event_fails_closed(self):
         with self.assertRaises(TransactionWaitError):
             asyncio.run(wait_for_transaction_event(_Stream([]), ACK, timeout_seconds=1))
+
+    def test_unreconciled_stream_is_rejected_before_reading_events(self):
+        stream = _Stream([_event(ACK["operation_id"], ACK["client_request_id"])], ready=False)
+        with self.assertRaisesRegex(TransactionWaitError, "not reconciled"):
+            asyncio.run(wait_for_transaction_event(stream, ACK))
+        self.assertEqual(stream.calls, 0)
+
+    def test_bound_callback_matches_coordinator_ack_only_contract(self):
+        matching = _event(ACK["operation_id"], ACK["client_request_id"])
+        stream = _Stream([matching])
+        callback = bind_transaction_stream(stream)
+        result = asyncio.run(callback(dict(ACK)))
+        self.assertEqual(result, matching)
+        self.assertEqual(stream.calls, 1)
 
     def test_invalid_ack_is_rejected_before_reading_stream(self):
         stream = _Stream([])
