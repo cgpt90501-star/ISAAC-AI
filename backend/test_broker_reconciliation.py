@@ -157,7 +157,9 @@ class BrokerSnapshotVerifierTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(protection["take_profit"])
 
         snapshot["positions"] = []
-        closed = await verifier.verify_closed("20001", {"status": "success"})
+        closed = await verifier.verify_closed("20001", {
+            "status": "success", "opened_at_ms": now - 60_000,
+        })
         self.assertTrue(closed["position_absent"])
         self.assertEqual(closed["realized_profit"], "2.50")
         self.assertEqual(closed["realized_profit_scope"], "POSITION_LIFETIME_NET")

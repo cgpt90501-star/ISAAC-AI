@@ -245,7 +245,10 @@ class IsaacExecutionJournal(DurableObject):
                     try:
                         from backend.broker_reconciliation import ExnessBrokerSnapshotVerifier
                         verifier = ExnessBrokerSnapshotVerifier(client)
-                        closed = await verifier.verify_closed(task.position_id, {})
+                        opened_at_ms = await self.get_trade_opened_at(task.position_id)
+                        closed = await verifier.verify_closed(
+                            task.position_id, {"opened_at_ms": opened_at_ms},
+                        )
                         account_state = snapshot.get("account_state", {})
                         balance = account_state.get("balance")
                         equity = account_state.get("equity")

@@ -160,7 +160,11 @@ class DemoExecutionCoordinator:
             if (not isinstance(event, dict) or event.get("status") != "success"
                     or not transaction_matches_ack(event, ack)):
                 raise DemoExecutionBlocked("Close transaction event is not a successful match for its ACK.")
-            closed = await _resolve(self.verify_closed(position_id, dict(event)))
+            get_opened_at = getattr(self.journal, "get_trade_opened_at", None)
+            opened_at_ms = await _resolve(get_opened_at(position_id)) if callable(get_opened_at) else None
+            closed = await _resolve(self.verify_closed(
+                position_id, {"transaction_event": dict(event), "opened_at_ms": opened_at_ms},
+            ))
             checked = closed.get("checked_at_ms") if isinstance(closed, dict) else None
             checked_now = time.time_ns() // 1_000_000
             if (not isinstance(closed, dict)

@@ -237,7 +237,18 @@ class ExnessBrokerSnapshotVerifier:
                 or not isinstance(currency, str) or not currency):
             raise BrokerReconciliationError("DEMO account currency could not be verified.")
         now_dt = datetime.now(timezone.utc)
-        from_dt = now_dt - timedelta(days=7)
+        opened_at_ms = (_transaction_event.get("opened_at_ms")
+                        if isinstance(_transaction_event, dict) else None)
+        if (not isinstance(opened_at_ms, int) or isinstance(opened_at_ms, bool)
+                or opened_at_ms <= 0):
+            raise BrokerReconciliationError(
+                "The durable broker-confirmed opening timestamp is required for deal-history reconciliation."
+            )
+        # Include a one-minute guard before the durable fill timestamp so the
+        # opening deal is not lost to event/ledger clock ordering.
+        from_dt = datetime.fromtimestamp(
+            max(0, opened_at_ms - 60_000) / 1000.0, tz=timezone.utc,
+        )
         # Omit "to" so Exness applies its own current server time; local clock
         # skew must not turn a just-created closing deal into a future-range error.
         history = await read_deals(
@@ -253,7 +264,9 @@ class ExnessBrokerSnapshotVerifier:
         related = []
         for item in items:
             deal = item.get("deal") if isinstance(item, dict) else None
-            if isinstance(deal, dict) and str(deal.get("position_id", "")) == position_id:
+            if (isinstance(deal, dict)
+                    and str(deal.get("position_id", "")) == position_id
+                    and deal.get("instrument") == "EURUSD"):
                 related.append((item, deal))
         opens = [pair for pair in related if pair[1].get("type") == "open"]
         closes = [pair for pair in related if pair[1].get("type") == "close"]
