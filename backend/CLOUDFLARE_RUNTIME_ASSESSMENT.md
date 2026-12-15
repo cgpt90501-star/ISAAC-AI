@@ -34,6 +34,7 @@ The current backend intentionally exposes no order-placement, position-managemen
 - Required backend/Exness runtime bindings are validated by `backend/config.py`. The DEMO account binding must match the configured Exness account ID. Secret values are never returned by readiness responses.
 - The Cloudflare Durable Object binding is `ISAAC_EXECUTION_JOURNAL`, with class `IsaacExecutionJournal` and the existing SQLite migration. `_journal_ready` probes its health method.
 - The operator previously reported a successful `/health` result with `status: configured` and `journal_ready: true`. Do not ask the operator to recreate these bindings without fresh evidence of a regression.
+- Exness API product eligibility is a separate gate: a configured Worker and valid-looking credentials do not prove that a Standard MetaTrader account is eligible for the Public Trader API. See the account/API product eligibility section below.
 - A ready journal is not evidence that the execution coordinator is connected to it end-to-end.
 
 ## Implemented safety components (not yet integrated)
@@ -48,11 +49,17 @@ The current backend intentionally exposes no order-placement, position-managemen
 8. `backend/cloudflare_journal.py` implements durable intent/event and risk-ledger operations. A journal class existing and passing its health probe does not by itself connect it to live execution orchestration.
 9. `exness_api/cloudflare_stream_client.py` provides a Cloudflare fetch-Upgrade/Pyodide callback transport with bounded reconnect and snapshot-reconciliation callbacks. Its injectable tests do not establish compatibility with the live Exness stream protocol.
 
+## Account/API product eligibility gate
+
+The Exness API Help Center states that Exness API access is for eligible Exness trading accounts and that standard MetaTrader accounts cannot connect to this API. Therefore, an Exness Standard MT4/MT5 account must not be assumed compatible with this Trader API integration. Before implementation can progress to broker operations, verify in Exness Key Management that the user's exact account is eligible for the Public Trader API and that its API key has the required scopes. If the account is a standard MetaTrader account that is not API-eligible, this integration cannot execute against it; do not attempt to work around that restriction or expose order routes. A supported account/API product or a separately verified MT5 integration would be required.
+
+The current adapter's REST open/close paths match the documented Trader API operation paths, but this is only protocol-level source inspection. The Exness API documents that mutations return an asynchronous ACK and that final results must be correlated through Server Events or operation status. The stream is not a durable event log; reconnect requires a new subscription and fresh snapshot reconciliation. These rules reinforce the requirement to keep execution disabled until the live Worker transport and full lifecycle are verified.
+
 ## Verified CI evidence
 
-The existing branch head before this assessment update was `64e30e2430f92929d96c0d69ba1b6422bf070ea8`. Existing workflow run #941, run ID `49517115182`, completed the Android build/test and Cloudflare Worker packaging/smoke jobs successfully.
+The existing branch head is `fda404488dfdbc31bcae3adb1ecc261f410d0872`. Existing workflow run #942, run ID `49523501627`, completed the Android build/test and Cloudflare Worker packaging/smoke jobs successfully on the approved branch using the existing `Build ISAAC APK` workflow (workflow ID `429425571`).
 
-The uploaded `ISAAC-APK` artifact was produced by that existing workflow. The CI run included Android strategy/risk and execution-safety tests, lint, unit tests, display instrumentation tests, APK packaging, and a Cloudflare Python Worker dry-run/workerd smoke test.
+The workflow uploaded the `ISAAC-APK` artifact (artifact ID `16871640997`, 14,053,651 bytes) and Android display-test and lint/unit-test reports. The CI run included Android strategy/risk and execution-safety tests, Exness signed read-only adapter tests, backend security tests, lint, unit tests, display instrumentation tests, APK packaging, and a Cloudflare Python Worker dry-run/workerd smoke test.
 
 This evidence establishes that the tested source built and the CI checks passed. It does **not** establish a production Cloudflare deployment test, live Exness authentication, actual DEMO account permissions, signed real-time streaming, order submission, broker fill, position-bound protection, or a complete trade lifecycle. CI test environments are not bundled into the APK.
 
