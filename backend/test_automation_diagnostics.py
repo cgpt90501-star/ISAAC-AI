@@ -40,9 +40,14 @@ class _MarketClient:
 class _TickStream:
     def __init__(self, client):
         self.closed = False
+        self.stream_kind = None
+        self.snapshot_ready = False
+        self.reconciliation_required = True
+        self.ready_for_strategy = False
 
     async def connect_ticks(self, instruments):
         assert instruments == ("EURUSD",)
+        self.stream_kind = "ticks"
 
     async def receive_strategy_quote(self, instrument, timeout_seconds):
         assert instrument == "EURUSD"
@@ -51,6 +56,26 @@ class _TickStream:
             "timestamp_ms": __import__("time").time_ns() // 1_000_000,
             "bid": 1.08000, "ask": 1.08010,
         }
+
+    async def connect_events(self, events):
+        assert events == ("transactions", "account_state")
+        self.stream_kind = "events"
+
+    async def receive_event(self, timeout_seconds):
+        return {
+            "event_type": "trading_state_snapshot",
+            "payload": {
+                "orders": [], "positions": [],
+                "account_state": {
+                    "balance": "100.00", "equity": "100.00", "used_margin": "0",
+                },
+            },
+        }
+
+    async def mark_reconciled(self, snapshot):
+        self.snapshot_ready = True
+        self.reconciliation_required = False
+        self.ready_for_strategy = True
 
     async def close(self):
         self.closed = True
@@ -71,11 +96,18 @@ class AutomationDiagnosticsTests(unittest.TestCase):
                     headers={"Authorization": f"Bearer {TOKEN}"},
                 )
 
+        class _Journal:
+            async def create_intent(self, *args):
+                return {"created": True}
+            async def append_event(self, event_id, *args):
+                return {"recorded": True, "event_id": event_id}
+
         with (
             patch.object(backend_module, "_load_config", return_value=config),
             patch.object(backend_module, "_read_only_client", return_value=_ReadClient()),
             patch.object(backend_module, "_market_data_client", return_value=_MarketClient()),
             patch.object(backend_module, "_journal_ready", return_value=True),
+            patch.object(backend_module, "_execution_journal", return_value=_Journal()),
             patch("exness_api.cloudflare_stream_client.CloudflareExnessStream", _TickStream),
         ):
             response = asyncio.run(request())
@@ -88,9 +120,11 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertTrue(result["signed_tick_probe_ready"])
         self.assertIsInstance(result["signed_tick_timestamp_ms"], int)
         self.assertTrue(result["durable_journal_ready"])
+        self.assertTrue(result["transaction_stream_reconciliation_ready"])
         self.assertFalse(result["order_execution_enabled"])
         self.assertFalse(result["automated_trading_enabled"])
-        self.assertIn("signed_tick_and_transaction_event_runtime_not_wired", result["blockers"])
+        self.assertNotIn("durable_transaction_stream_reconciliation_unavailable", result["blockers"])
+        self.assertIn("strategy_preflight_and_execution_coordinator_not_wired", result["blockers"])
         self.assertNotIn(TOKEN, response.text)
 
 
