@@ -41,7 +41,7 @@ class ExnessApiError(RuntimeError):
             details.append(f"upstream HTTP {self.http_status}")
         if self.broker_code is not None:
             details.append(f"Exness error code {self.broker_code}")
-        return f" ({', '.join(details})." if details else "."
+        return f" ({', '.join(details)})." if details else "."
 
 
 @dataclass(frozen=True)
