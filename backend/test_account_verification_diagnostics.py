@@ -40,7 +40,7 @@ class AccountVerificationDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_account_failure_has_safe_stage_detail(self):
         client = FakeClient(account_error=ExnessApiError("private upstream detail"))
-        with patch.object(backend_app, "_require_config", return_value=object()), patch.object(backend_app, "_read_only_client", return_value=client):
+        with patch.object(backend_app, "_require_config", return_value=SimpleNamespace(exness=SimpleNamespace(account_id="123456"))), patch.object(backend_app, "_read_only_client", return_value=client):
             with self.assertRaises(HTTPException) as caught:
                 await backend_app.verify_demo_account(make_request(), "Bearer test")
         self.assertEqual(caught.exception.status_code, 502)
@@ -49,7 +49,7 @@ class AccountVerificationDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_demo_verification_remains_read_only(self):
         client = FakeClient()
-        with patch.object(backend_app, "_require_config", return_value=object()), patch.object(backend_app, "_read_only_client", return_value=client):
+        with patch.object(backend_app, "_require_config", return_value=SimpleNamespace(exness=SimpleNamespace(account_id="123456"))), patch.object(backend_app, "_read_only_client", return_value=client):
             result = await backend_app.verify_demo_account(make_request(), "Bearer test")
         self.assertTrue(result["account_verified"])
         self.assertEqual(result["account_mode"], "DEMO")
