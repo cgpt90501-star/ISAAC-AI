@@ -8,6 +8,10 @@
     "python_process_pth_files"
   ],
   "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
   "durable_objects": {
     "bindings": [
       {
