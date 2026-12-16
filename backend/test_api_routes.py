@@ -15,6 +15,9 @@ TOKEN = "unit-test-backend-token-with-at-least-32-characters"
 
 
 class _FakeAccountClient:
+    async def discover_access_point(self):
+        return "https://access-point.example"
+
     async def read_account(self):
         return {"account_id": "123456789", "is_demo": True, "currency": "USD"}
 
