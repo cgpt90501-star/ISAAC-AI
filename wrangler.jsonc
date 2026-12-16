@@ -9,6 +9,9 @@
   ],
   "workers_dev": true,
   "keep_vars": true,
+  "vars": {
+    "EXN_DISCOVERY_BASE_URL": "https://api.exness-api.com"
+  },
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
