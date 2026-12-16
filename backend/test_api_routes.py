@@ -108,10 +108,16 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         headers = {"Authorization": f"Bearer {TOKEN}"}
 
         class NonDemo:
+            async def discover_access_point(self):
+                return "https://access-point.example"
+
             async def read_account(self):
                 return {"account_id": "123456789", "is_demo": False}
 
         class UnknownMode:
+            async def discover_access_point(self):
+                return "https://access-point.example"
+
             async def read_account(self):
                 return {"account_id": "123456789"}
 
