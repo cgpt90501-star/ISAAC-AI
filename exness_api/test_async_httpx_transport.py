@@ -62,7 +62,7 @@ class AsyncHttpxTransportTests(unittest.TestCase):
     def test_non_2xx_status_is_sanitized(self):
         async def scenario():
             _FakeAsyncClient.response = _FakeResponse(
-                302, b"must-not-appear-in-error"
+                401, b'{"code":1001,"error_message":"private upstream detail"}'
             )
             with patch.object(httpx, "AsyncClient", _FakeAsyncClient):
                 with self.assertRaises(ExnessApiError) as raised:
@@ -70,8 +70,10 @@ class AsyncHttpxTransportTests(unittest.TestCase):
                         "GET", "https://account.example/path",
                         {"EXN-SIGN": "secret"}, None, 2.0
                     )
-            self.assertIn("HTTP 302", str(raised.exception))
-            self.assertNotIn("must-not-appear", str(raised.exception))
+            self.assertIn("HTTP 401", str(raised.exception))
+            self.assertEqual(raised.exception.http_status, 401)
+            self.assertEqual(raised.exception.broker_code, 1001)
+            self.assertNotIn("private upstream detail", str(raised.exception))
             self.assertNotIn("secret", str(raised.exception))
 
         asyncio.run(scenario())
