@@ -588,23 +588,25 @@ async def verify_demo_account(
     # without exposing request URLs, credentials, or signatures.
     try:
         await client.discover_access_point()
-    except ExnessApiError:
+    except ExnessApiError as exc:
         raise HTTPException(
             status_code=502,
             detail=(
                 "Exness access-point discovery failed. Check the configured "
-                "discovery Gateway and API-key access for this DEMO account."
+                "discovery Gateway and API-key access for this DEMO account"
+                + exc.diagnostic_suffix()
             ),
         ) from None
 
     try:
         account = await client.read_account()
-    except ExnessApiError:
+    except ExnessApiError as exc:
         raise HTTPException(
             status_code=502,
             detail=(
                 "Exness account retrieval failed after access-point discovery. "
-                "Check the API key's account-read permission and DEMO account access."
+                "Check the API key's account-read permission and DEMO account access"
+                + exc.diagnostic_suffix()
             ),
         ) from None
 
