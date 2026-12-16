@@ -47,6 +47,18 @@ class AccountVerificationDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("account retrieval failed after access-point discovery", caught.exception.detail)
         self.assertNotIn("private upstream detail", caught.exception.detail)
 
+
+    async def test_discovery_failure_exposes_only_safe_numeric_upstream_metadata(self):
+        client = FakeClient(discovery_error=ExnessApiError(
+            "private upstream detail", http_status=401, broker_code=1001
+        ))
+        with patch.object(backend_app, "_require_config", return_value=SimpleNamespace(exness=SimpleNamespace(account_id="123456"))), patch.object(backend_app, "_read_only_client", return_value=client):
+            with self.assertRaises(HTTPException) as caught:
+                await backend_app.verify_demo_account(make_request(), "Bearer test")
+        self.assertIn("upstream HTTP 401", caught.exception.detail)
+        self.assertIn("Exness error code 1001", caught.exception.detail)
+        self.assertNotIn("private upstream detail", caught.exception.detail)
+
     async def test_demo_verification_remains_read_only(self):
         client = FakeClient()
         with patch.object(backend_app, "_require_config", return_value=SimpleNamespace(exness=SimpleNamespace(account_id="123456"))), patch.object(backend_app, "_read_only_client", return_value=client):
