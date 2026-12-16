@@ -582,12 +582,30 @@ async def verify_demo_account(
 ):
     """Read broker account identity and DEMO mode; this endpoint never trades."""
     config = _require_config(request, authorization)
+    client = _read_only_client(config)
+
+    # Separate discovery from account retrieval so failures can be diagnosed
+    # without exposing request URLs, credentials, or signatures.
     try:
-        account = await _read_only_client(config).read_account()
+        await client.discover_access_point()
     except ExnessApiError:
         raise HTTPException(
             status_code=502,
-            detail="Exness account verification is unavailable.",
+            detail=(
+                "Exness access-point discovery failed. Check the configured "
+                "discovery Gateway and API-key access for this DEMO account."
+            ),
+        ) from None
+
+    try:
+        account = await client.read_account()
+    except ExnessApiError:
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "Exness account retrieval failed after access-point discovery. "
+                "Check the API key's account-read permission and DEMO account access."
+            ),
         ) from None
 
     if (not isinstance(account, dict)
