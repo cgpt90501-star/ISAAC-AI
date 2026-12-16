@@ -17,6 +17,18 @@ from exness_api.read_only_client import (
 )
 from exness_api.webcrypto_signing import async_signed_get_headers
 
+def _safe_broker_error_code(raw: bytes) -> int | None:
+    """Extract only Exness numeric error code; never surface response text."""
+    try:
+        value = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(value, dict):
+        return None
+    code = value.get("code")
+    return code if isinstance(code, int) and not isinstance(code, bool) else None
+
+
 AsyncTransport = Callable[
     [str, str, dict[str, str], bytes | None, float], Awaitable[bytes]
 ]
@@ -48,8 +60,11 @@ async def _https_transport(
                 options["body"] = body
             response = await worker_fetch(url, **options)
             if response.status < 200 or response.status >= 300:
+                error_body = await response.text()
                 raise ExnessApiError(
-                    f"Exness request failed with HTTP {response.status}."
+                    f"Exness request failed with HTTP {response.status}.",
+                    http_status=response.status,
+                    broker_code=_safe_broker_error_code(error_body.encode("utf-8")),
                 )
             raw_buffer = await response.arrayBuffer()
             return bytes(Uint8Array.new(raw_buffer).to_py())
@@ -74,7 +89,9 @@ async def _https_transport(
             response = await client.request(method, url, headers=headers, content=body)
             if response.status_code < 200 or response.status_code >= 300:
                 raise ExnessApiError(
-                    f"Exness request failed with HTTP {response.status_code}."
+                    f"Exness request failed with HTTP {response.status_code}.",
+                    http_status=response.status_code,
+                    broker_code=_safe_broker_error_code(response.content),
                 )
             return response.content
     except ExnessApiError:
