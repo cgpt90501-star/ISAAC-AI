@@ -23,7 +23,25 @@ Transport = Callable[[str, str, dict[str, str], bytes | None, float], bytes]
 
 
 class ExnessApiError(RuntimeError):
-    """Sanitized API/transport failure; never includes credentials or signatures."""
+    """Sanitized API/transport failure with safe upstream diagnostic metadata."""
+
+    def __init__(self, message: str, *, http_status: int | None = None,
+                 broker_code: int | None = None):
+        super().__init__(message)
+        self.http_status = http_status
+        self.broker_code = (
+            broker_code if isinstance(broker_code, int)
+            and not isinstance(broker_code, bool) else None
+        )
+
+    def diagnostic_suffix(self) -> str:
+        """Return numeric upstream metadata only, never raw broker response text."""
+        details = []
+        if self.http_status is not None:
+            details.append(f"upstream HTTP {self.http_status}")
+        if self.broker_code is not None:
+            details.append(f"Exness error code {self.broker_code}")
+        return f" ({', '.join(details})." if details else "."
 
 
 @dataclass(frozen=True)
