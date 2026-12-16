@@ -44,6 +44,8 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Provide a real JSON implementation in local JVM tests; Android SDK JSON stubs throw RuntimeException.
+    testImplementation("org.json:json:20240303")
 
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
