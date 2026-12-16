@@ -1,6 +1,7 @@
 """Regression tests for safe Exness account-verification diagnostics."""
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 from fastapi import HTTPException, Request
 import backend.app as backend_app
@@ -30,7 +31,7 @@ def make_request():
 class AccountVerificationDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
     async def test_discovery_failure_has_safe_stage_detail(self):
         client = FakeClient(discovery_error=ExnessApiError("private upstream detail"))
-        with patch.object(backend_app, "_require_config", return_value=object()), patch.object(backend_app, "_read_only_client", return_value=client):
+        with patch.object(backend_app, "_require_config", return_value=SimpleNamespace(exness=SimpleNamespace(account_id="123456"))), patch.object(backend_app, "_read_only_client", return_value=client):
             with self.assertRaises(HTTPException) as caught:
                 await backend_app.verify_demo_account(make_request(), "Bearer test")
         self.assertEqual(caught.exception.status_code, 502)
