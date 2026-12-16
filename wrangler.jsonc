@@ -10,7 +10,7 @@
   "workers_dev": true,
   "keep_vars": true,
   "vars": {
-    "EXN_DISCOVERY_BASE_URL": "https://api.exness-api.com"
+    "EXN_DISCOVERY_BASE_URL": "https://api.exness.com"
   },
   "observability": {
     "enabled": true,
