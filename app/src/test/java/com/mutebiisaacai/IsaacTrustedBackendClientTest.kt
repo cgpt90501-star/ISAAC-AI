@@ -5,6 +5,7 @@ import org.junit.Assert.assertThrows
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.json.JSONArray
+import java.io.IOException
 import org.junit.Test
 
 class IsaacTrustedBackendClientTest {
@@ -90,7 +91,7 @@ class IsaacTrustedBackendClientTest {
         with(IsaacTrustedBackendClient) {
             assertEquals(1.1, flat.toCandles().single().open, 0.000001)
             assertEquals(1.2, nestedBid.toCandles().single().close, 0.000001)
-            assertThrows(IllegalStateException::class.java) { askOnly.toCandles() }
+            assertThrows(IOException::class.java) { askOnly.toCandles() }
         }
     }
 
