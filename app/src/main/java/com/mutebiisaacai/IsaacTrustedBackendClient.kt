@@ -226,20 +226,25 @@ class IsaacTrustedBackendClient(
             .retryOnConnectionFailure(false)
             .build()
 
-        private fun JSONArray.toCandles(): List<BrokerCandle> = buildList {
+        internal fun JSONArray.toCandles(): List<BrokerCandle> = buildList {
             for (index in 0 until length()) {
                 val item = optJSONObject(index)
                     ?: throw IOException("Broker candle record is malformed.")
-                // Exness bid/ask candles contain nested price objects. This client
-                // requests bid explicitly and refuses an unlabelled or missing bid side.
-                val bid = item.optJSONObject("bid")
-                    ?: throw IOException("Verified bid candle data is unavailable.")
+                // The backend requests bid-only data. Exness may return either
+                // flat OHLC fields for a single price side or nested bid/ask fields.
+                // Prefer bid when present; never silently accept ask-only data.
+                val prices = item.optJSONObject("bid") ?: run {
+                    if (item.has("ask")) {
+                        throw IOException("Verified bid candle data is unavailable.")
+                    }
+                    item
+                }
                 val candle = BrokerCandle(
                     time = item.optString("time"),
-                    open = bid.optDouble("open", Double.NaN),
-                    high = bid.optDouble("high", Double.NaN),
-                    low = bid.optDouble("low", Double.NaN),
-                    close = bid.optDouble("close", Double.NaN),
+                    open = prices.optDouble("open", Double.NaN),
+                    high = prices.optDouble("high", Double.NaN),
+                    low = prices.optDouble("low", Double.NaN),
+                    close = prices.optDouble("close", Double.NaN),
                     volume = item.optDouble("volume", Double.NaN)
                 )
                 require(candle.isValid()) { "Broker candle values failed validation." }

@@ -30,7 +30,10 @@ private val ConnectionRed = Color(0xFFFF263C)
 private val ConnectionMuted = Color(0xFFB7C9DF)
 
 @Composable
-internal fun IsaacTradingConnectionPanel() {
+internal fun IsaacTradingConnectionPanel(
+    timeframe: String = "M15",
+    onReadOnlyVerified: (String, List<BrokerCandle>) -> Unit = { _, _ -> }
+) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val vault = remember(context) { IsaacBackendTokenVault(context) }
@@ -68,15 +71,28 @@ internal fun IsaacTradingConnectionPanel() {
                         if (safeDemo) {
                             val utcFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
                             val from = utcFormat.format(Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)))
-                            val candles = client.readCandles("M15", from, 20)
-                            market = "Verified " + candles.size + " EURUSD M15 candles"
-                            val diagnostics = client.readAutomationDiagnostics()
-                            automation = if (diagnostics.automatedTradingEnabled) "AUTOMATION ENABLED" else "NOT ENABLED · SAFE"
-                            blockers = if (diagnostics.blockers.isEmpty()) "No reported blockers" else diagnostics.blockers.joinToString(", ")
-                            status = "Authenticated backend and signed DEMO market data verified. Execution remains locked unless separately authorized."
+                            val candles = client.readCandles(timeframe, from, 20)
+                            market = "Verified " + candles.size + " EURUSD " + timeframe + " candles"
+                            onReadOnlyVerified(timeframe, candles)
+                            // Diagnostics are a separate, more expensive probe. A
+                            // diagnostics failure must not erase successful signed
+                            // account and candle verification.
+                            try {
+                                val diagnostics = client.readAutomationDiagnostics()
+                                automation = if (diagnostics.automatedTradingEnabled) "AUTOMATION ENABLED" else "NOT ENABLED · SAFE"
+                                blockers = if (diagnostics.blockers.isEmpty()) "No reported blockers" else diagnostics.blockers.joinToString(", ")
+                            } catch (diagnosticError: Exception) {
+                                automation = "Diagnostics unavailable"
+                                blockers = diagnosticError.message?.take(140) ?: "Diagnostics request failed"
+                            }
+                            status = "Authenticated backend and signed DEMO market data verified. Execution remains locked."
                         } else { market = "Not connected"; status = "DEMO verification failed. Trading remains locked." }
                     }
-                } catch (_: Exception) { account = "Not verified"; market = "Not connected"; status = "Connection failed. Check Cloudflare configuration and network; no order was sent." }
+                } catch (error: Exception) {
+                    account = "Not verified"
+                    market = "Not connected"
+                    status = error.message?.take(160) ?: "Read-only connection failed; no order was sent."
+                }
                 finally { busy = false }
             }
         }) { Text(if (busy) "CHECKING…" else "TEST READ-ONLY CONNECTION", fontSize = 9.sp) }

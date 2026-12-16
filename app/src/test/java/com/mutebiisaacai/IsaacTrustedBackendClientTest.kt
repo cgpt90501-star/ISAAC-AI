@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Test
 
 class IsaacTrustedBackendClientTest {
@@ -63,6 +64,36 @@ class IsaacTrustedBackendClientTest {
             valid.copy(volume = -1.0).isValid()
         )
     }
+
+    @Test
+    fun candleParserAcceptsFlatBidOnlyAndNestedBidFormatsButRejectsAskOnly() {
+        val flat = JSONArray().put(JSONObject().apply {
+            put("time", "2026-12-13T10:00:00Z")
+            put("open", 1.1); put("high", 1.2); put("low", 1.0)
+            put("close", 1.15); put("volume", 10)
+        })
+        val nestedBid = JSONArray().put(JSONObject().apply {
+            put("time", "2026-12-13T10:15:00Z")
+            put("bid", JSONObject().apply {
+                put("open", 1.15); put("high", 1.25); put("low", 1.05); put("close", 1.2)
+            })
+            put("volume", 12)
+        })
+        val askOnly = JSONArray().put(JSONObject().apply {
+            put("time", "2026-12-13T10:30:00Z")
+            put("ask", JSONObject().apply {
+                put("open", 1.2); put("high", 1.3); put("low", 1.1); put("close", 1.25)
+            })
+            put("volume", 12)
+        })
+
+        with(IsaacTrustedBackendClient) {
+            assertEquals(1.1, flat.toCandles().single().open, 0.000001)
+            assertEquals(1.2, nestedBid.toCandles().single().close, 0.000001)
+            assertThrows(IllegalStateException::class.java) { askOnly.toCandles() }
+        }
+    }
+
     @Test
     fun demoOrderSubmissionRequiresExplicitOperatorConfirmation() {
         val client = IsaacTrustedBackendClient(bearerToken = "a".repeat(40))

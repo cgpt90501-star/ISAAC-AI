@@ -44,12 +44,14 @@ private val AiMuted = Color(0xFFB7C9DF)
 @Composable
 fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var selectedTab by remember { mutableStateOf("HOME") }
-    var timeframe by remember { mutableStateOf("H1") }
+    var timeframe by remember { mutableStateOf("M15") }
     var emergencyLock by remember { mutableStateOf(true) }
     var robotState by remember { mutableStateOf("STOPPED") }
     var robotMessage by remember { mutableStateOf("Broker feed not connected · trading locked") }
-    val apiConnected = false
-    val chartCandles: List<IsaacChartCandle> = emptyList()
+    var apiConnected by remember { mutableStateOf(false) }
+    var marketFeedStatus by remember { mutableStateOf("Not connected") }
+    var verifiedChartTimeframe by remember { mutableStateOf<String?>(null) }
+    var chartCandles by remember { mutableStateOf<List<IsaacChartCandle>>(emptyList()) }
     val tabs = listOf("HOME", "MARKETS", "STRATEGY", "HISTORY", "SETTINGS")
     val dashboardScrollState = rememberScrollState()
 
@@ -121,7 +123,15 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                                 Modifier.weight(1f).clip(RoundedCornerShape(5.dp))
                                     .background(if (active) AiBlue.copy(alpha = .35f) else AiPanelAlt)
                                     .border(1.dp, if (active) AiCyan else AiBlue.copy(alpha = .45f), RoundedCornerShape(5.dp))
-                                    .clickable { if (frame != "⌁") timeframe = frame else selectedTab = "MARKETS" }
+                                    .clickable {
+                                        if (frame != "⌁") {
+                                            timeframe = frame
+                                            if (verifiedChartTimeframe != frame) {
+                                                chartCandles = emptyList()
+                                                marketFeedStatus = "Reconnect to load verified $frame candles"
+                                            }
+                                        } else selectedTab = "MARKETS"
+                                    }
                                     .testTag("isaac-timeframe-$frame").padding(vertical = 5.dp),
                                 contentAlignment = Alignment.Center
                             ) { Text(frame, color = if (active) Color.White else AiMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold) }
@@ -152,7 +162,10 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         if (chartCandles.isEmpty()) {
                             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("EURUSD CANDLE CHART", color = AiCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text("Waiting for verified market feed", Modifier.testTag("isaac-chart-status"), color = AiMuted, fontSize = 7.sp)
+                                Text(
+                                    if (apiConnected) "Verified account · $marketFeedStatus" else "Waiting for verified market feed",
+                                    Modifier.testTag("isaac-chart-status"), color = AiMuted, fontSize = 7.sp
+                                )
                             }
                         } else {
                             Text("$timeframe · VERIFIED CLOSED CANDLES", Modifier.align(Alignment.TopStart).padding(5.dp), color = AiGreen, fontSize = 7.sp)
@@ -275,7 +288,26 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             }
 
             if (selectedTab != "HOME") {
-                if (selectedTab == "SETTINGS") IsaacTradingConnectionPanel() else TradingTabContent(selectedTab)
+                if (selectedTab == "SETTINGS") {
+                    IsaacTradingConnectionPanel(
+                        timeframe = timeframe,
+                        onReadOnlyVerified = { verifiedTimeframe, candles ->
+                            apiConnected = true
+                            verifiedChartTimeframe = verifiedTimeframe
+                            chartCandles = candles.mapIndexed { index, candle ->
+                                IsaacChartCandle(
+                                    time = index + 1L,
+                                    open = candle.open,
+                                    high = candle.high,
+                                    low = candle.low,
+                                    close = candle.close
+                                )
+                            }
+                            marketFeedStatus = "Verified ${candles.size} EURUSD $verifiedTimeframe candles"
+                            robotMessage = "Signed DEMO feed verified · order execution remains disabled"
+                        }
+                    )
+                } else TradingTabContent(selectedTab, apiConnected, marketFeedStatus)
             }
 
             Text(robotMessage, Modifier.fillMaxWidth().testTag("isaac-robot-status"), color = AiMuted, fontSize = 8.sp)
@@ -315,15 +347,18 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
 
 
 @Composable
-private fun TradingTabContent(selectedTab: String) {
+private fun TradingTabContent(selectedTab: String, apiConnected: Boolean, marketFeedStatus: String) {
     Column(Modifier.fillMaxWidth().testTag("isaac-tab-page-$selectedTab"), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         when (selectedTab) {
             "MARKETS" -> {
                 NeonPanel(Modifier.fillMaxWidth()) {
                     Text("MARKETS · EURUSD", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("MARKET DATA: NOT CONNECTED", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    InfoLine("Live bid / ask", "Unavailable")
-                    InfoLine("Verified candle history", "Unavailable")
+                    Text(
+                        if (apiConnected) "CONNECTED · SIGNED READ-ONLY" else "MARKET DATA: NOT CONNECTED",
+                        color = if (apiConnected) AiGreen else AiGold,
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold
+                    )
+                    InfoLine("Verified candle history", if (apiConnected) marketFeedStatus else "Unavailable")
                     InfoLine("Spread", "Unavailable")
                     InfoLine("Selected chart timeframe", "Displayed on Home")
                     Text("No chart prices or candles are fabricated. New entries remain blocked until a fresh, authenticated Exness feed is verified.", color = AiMuted, fontSize = 10.sp)
