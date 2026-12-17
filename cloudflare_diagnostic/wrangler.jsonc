@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "isaac-exness-diagnostic",
+  "name": "isaac-exness-diagnostics",
   "main": "worker.py",
   "compatibility_date": "2026-12-17",
   "compatibility_flags": [
