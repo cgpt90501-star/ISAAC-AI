@@ -217,3 +217,8 @@ jobs:
 
       - name: Smoke-test local Cloudflare workerd runtime without secrets
         run: uv run python backend/cloudflare_runtime_smoke.py
+      - name: Build isolated Exness diagnostics Worker without deploying
+        run: |
+          cd cloudflare_diagnostic
+          uv sync --all-groups
+          uv run pywrangler deploy --dry-run
