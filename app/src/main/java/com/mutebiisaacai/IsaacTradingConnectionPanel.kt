@@ -43,6 +43,8 @@ internal fun IsaacTradingConnectionPanel(
     var busy by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Keep the established settings section title for existing navigation and UI tests.
+        Text("CONNECTION & SECURITY", color = ConnectionGold, fontSize = 12.sp)
         Text("ISAAC EXNESS DIAGNOSTIC · READ ONLY", color = ConnectionCyan, fontSize = 12.sp)
         Text(
             "This separate app connects only to the new diagnostic Worker. It cannot place, edit, or close trades. Exness API credentials stay in Cloudflare.",
