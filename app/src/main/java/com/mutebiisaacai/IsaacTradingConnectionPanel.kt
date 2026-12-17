@@ -71,7 +71,7 @@ internal fun IsaacTradingConnectionPanel(
                         if (safeDemo) {
                             val utcFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
                             val from = utcFormat.format(Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)))
-                            val candles = client.readCandles(timeframe, from, 20)
+                            val candles = client.readCandles(timeframe, from, 5)
                             market = "Verified " + candles.size + " EURUSD " + timeframe + " candles"
                             onReadOnlyVerified(timeframe, candles)
                             // Diagnostics are a separate, more expensive probe. A
