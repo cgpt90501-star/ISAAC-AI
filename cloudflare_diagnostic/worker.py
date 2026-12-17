@@ -273,33 +273,52 @@ class Default(WorkerEntrypoint):
 
         if path != "/diagnose":
             try:
+                # Configuration and capability reporting must not trigger extra
+                # signed broker reads. Keep the actual account probe dedicated.
+                if path == "/v1/status":
+                    configured = bool(
+                        _env_text(self.env, "EXN_API_KEY")
+                        and _env_text(self.env, "EXN_PRIVATE_KEY")
+                        and _env_text(self.env, "ISAAC_DIAGNOSTIC_TOKEN")
+                    )
+                    demo_binding = bool(re.fullmatch(
+                        r"[1-9][0-9]{0,19}", _env_text(self.env, "EXN_ACCOUNT_ID")
+                    ))
+                    return Response.json({
+                        "backend_configured": configured,
+                        "demo_account_binding_configured": demo_binding,
+                        "broker_connected": False,
+                        "market_data_ready": False,
+                        "automated_trading_enabled": False,
+                        "account_mode": "NOT_VERIFIED",
+                        "reason": "Backend configuration is present. Signed DEMO verification is performed by the dedicated account endpoint; execution remains disabled."
+                    })
+                if path == "/v1/automation/diagnostics":
+                    return Response.json({
+                        "account_mode": "NOT_VERIFIED_BY_THIS_PROBE",
+                        "broker_demo_account_verified": False,
+                        "broker_snapshot_ready": False,
+                        "eurusd_instrument_ready": False,
+                        "signed_tick_probe_ready": False,
+                        "strategy_context_ready": False,
+                        "durable_journal_ready": False,
+                        "transaction_stream_reconciliation_ready": False,
+                        "trusted_execution_runtime_ready": False,
+                        "persistent_position_monitor_scheduler_ready": False,
+                        "order_execution_enabled": False,
+                        "automated_trading_enabled": False,
+                        "blockers": [
+                            "This endpoint reports capability readiness only; DEMO account verification is performed separately.",
+                            "Broker snapshot, signed tick checks, strategy context, durable journal, transaction reconciliation, trusted execution runtime and persistent scheduler are unavailable in this diagnostics Worker."
+                        ],
+                        "source": "ISAAC_EXNESS_DIAGNOSTICS_READ_ONLY"
+                    })
+
                 api_key, private_text, account_id, access_origin, account = await _verified_account(self.env)
                 if path == "/v1/account/verification":
                     return Response.json({
                         "account_verified": True, "account_mode": "DEMO",
                         "source": "EXNESS_SIGNED_READ_ONLY", "order_execution_enabled": False
-                    })
-                if path == "/v1/status":
-                    return Response.json({
-                        "backend_configured": True, "demo_account_binding_configured": True,
-                        "broker_connected": True, "market_data_ready": False,
-                        "automated_trading_enabled": False, "account_mode": "DEMO",
-                        "reason": "Signed Exness DEMO account verified. Market feed is checked separately; execution is disabled."
-                    })
-                if path == "/v1/automation/diagnostics":
-                    return Response.json({
-                        "account_mode": "DEMO", "broker_demo_account_verified": True,
-                        "broker_snapshot_ready": False, "eurusd_instrument_ready": False,
-                        "signed_tick_probe_ready": False, "strategy_context_ready": False,
-                        "durable_journal_ready": False, "transaction_stream_reconciliation_ready": False,
-                        "trusted_execution_runtime_ready": False,
-                        "persistent_position_monitor_scheduler_ready": False,
-                        "order_execution_enabled": False, "automated_trading_enabled": False,
-                        "blockers": [
-                            "Broker snapshot and signed tick checks are not implemented in this diagnostics Worker.",
-                            "Strategy context, durable journal, transaction reconciliation, trusted execution runtime and persistent scheduler are unavailable."
-                        ],
-                        "source": "ISAAC_EXNESS_DIAGNOSTICS_READ_ONLY"
                     })
                 if path == "/v1/market-data/candles":
                     query = parse_qs(urlsplit(request.url).query, keep_blank_values=True)
@@ -312,7 +331,7 @@ class Default(WorkerEntrypoint):
                     if instrument != "EURUSD" or timeframe not in allowed_frames or price_type != "bid":
                         return Response.json({"error": "Only EURUSD bid candles for M5, M15, H1 or H4 are supported."}, status=400)
                     if (not re.fullmatch(r"[1-9][0-9]{0,2}", count_text)
-                            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*(?:Z|[+]00:00)", from_time)):
+                            or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+]00:00)", from_time)):
                         return Response.json({"error": "Candle query parameters are invalid."}, status=400)
                     count = int(count_text)
                     limits_path = f"/v1/configuration/accounts/{account_id}/limits"
