@@ -200,7 +200,7 @@ class IsaacTrustedBackendClient(
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/"
+        const val DEFAULT_BASE_URL = "https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/"
         val ALLOWED_TIMEFRAMES = setOf("M5", "M15", "H1", "H4")
 
         internal fun requireSecureBackendUrl(value: String): HttpUrl {
