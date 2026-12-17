@@ -12,7 +12,7 @@ import hmac
 import json
 import re
 import time
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit, parse_qs
 
 from workers import Response, WorkerEntrypoint, fetch as worker_fetch
 from js import Uint8Array, crypto
@@ -164,6 +164,76 @@ async def _get_json(url: str, headers: dict[str, str]):
     return (obj if isinstance(obj, dict) else None), status, None
 
 
+async def _signed_json(api_key: str, private_text: str, host: str, path: str):
+    headers, _ = await _signed_headers(api_key, private_text, path)
+    return await _get_json(host + path, headers)
+
+
+async def _verified_account(env):
+    api_key = _env_text(env, "EXN_API_KEY")
+    private_text = _env_text(env, "EXN_PRIVATE_KEY")
+    account_id = _env_text(env, "EXN_ACCOUNT_ID")
+    gateway = _origin(_env_text(env, "EXN_DISCOVERY_BASE_URL") or "https://api.exness.com")
+    if (not api_key or not private_text or
+            not re.fullmatch(r"[1-9][0-9]{0,19}", account_id)):
+        raise ValueError("Exness Worker configuration is incomplete.")
+    discovery_path = "/v1/trading/access-point?" + urlencode({"account_id": account_id})
+    discovered, status, _ = await _signed_json(api_key, private_text, gateway, discovery_path)
+    if status < 200 or status >= 300 or not isinstance(discovered, dict):
+        raise RuntimeError("Signed Exness access-point discovery failed.")
+    if str(discovered.get("account_id", "")) != account_id:
+        raise RuntimeError("Exness discovery account ID did not match.")
+    access_point = discovered.get("access_point")
+    access_origin = _origin(access_point) if isinstance(access_point, str) else ""
+    if not access_origin:
+        raise RuntimeError("Exness returned an invalid access point.")
+    account_path = f"/v1/configuration/accounts/{account_id}/account"
+    account, status, _ = await _signed_json(api_key, private_text, access_origin, account_path)
+    if status < 200 or status >= 300 or not isinstance(account, dict):
+        raise RuntimeError("Signed Exness account read failed.")
+    if str(account.get("account_id", "")) != account_id or account.get("is_demo") is not True:
+        raise RuntimeError("The configured Exness account is not the matching DEMO account.")
+    return api_key, private_text, account_id, access_origin, account
+
+
+def _candle_limit(value):
+    if isinstance(value, dict):
+        path = value.get("path")
+        limits = value.get("limits")
+        if (isinstance(path, str) and path.rstrip("/").endswith("/candles")
+                and isinstance(limits, dict)):
+            maximum = limits.get("max_candles_per_request")
+            if isinstance(maximum, int) and not isinstance(maximum, bool) and maximum > 0:
+                return maximum
+        for child in value.values():
+            found = _candle_limit(child)
+            if found is not None:
+                return found
+    elif isinstance(value, list):
+        for child in value:
+            found = _candle_limit(child)
+            if found is not None:
+                return found
+    return None
+
+
+def _valid_candle(candle):
+    if not isinstance(candle, dict) or not isinstance(candle.get("time"), str):
+        return False
+    side = candle.get("bid", candle)
+    if not isinstance(side, dict):
+        return False
+    values = [side.get(k) for k in ("open", "high", "low", "close")]
+    if any(not isinstance(v, (int, float)) or isinstance(v, bool)
+           or not (0 < float(v) < float("inf")) for v in values):
+        return False
+    opened, high, low, closed = values
+    volume = candle.get("volume")
+    return (high >= max(opened, closed, low) and low <= min(opened, closed, high)
+            and isinstance(volume, (int, float)) and not isinstance(volume, bool)
+            and 0 <= volume < float("inf"))
+
+
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
         path = urlsplit(request.url).path
@@ -176,7 +246,11 @@ class Default(WorkerEntrypoint):
                 "mode": "READ_ONLY_DEMO_DIAGNOSTICS",
                 "production_worker_modified": False,
             })
-        if path != "/diagnose":
+        allowed_paths = {
+            "/diagnose", "/v1/status", "/v1/account/verification",
+            "/v1/market-data/candles", "/v1/automation/diagnostics",
+        }
+        if path not in allowed_paths:
             return Response("Not Found", status=404)
 
         expected_token = _env_text(self.env, "ISAAC_DIAGNOSTIC_TOKEN")
@@ -186,6 +260,82 @@ class Default(WorkerEntrypoint):
         supplied_token = supplied[7:].strip()
         if not hmac.compare_digest(expected_token, supplied_token):
             return Response("Unauthorized", status=401)
+
+        if path != "/diagnose":
+            try:
+                api_key, private_text, account_id, access_origin, account = await _verified_account(self.env)
+                if path == "/v1/account/verification":
+                    return Response.json({
+                        "account_verified": True, "account_mode": "DEMO",
+                        "source": "EXNESS_SIGNED_READ_ONLY", "order_execution_enabled": False
+                    })
+                if path == "/v1/status":
+                    return Response.json({
+                        "backend_configured": True, "demo_account_binding_configured": True,
+                        "broker_connected": True, "market_data_ready": False,
+                        "automated_trading_enabled": False, "account_mode": "DEMO",
+                        "reason": "Signed Exness DEMO account verified. Market feed is checked separately; execution is disabled."
+                    })
+                if path == "/v1/automation/diagnostics":
+                    return Response.json({
+                        "account_mode": "DEMO", "broker_demo_account_verified": True,
+                        "broker_snapshot_ready": False, "eurusd_instrument_ready": False,
+                        "signed_tick_probe_ready": False, "strategy_context_ready": False,
+                        "durable_journal_ready": False, "transaction_stream_reconciliation_ready": False,
+                        "trusted_execution_runtime_ready": False,
+                        "persistent_position_monitor_scheduler_ready": False,
+                        "order_execution_enabled": False, "automated_trading_enabled": False,
+                        "blockers": [
+                            "Broker snapshot and signed tick checks are not implemented in this diagnostics Worker.",
+                            "Strategy context, durable journal, transaction reconciliation, trusted execution runtime and persistent scheduler are unavailable."
+                        ],
+                        "source": "ISAAC_EXNESS_DIAGNOSTICS_READ_ONLY"
+                    })
+                if path == "/v1/market-data/candles":
+                    query = parse_qs(urlsplit(request.url).query, keep_blank_values=True)
+                    instrument = query.get("instrument", [""])[0]
+                    timeframe = query.get("timeframe", [""])[0]
+                    from_time = query.get("from_time", [""])[0]
+                    count_text = query.get("count", [""])[0]
+                    price_type = query.get("price_type", [""])[0]
+                    allowed_frames = {"M5", "M15", "H1", "H4"}
+                    if instrument != "EURUSD" or timeframe not in allowed_frames or price_type != "bid":
+                        return Response.json({"error": "Only EURUSD bid candles for M5, M15, H1 or H4 are supported."}, status=400)
+                    if (not re.fullmatch(r"[1-9][0-9]{0,2}", count_text)
+                            or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+]00:00)", from_time)):
+                        return Response.json({"error": "Candle query parameters are invalid."}, status=400)
+                    count = int(count_text)
+                    limits_path = f"/v1/configuration/accounts/{account_id}/limits"
+                    limits, limits_status, _ = await _signed_json(api_key, private_text, access_origin, limits_path)
+                    maximum = _candle_limit(limits) if limits_status == 200 else None
+                    if maximum is None or count > maximum:
+                        return Response.json({"error": "Current Exness candle request limit is unavailable or exceeded."}, status=503)
+                    exness_query = urlencode({
+                        "instrument": instrument, "timeframe": timeframe,
+                        "from": from_time, "count": str(count), "price_type": "bid"
+                    })
+                    candle_path = f"/v1/market-data/accounts/{account_id}/candles?{exness_query}"
+                    result, candle_status, _ = await _signed_json(api_key, private_text, access_origin, candle_path)
+                    candles = result.get("candles") if isinstance(result, dict) else None
+                    if candle_status != 200 or not isinstance(candles, list) or not candles:
+                        return Response.json({"error": "Exness did not return verified candle history."}, status=502)
+                    previous = ""
+                    for candle in candles:
+                        stamp = candle.get("time", "") if isinstance(candle, dict) else ""
+                        if not _valid_candle(candle) or stamp <= previous:
+                            return Response.json({"error": "Exness candle data failed validation."}, status=502)
+                        previous = stamp
+                    if len(candles) > count:
+                        return Response.json({"error": "Exness returned more candles than requested."}, status=502)
+                    return Response.json({
+                        "source": "EXNESS_SIGNED_READ_ONLY", "instrument": "EURUSD",
+                        "timeframe": timeframe, "candles": candles,
+                        "order_execution_enabled": False
+                    })
+            except Exception as exc:
+                safe_message = str(exc)
+                safe_message = re.sub(r"[^A-Za-z0-9 _-]", "", safe_message)[:150]
+                return Response.json({"error": safe_message or "Read-only Exness request failed."}, status=502)
 
         api_key = _env_text(self.env, "EXN_API_KEY")
         private_text = _env_text(self.env, "EXN_PRIVATE_KEY")
