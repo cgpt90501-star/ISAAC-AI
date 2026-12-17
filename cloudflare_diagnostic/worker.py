@@ -145,6 +145,16 @@ def _safe_error_code(body: str):
         return None
 
 
+class ExnessUpstreamError(RuntimeError):
+    """Safe metadata for a failed upstream Exness HTTP request."""
+
+    def __init__(self, stage: str, status: int, error_code):
+        super().__init__("Exness upstream request failed.")
+        self.stage = stage
+        self.status = status
+        self.error_code = error_code
+
+
 async def _get_json(url: str, headers: dict[str, str]):
     response = await worker_fetch(
         url,
@@ -178,9 +188,9 @@ async def _verified_account(env):
             not re.fullmatch(r"[1-9][0-9]{0,19}", account_id)):
         raise ValueError("Exness Worker configuration is incomplete.")
     discovery_path = "/v1/trading/access-point?" + urlencode({"account_id": account_id})
-    discovered, status, _ = await _signed_json(api_key, private_text, gateway, discovery_path)
+    discovered, status, discovery_code = await _signed_json(api_key, private_text, gateway, discovery_path)
     if status < 200 or status >= 300 or not isinstance(discovered, dict):
-        raise RuntimeError("Signed Exness access-point discovery failed.")
+        raise ExnessUpstreamError("discovery", status, discovery_code)
     if str(discovered.get("account_id", "")) != account_id:
         raise RuntimeError("Exness discovery account ID did not match.")
     access_point = discovered.get("access_point")
@@ -188,9 +198,9 @@ async def _verified_account(env):
     if not access_origin:
         raise RuntimeError("Exness returned an invalid access point.")
     account_path = f"/v1/configuration/accounts/{account_id}/account"
-    account, status, _ = await _signed_json(api_key, private_text, access_origin, account_path)
+    account, status, account_code = await _signed_json(api_key, private_text, access_origin, account_path)
     if status < 200 or status >= 300 or not isinstance(account, dict):
-        raise RuntimeError("Signed Exness account read failed.")
+        raise ExnessUpstreamError("account_read", status, account_code)
     if str(account.get("account_id", "")) != account_id or account.get("is_demo") is not True:
         raise RuntimeError("The configured Exness account is not the matching DEMO account.")
     return api_key, private_text, account_id, access_origin, account
@@ -332,6 +342,13 @@ class Default(WorkerEntrypoint):
                         "timeframe": timeframe, "candles": candles,
                         "order_execution_enabled": False
                     })
+            except ExnessUpstreamError as exc:
+                return Response.json({
+                    "error": "Exness upstream request failed.",
+                    "stage": exc.stage,
+                    "upstream_http_status": exc.status,
+                    "exness_error_code": exc.error_code,
+                }, status=502)
             except Exception as exc:
                 safe_message = str(exc)
                 safe_message = re.sub(r"[^A-Za-z0-9 _-]", "", safe_message)[:150]
