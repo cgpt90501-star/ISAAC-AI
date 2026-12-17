@@ -42,7 +42,7 @@ def _key_material(value: str) -> tuple[bytes, bytes | None]:
     body = value.removeprefix("-----BEGIN PRIVATE KEY-----").removesuffix(
         "-----END PRIVATE KEY-----"
     )
-    der = base64.b64decode(re.sub(r"\\s+", "", body), validate=True)
+    der = base64.b64decode(re.sub(r"\s+", "", body), validate=True)
     if len(der) != len(_PKCS8_ED25519_PREFIX) + 32 or not der.startswith(
         _PKCS8_ED25519_PREFIX
     ):
