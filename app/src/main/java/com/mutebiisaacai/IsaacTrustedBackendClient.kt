@@ -14,7 +14,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Authenticated, read-only client for ISAAC's trusted backend.
+ * Authenticated client for ISAAC's trusted backend. Reads are non-mutating; DEMO submission requires explicit operator confirmation and backend authorization.
  *
  * The bearer token is supplied at runtime and is never written to disk, logged,
  * placed in a URL, or packaged as a BuildConfig constant. Exness signing keys
@@ -200,7 +200,7 @@ class IsaacTrustedBackendClient(
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/"
+        const val DEFAULT_BASE_URL = "https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/"
         val ALLOWED_TIMEFRAMES = setOf("M5", "M15", "H1", "H4")
 
         internal fun requireSecureBackendUrl(value: String): HttpUrl {

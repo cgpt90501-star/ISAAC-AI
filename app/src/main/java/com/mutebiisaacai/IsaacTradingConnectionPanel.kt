@@ -44,13 +44,14 @@ internal fun IsaacTradingConnectionPanel(
     var market by remember { mutableStateOf("Not connected") }
     var automation by remember { mutableStateOf("Not checked") }
     var blockers by remember { mutableStateOf("Not checked") }
+    var readiness by remember { mutableStateOf("Not checked") }
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("CONNECTION & SECURITY", color = ConnectionCyan, fontSize = 12.sp)
         Text("Generate a private phone-to-backend pairing token. It is encrypted with Android Keystore. Never enter your Exness private signing key in this app.", color = ConnectionMuted, fontSize = 9.sp)
-        OutlinedTextField(value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Worker pairing token") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
+        OutlinedTextField(value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Trusted backend bearer token") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(enabled = !busy, onClick = { try { token = vault.generateAndSaveToken(); status = "Pairing token generated and saved. Copy it into this Worker’s Cloudflare secret ISAAC_DIAGNOSTIC_TOKEN." } catch (_: Exception) { status = "Secure token generation failed on this device." } }) { Text("GENERATE TOKEN", fontSize = 9.sp) }
+            Button(enabled = !busy, onClick = { try { token = vault.generateAndSaveToken(); status = "Backend token generated and saved. Copy it into the original trusted backend Worker’s Cloudflare secret ISAAC_BACKEND_BEARER_TOKEN." } catch (_: Exception) { status = "Secure token generation failed on this device." } }) { Text("GENERATE TOKEN", fontSize = 9.sp) }
             Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace) && !busy, onClick = { try { vault.save(token); status = "Pairing token encrypted and saved on this phone." } catch (_: Exception) { status = "Token format invalid or secure storage unavailable." } }) { Text("SAVE SECURELY", fontSize = 9.sp) }
         }
         Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace), onClick = { clipboard.setText(AnnotatedString(token)); status = "Pairing token copied. Treat it like a password." }) { Text("COPY TOKEN", fontSize = 9.sp) }
@@ -79,18 +80,33 @@ internal fun IsaacTradingConnectionPanel(
                             // account and candle verification.
                             try {
                                 val diagnostics = client.readAutomationDiagnostics()
-                                automation = if (diagnostics.automatedTradingEnabled) "AUTOMATION ENABLED" else "NOT ENABLED · SAFE"
+                                automation = if (diagnostics.automatedTradingEnabled && diagnostics.orderExecutionEnabled) "AUTOMATION ENABLED" else "NOT ENABLED · SAFE"
+                                readiness = listOf(
+                                    "DEMO ${if (diagnostics.demoAccountVerified) "verified" else "blocked"}",
+                                    "snapshot ${if (diagnostics.brokerSnapshotReady) "ready" else "not ready"}",
+                                    "EURUSD ${if (diagnostics.eurusdInstrumentReady) "ready" else "not ready"}",
+                                    "signed tick ${if (diagnostics.signedTickReady) "ready" else "not ready"}",
+                                    "strategy ${if (diagnostics.strategyContextReady) "ready" else "not ready"}",
+                                    "journal ${if (diagnostics.durableJournalReady) "ready" else "not ready"}",
+                                    "reconciliation ${if (diagnostics.transactionReconciliationReady) "ready" else "not ready"}",
+                                    "runtime ${if (diagnostics.executionRuntimeReady) "ready" else "not ready"}",
+                                    "monitor ${if (diagnostics.monitorSchedulerReady) "ready" else "not ready"}",
+                                    "orders ${if (diagnostics.orderExecutionEnabled) "enabled" else "DISABLED"}"
+                                ).joinToString(" · ")
                                 blockers = if (diagnostics.blockers.isEmpty()) "No reported blockers" else diagnostics.blockers.joinToString(", ")
                             } catch (diagnosticError: Exception) {
-                                automation = "Diagnostics unavailable"
+                                automation = "Diagnostics unavailable · SAFE"
+                                readiness = "Live readiness checks unavailable; execution remains locked."
                                 blockers = diagnosticError.message?.take(140) ?: "Diagnostics request failed"
                             }
-                            status = "Authenticated Exness diagnostics Worker and signed DEMO market data verified. Execution remains locked."
+                            status = "Authenticated trusted backend and signed DEMO market data verified. Execution remains locked."
                         } else { market = "Not connected"; status = "DEMO verification failed. Trading remains locked." }
                     }
                 } catch (error: Exception) {
                     account = "Not verified"
                     market = "Not connected"
+                    automation = "NOT ENABLED · SAFE"
+                    readiness = "Connection failed; execution remains locked."
                     status = error.message?.take(160) ?: "Read-only connection failed; no order was sent."
                 }
                 finally { busy = false }
@@ -100,6 +116,7 @@ internal fun IsaacTradingConnectionPanel(
         Text("Exness account: $account", color = ConnectionGold, fontSize = 9.sp)
         Text("EURUSD market feed: $market", color = ConnectionMuted, fontSize = 9.sp)
         Text("Automation readiness: $automation", color = ConnectionGold, fontSize = 9.sp)
+        Text("Live automation checks: $readiness", color = ConnectionMuted, fontSize = 8.sp)
         Text("Outstanding checks: $blockers", color = ConnectionMuted, fontSize = 8.sp)
         Text("Order permission", color = ConnectionMuted, fontSize = 9.sp)
         Text("DISABLED", color = ConnectionRed, fontSize = 10.sp)

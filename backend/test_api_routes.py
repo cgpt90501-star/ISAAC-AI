@@ -89,6 +89,28 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         self.assertEqual(payload["account_mode"], "DEMO_ONLY")
         self.assertNotIn(TOKEN, valid.text)
 
+    def test_demo_order_route_is_disabled_by_default_and_sends_no_order(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        payload = {
+            "intent_id": "safe-test-0001",
+            "idempotency_key": "safe-test-idem-0001",
+            "plan": {"allowed": True, "symbol": "EURUSD", "account_mode": "DEMO"},
+            "requested_volume": "0.01",
+            "entry_price": "1.10000",
+            "deviation": "2",
+        }
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(backend_module, "_request_environment", return_value={}),
+        ):
+            response = self.request(
+                "POST", "/v1/demo/positions/open",
+                headers=headers, json=payload,
+            )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("no broker order was sent", response.json()["detail"].lower())
+
     def test_account_verification_requires_broker_confirmed_demo_identity(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
         with (
