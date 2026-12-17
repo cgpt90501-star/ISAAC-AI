@@ -88,7 +88,7 @@ async def _sign_and_self_verify(private_text: str, payload: bytes) -> tuple[byte
     return signature, "passed"
 
 
-def _signed_get_headers(api_key: str, private_text: str, path: str) -> tuple[dict[str, str], str]:
+def _signed_get_headers(api_key: str, private_text: str, path: str) -> tuple[dict[str, str], bytes]:
     timestamp = int(time.time() * 1000)
     payload = json.dumps(
         {
@@ -180,7 +180,7 @@ class Default(WorkerEntrypoint):
             return Response("Not Found", status=404)
 
         expected_token = _env_text(self.env, "ISAAC_DIAGNOSTIC_TOKEN")
-        supplied = request.headers.get("Authorization", "")
+        supplied = request.headers.get("Authorization") or ""
         if not expected_token or not supplied.startswith("Bearer "):
             return Response("Unauthorized", status=401)
         supplied_token = supplied[7:].strip()
