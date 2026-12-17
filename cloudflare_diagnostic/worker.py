@@ -331,7 +331,7 @@ class Default(WorkerEntrypoint):
                     if instrument != "EURUSD" or timeframe not in allowed_frames or price_type != "bid":
                         return Response.json({"error": "Only EURUSD bid candles for M5, M15, H1 or H4 are supported."}, status=400)
                     if (not re.fullmatch(r"[1-9][0-9]{0,2}", count_text)
-                            or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+]00:00)", from_time)):
+                            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*(?:Z|[+]00:00)", from_time)):
                         return Response.json({"error": "Candle query parameters are invalid."}, status=400)
                     count = int(count_text)
                     limits_path = f"/v1/configuration/accounts/{account_id}/limits"
