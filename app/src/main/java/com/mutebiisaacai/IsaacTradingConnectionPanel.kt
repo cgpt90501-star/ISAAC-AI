@@ -18,14 +18,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 
 private val ConnectionCyan = Color(0xFF24C8FF)
 private val ConnectionGold = Color(0xFFFFD33D)
 private val ConnectionRed = Color(0xFFFF263C)
-private val ConnectionGreen = Color(0xFF16F36B)
 private val ConnectionMuted = Color(0xFFB7C9DF)
 
-@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun IsaacTradingConnectionPanel(
     timeframe: String = "M15",
@@ -33,116 +36,86 @@ internal fun IsaacTradingConnectionPanel(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val vault = remember(context) { IsaacDiagnosticTokenVault(context) }
+    val vault = remember(context) { IsaacBackendTokenVault(context) }
     val scope = rememberCoroutineScope()
     var token by remember { mutableStateOf(vault.read().orEmpty()) }
-    var status by remember { mutableStateOf("Diagnostic connection has not been tested.") }
-    var report by remember { mutableStateOf("No account diagnostic has been run.") }
-    var healthVerified by remember { mutableStateOf(false) }
-    var demoVerified by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Pairing has not been tested.") }
+    var account by remember { mutableStateOf("Not verified") }
+    var market by remember { mutableStateOf("Not connected") }
+    var automation by remember { mutableStateOf("Not checked") }
+    var blockers by remember { mutableStateOf("Not checked") }
     var busy by remember { mutableStateOf(false) }
-
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Keep the established settings section title for existing navigation and UI tests.
-        Text("CONNECTION & SECURITY", color = ConnectionGold, fontSize = 12.sp)
-        Text("ISAAC EXNESS DIAGNOSTIC · READ ONLY", color = ConnectionCyan, fontSize = 12.sp)
-        Text(
-            "This separate app connects only to the new diagnostic Worker. It cannot place, edit, or close trades. Exness API credentials stay in Cloudflare.",
-            color = ConnectionMuted, fontSize = 9.sp
-        )
-        Text("Diagnostic Worker", color = ConnectionGold, fontSize = 9.sp)
-        Text(IsaacDiagnosticWorkerClient.DEFAULT_BASE_URL, color = ConnectionMuted, fontSize = 8.sp)
-        Text("Cloudflare token secret: ISAAC_DIAGNOSTIC_TOKEN", color = ConnectionGold, fontSize = 9.sp)
-        OutlinedTextField(
-            value = token,
-            onValueChange = { token = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Diagnostic bearer token") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
-        )
+        Text("CONNECTION & SECURITY", color = ConnectionCyan, fontSize = 12.sp)
+        Text("Generate a private phone-to-backend pairing token. It is encrypted with Android Keystore. Never enter your Exness private signing key in this app.", color = ConnectionMuted, fontSize = 9.sp)
+        OutlinedTextField(value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Backend pairing token") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(enabled = !busy, onClick = {
-                try {
-                    token = vault.generateAndSaveToken()
-                    status = "New diagnostic token generated and encrypted on this phone. Update the Cloudflare secret to match."
-                    demoVerified = false
-                } catch (_: Exception) {
-                    status = "Secure token generation failed on this device."
-                }
-            }) { Text("GENERATE TOKEN", fontSize = 9.sp) }
-            Button(enabled = !busy && IsaacDiagnosticTokenVault.isValidToken(token), onClick = {
-                try {
-                    vault.save(token)
-                    status = "Diagnostic token saved securely on this phone."
-                } catch (_: Exception) {
-                    status = "Token invalid or secure storage unavailable."
-                }
-            }) { Text("SAVE TOKEN", fontSize = 9.sp) }
+            Button(enabled = !busy, onClick = { try { token = vault.generateAndSaveToken(); status = "Pairing token generated and saved. Copy it into Cloudflare secret ISAAC_BACKEND_BEARER_TOKEN." } catch (_: Exception) { status = "Secure token generation failed on this device." } }) { Text("GENERATE TOKEN", fontSize = 9.sp) }
+            Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace) && !busy, onClick = { try { vault.save(token); status = "Pairing token encrypted and saved on this phone." } catch (_: Exception) { status = "Token format invalid or secure storage unavailable." } }) { Text("SAVE SECURELY", fontSize = 9.sp) }
         }
-        Button(
-            enabled = !busy && IsaacDiagnosticTokenVault.isValidToken(token),
-            onClick = {
-                clipboard.setText(AnnotatedString(token))
-                status = "Token copied. Paste it only into the Cloudflare secret ISAAC_DIAGNOSTIC_TOKEN."
-            }
-        ) { Text("COPY TOKEN FOR CLOUDFLARE", fontSize = 9.sp) }
-
-        Button(enabled = !busy, onClick = {
+        Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace), onClick = { clipboard.setText(AnnotatedString(token)); status = "Pairing token copied. Treat it like a password." }) { Text("COPY TOKEN", fontSize = 9.sp) }
+        Button(enabled = !busy && vault.hasToken(), onClick = {
             scope.launch {
                 busy = true
-                healthVerified = false
-                status = "Checking the diagnostic Worker…"
+                status = "Checking authenticated backend…"
                 try {
-                    val health = IsaacDiagnosticWorkerClient().checkHealth()
-                    healthVerified = health.identityVerified
-                    status = health.message
-                } catch (error: Exception) {
-                    status = error.message?.take(160) ?: "Worker health check failed."
-                } finally {
-                    busy = false
-                }
-            }
-        }) { Text(if (busy) "CHECKING…" else "CHECK WORKER", fontSize = 9.sp) }
-
-        Button(
-            enabled = !busy && healthVerified && IsaacDiagnosticTokenVault.isValidToken(token),
-            onClick = {
-                scope.launch {
-                    busy = true
-                    demoVerified = false
-                    status = "Running signed, read-only DEMO diagnostics…"
-                    try {
-                        vault.save(token)
-                        val result = IsaacDiagnosticWorkerClient(bearerToken = vault.read()).diagnose()
-                        demoVerified = IsaacDiagnosticWorkerClient.isVerifiedDemoReport(result)
-                        report = result.toString(2)
-                        status = if (demoVerified) {
-                            "ALL CHECKS PASSED · DEMO account confirmed · no trading actions available."
-                        } else {
-                            "Diagnostic completed, but DEMO verification did not pass. Treat the account as NOT VERIFIED."
-                        }
-                    } catch (error: Exception) {
-                        status = error.message?.take(180) ?: "Read-only diagnostic failed."
-                    } finally {
-                        busy = false
+                    val savedToken = vault.read() ?: throw IllegalStateException("No saved token.")
+                    val client = IsaacTrustedBackendClient(bearerToken = savedToken)
+                    val backend = client.readStatus()
+                    if (!backend.backendConfigured || !backend.demoBindingConfigured) {
+                        account = "Backend configuration incomplete"; market = "Not connected"; status = backend.reason
+                    } else {
+                        val verified = client.verifyDemoAccount()
+                        val safeDemo = verified.verified && verified.demo && verified.source == "EXNESS_SIGNED_READ_ONLY" && !verified.orderExecutionEnabled
+                        account = if (safeDemo) "Verified DEMO · read-only" else "NOT VERIFIED · LOCKED"
+                        if (safeDemo) {
+                            val utcFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                            val from = utcFormat.format(Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)))
+                            val candles = client.readCandles(timeframe, from, 20)
+                            market = "Verified " + candles.size + " EURUSD " + timeframe + " candles"
+                            onReadOnlyVerified(timeframe, candles)
+                            // Diagnostics are a separate, more expensive probe. A
+                            // diagnostics failure must not erase successful signed
+                            // account and candle verification.
+                            try {
+                                val diagnostics = client.readAutomationDiagnostics()
+                                automation = if (diagnostics.automatedTradingEnabled) "AUTOMATION ENABLED" else "NOT ENABLED · SAFE"
+                                blockers = if (diagnostics.blockers.isEmpty()) "No reported blockers" else diagnostics.blockers.joinToString(", ")
+                            } catch (diagnosticError: Exception) {
+                                automation = "Diagnostics unavailable"
+                                blockers = diagnosticError.message?.take(140) ?: "Diagnostics request failed"
+                            }
+                            status = "Authenticated backend and signed DEMO market data verified. Execution remains locked."
+                        } else { market = "Not connected"; status = "DEMO verification failed. Trading remains locked." }
                     }
+                } catch (error: Exception) {
+                    account = "Not verified"
+                    market = "Not connected"
+                    status = error.message?.take(160) ?: "Read-only connection failed; no order was sent."
                 }
+                finally { busy = false }
             }
-        ) { Text("RUN READ-ONLY DEMO DIAGNOSTIC", fontSize = 9.sp) }
+        }) { Text(if (busy) "CHECKING…" else "TEST READ-ONLY CONNECTION", fontSize = 9.sp) }
+        Text("Backend: $status", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Exness account: $account", color = ConnectionGold, fontSize = 9.sp)
+        Text("EURUSD market feed: $market", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Automation readiness: $automation", color = ConnectionGold, fontSize = 9.sp)
+        Text("Outstanding checks: $blockers", color = ConnectionMuted, fontSize = 8.sp)
+        Text("Order permission", color = ConnectionMuted, fontSize = 9.sp)
+        Text("DISABLED", color = ConnectionRed, fontSize = 10.sp)
+        Text("Development mode: DEMO ONLY", color = ConnectionMuted, fontSize = 9.sp)
 
-        Text("Worker status: $status", color = ConnectionMuted, fontSize = 9.sp)
-        Text(
-            if (healthVerified) "WORKER IDENTITY VERIFIED" else "WORKER NOT VERIFIED",
-            color = if (healthVerified) ConnectionGreen else ConnectionGold, fontSize = 9.sp
-        )
-        Text(
-            if (demoVerified) "DEMO ACCOUNT VERIFIED · READ ONLY" else "DEMO ACCOUNT NOT VERIFIED",
-            color = if (demoVerified) ConnectionGreen else ConnectionRed, fontSize = 9.sp
-        )
-        Text("DIAGNOSTIC REPORT", color = ConnectionGold, fontSize = 10.sp)
-        Text(report, color = ConnectionMuted, fontSize = 8.sp)
-        Text("ORDER EXECUTION: DISABLED", color = ConnectionRed, fontSize = 10.sp)
-        Text("No order, position, market-data, or account-modification endpoint is called by this app.", color = ConnectionMuted, fontSize = 8.sp)
+        Text("ACCOUNT PROTECTION POLICY", color = ConnectionGold, fontSize = 11.sp)
+        Text("Risk per trade", color = ConnectionMuted, fontSize = 9.sp)
+        Text("1% maximum", color = ConnectionGold, fontSize = 9.sp)
+        Text("Maximum open positions: 2", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Maximum trades per day: 3", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Daily loss stop: −3%", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Daily profit stop: +4%", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Weekly loss stop: −6%", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Consecutive-loss stop: 4 losses", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Martingale / grid: OFF", color = ConnectionMuted, fontSize = 9.sp)
+
+        Text("Exness API key and private signing key belong in Cloudflare secrets only—not here, GitHub, or ChatGPT.", color = ConnectionMuted, fontSize = 9.sp)
     }
 }
