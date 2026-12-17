@@ -10,6 +10,16 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+private fun createDiagnosticHttpClient(): OkHttpClient =
+    OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .retryOnConnectionFailure(false)
+        .build()
+
 /**
  * Client for the isolated ISAAC Exness Diagnostic Worker.
  * It performs GET requests only: /health and authenticated /diagnose.
@@ -18,7 +28,7 @@ import java.util.concurrent.TimeUnit
 class IsaacDiagnosticWorkerClient(
     baseUrl: String = DEFAULT_BASE_URL,
     private val bearerToken: String? = null,
-    private val http: OkHttpClient = defaultHttpClient()
+    private val http: OkHttpClient = createDiagnosticHttpClient()
 ) {
     private val root: HttpUrl = requireSecureDiagnosticUrl(baseUrl)
 
@@ -98,14 +108,6 @@ class IsaacDiagnosticWorkerClient(
         }
     }
 
-    private fun defaultHttpClient() = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .callTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
-        .build()
 }
 
 data class WorkerHealth(
