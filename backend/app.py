@@ -762,3 +762,9 @@ async def read_candles(
             status_code=502,
             detail="Exness candle data is unavailable.",
         ) from None
+
+
+# Persistent authenticated automation intent controls. These controls only
+# record operator intent; they never authorize or submit broker orders.
+from backend.automation_control import router as automation_control_router
+app.include_router(automation_control_router)
