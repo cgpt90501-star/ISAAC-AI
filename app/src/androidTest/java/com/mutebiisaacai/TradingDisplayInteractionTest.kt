@@ -42,11 +42,13 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("Emergency lock active").assertIsDisplayed()
 
         composeRule.onNodeWithTag("isaac-monitor-pause").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("isaac-monitor-stop").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("isaac-emergency-lock").performScrollTo().performClick()
         composeRule.onNodeWithTag("isaac-monitor-start").performClick()
         composeRule.onNodeWithTag("isaac-robot-status").performScrollTo()
-        composeRule.onNodeWithText("Cannot start: verified feed unavailable").assertIsDisplayed()
+        composeRule.onNodeWithText("Cannot request start: DEMO connection not verified").assertIsDisplayed()
     }
 
 
@@ -55,7 +57,7 @@ class TradingDisplayInteractionTest {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-monitor-pause").performClick()
         composeRule.onNodeWithTag("isaac-robot-status").performScrollTo()
-        composeRule.onNodeWithText("Cannot pause: monitoring is not running").assertIsDisplayed()
+        composeRule.onNodeWithText("Save the diagnostics token in Settings first.").assertIsDisplayed()
     }
 
     @Test
@@ -104,7 +106,7 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Order permission").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-HOME").performClick()
-        composeRule.onNodeWithText("MONITOR CONTROLS · LOCAL").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("AUTOMATION CONTROL · DEMO").performScrollTo().assertIsDisplayed()
     }
 
     @Test
