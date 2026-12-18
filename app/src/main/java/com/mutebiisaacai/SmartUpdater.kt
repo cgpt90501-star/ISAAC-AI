@@ -1,6 +1,8 @@
 package com.mutebi.isaacai
 
 import android.app.DownloadManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,6 +22,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import android.Manifest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -94,6 +99,49 @@ private suspend fun fetchSmartRelease(): SmartRelease = withContext(Dispatchers.
             apkUrl = selected.getString("browser_download_url"),
             apkSize = selected.optLong("size", 0L)
         )
+    }
+}
+
+
+internal suspend fun smartUpdaterDailyCheck(context: Context) {
+    val prefs = context.getSharedPreferences("isaac_smart_updater", Context.MODE_PRIVATE)
+    val now = System.currentTimeMillis()
+    val last = prefs.getLong("last_silent_check_ms", 0L)
+    if (now - last < 24L * 60L * 60L * 1000L) return
+    prefs.edit().putLong("last_silent_check_ms", now).apply()
+    try {
+        val latest = fetchSmartRelease()
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+        @Suppress("DEPRECATION")
+        val currentCode = installed.versionCode
+        if (latest.versionCode <= currentCode) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel("isaac_smart_updates", "ISAAC updates", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+        }
+        val openApp = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        val pending = openApp?.let {
+            android.app.PendingIntent.getActivity(
+                context, 6104, it,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
+            )
+        }
+        val notification = NotificationCompat.Builder(context, "isaac_smart_updates")
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("ISAAC update available")
+            .setContentText("Version ${latest.versionName} is ready. Open Smart Updater to review it.")
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        manager.notify(6104, notification)
+    } catch (_: Exception) {
+        // Update checks are best-effort and must never interrupt app startup.
     }
 }
 
