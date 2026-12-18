@@ -8,13 +8,27 @@ base = os.environ.get("ISAAC_DIFF_BASE", "")
 head = os.environ.get("ISAAC_DIFF_HEAD", "HEAD")
 subject = os.environ.get("ISAAC_COMMIT_SUBJECT", "")
 
-if not base or set(base) == {"0"}:
-    print("No prior commit is available for this push; protected-file diff check skipped.")
-    sys.exit(0)
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True).strip()
 
-changed = subprocess.check_output(
-    ["git", "diff", "--name-only", f"{base}...{head}"], text=True
-).splitlines()
+# Push events provide the previous SHA; pull requests provide the target base.
+# Manual runs have neither, so compare against the current commit's parent.
+if not base or set(base) == {"0"}:
+    try:
+        base = git("rev-parse", f"{head}^")
+    except subprocess.CalledProcessError:
+        # First commit in a repository: compare against the empty Git tree.
+        base = git("hash-object", "-t", "tree", "/dev/null")
+
+# Checkout defaults to a shallow clone. Fetch the exact comparison commit so
+# the guard can inspect the full requested range instead of failing open.
+subprocess.run(
+    ["git", "fetch", "--no-tags", "--depth=1", "origin", base],
+    check=True,
+    stdout=subprocess.DEVNULL,
+)
+
+changed = git("diff", "--name-only", base, head).splitlines()
 
 protected_exact = {
     "app/src/main/java/com/mutebiisaacai/MainActivity.kt",
@@ -26,8 +40,17 @@ protected_exact = {
     "app/src/main/java/com/mutebiisaacai/IsaacBackendTokenVault.kt",
     "app/src/main/java/com/mutebiisaacai/IsaacDiagnosticTokenVault.kt",
 }
-protected_prefixes = ("strategy/", "execution/", "exness_api/", "backend/", "cloudflare_diagnostic/")
-touched = [p for p in changed if p in protected_exact or p.startswith(protected_prefixes)]
+protected_prefixes = (
+    "strategy/",
+    "execution/",
+    "exness_api/",
+    "backend/",
+    "cloudflare_diagnostic/",
+)
+touched = [
+    path for path in changed
+    if path in protected_exact or path.startswith(protected_prefixes)
+]
 
 if touched and "[APP-SYSTEMS-UNLOCK-APPROVED]" not in subject:
     print("BLOCKED: locked ISAAC system files changed without explicit user unlock approval:")
