@@ -221,6 +221,7 @@ fun IsaacApp() {
     var showDeviceCare by remember { mutableStateOf(false) }
     var showWorkspaceMenu by remember { mutableStateOf(false) }
     var showUpdatesPage by remember { mutableStateOf(false) }
+    var showSmartUpdater by remember { mutableStateOf(false) }
     var workingSpaceResponseMode by remember { mutableStateOf(false) }
 
     // Optional full-screen launcher mode within the existing Working Space.
@@ -3998,7 +3999,7 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     BackHandler(
-        enabled = showIphoneLauncher || showDeviceCare || showWorkspaceSettings || showUpdatesPage || workspace != "HOME"
+        enabled = showIphoneLauncher || showDeviceCare || showWorkspaceSettings || showUpdatesPage || showSmartUpdater || workspace != "HOME"
     ) {
         if (showIphoneLauncher) {
             showIphoneLauncher = false
@@ -4008,6 +4009,8 @@ fun IsaacApp() {
             showWorkspaceSettings = true
         } else if (showWorkspaceSettings) {
             showWorkspaceSettings = false
+        } else if (showSmartUpdater) {
+            showSmartUpdater = false
         } else if (showUpdatesPage) {
             showUpdatesPage = false
         } else {
@@ -4644,6 +4647,7 @@ fun IsaacApp() {
                         DropdownMenuItem(text = { Text("Message Reader", color = Color.White) }, onClick = { showWorkspaceMenu = false; workspace = "MESSAGE_READER" })
                         DropdownMenuItem(text = { Text("Working Space settings", color = Color.White) }, onClick = { showWorkspaceMenu = false; showWorkspaceSettings = true })
                         DropdownMenuItem(text = { Text("Updates and news", color = Color.White) }, onClick = { showWorkspaceMenu = false; showUpdatesPage = true })
+                        DropdownMenuItem(text = { Text("Smart Updater", color = Gold) }, onClick = { showWorkspaceMenu = false; showSmartUpdater = true })
                         DropdownMenuItem(text = { Text("Home workspace", color = Color.White) }, onClick = { showWorkspaceMenu = false; workspace = "HOME" })
                     }
                 }
@@ -5076,6 +5080,10 @@ fun IsaacApp() {
 
     if (showUpdatesPage) {
         UpdatesNewsPage(dataSaver = workspaceDataSaver || advancedWorkspaceSettings["ws_pause_refresh"] == true, refreshInterval = workspaceRefreshInterval, keepOpen = workspaceKeepUpdatesOpen, browserZoom = advancedWorkspaceSettings["ws_browser_zoom"] != false, imagePreview = advancedWorkspaceSettings["ws_image_preview"] != false, mediaFit = advancedWorkspaceSettings["ws_media_fit"] != false, onBack = { showUpdatesPage = false })
+    }
+
+    if (showSmartUpdater) {
+        SmartUpdaterScreen(onBack = { showSmartUpdater = false })
     }
 
     // Dialog is drawn over the current screen; it does not replace the workspace.
