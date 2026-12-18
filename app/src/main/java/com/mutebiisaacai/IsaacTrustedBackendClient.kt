@@ -74,6 +74,35 @@ class IsaacTrustedBackendClient(
         )
     }
 
+    /** Read persistent operator intent; this never authorizes broker execution. */
+    suspend fun readAutomationControl(): AutomationControlState = withContext(Dispatchers.IO) {
+        val json = get("v1/automation/control")
+        AutomationControlState(
+            state = json.optString("state", "PAUSED"),
+            revision = json.optInt("revision", 0),
+            executionEnabled = json.optBoolean("execution_enabled", false),
+            orderSubmissionEnabled = json.optBoolean("order_submission_enabled", false),
+            source = json.optString("source", "UNKNOWN")
+        )
+    }
+
+    /** Persist START_REQUESTED or PAUSED. Start is intent only, never an order switch. */
+    suspend fun setAutomationControl(action: String): AutomationControlState = withContext(Dispatchers.IO) {
+        require(action == "start" || action == "pause") { "Unsupported automation control action." }
+        val response = postJson("v1/automation/control", JSONObject().put("action", action))
+        AutomationControlState(
+            state = response.optString("state", "PAUSED"),
+            revision = response.optInt("revision", 0),
+            executionEnabled = response.optBoolean("execution_enabled", false),
+            orderSubmissionEnabled = response.optBoolean("order_submission_enabled", false),
+            source = response.optString("source", "UNKNOWN")
+        ).also {
+            require(!it.executionEnabled && !it.orderSubmissionEnabled) {
+                "Backend returned an unsafe automation control state."
+            }
+        }
+    }
+
     /** Explicitly operator-confirmed DEMO request; never called automatically. */
     suspend fun submitDemoPosition(
         request: DemoPositionRequest,
@@ -262,6 +291,14 @@ data class DemoPositionRequest(
     val requestedVolume: String,
     val entryPrice: String,
     val deviation: String
+)
+
+data class AutomationControlState(
+    val state: String,
+    val revision: Int,
+    val executionEnabled: Boolean,
+    val orderSubmissionEnabled: Boolean,
+    val source: String
 )
 
 data class AutomationDiagnostics(

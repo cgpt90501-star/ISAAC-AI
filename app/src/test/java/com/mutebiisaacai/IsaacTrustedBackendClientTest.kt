@@ -53,6 +53,14 @@ class IsaacTrustedBackendClientTest {
     }
 
     @Test
+    fun automationControlActionsAreRestrictedToStartAndPause() {
+        val client = IsaacTrustedBackendClient(bearerToken = "a".repeat(40))
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { client.setAutomationControl("execute") }
+        }
+    }
+
+    @Test
     fun candleValidationRejectsInvalidPricesAndVolume() {
         val valid = BrokerCandle("2026-12-13T10:00:00Z", 1.1, 1.2, 1.0, 1.15, 10.0)
         assertEquals(true, valid.isValid())

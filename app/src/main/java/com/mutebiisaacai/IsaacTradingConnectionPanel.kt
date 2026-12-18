@@ -44,6 +44,8 @@ internal fun IsaacTradingConnectionPanel(
     var market by remember { mutableStateOf("Not connected") }
     var automation by remember { mutableStateOf("Not checked") }
     var blockers by remember { mutableStateOf("Not checked") }
+    var automationControl by remember { mutableStateOf("PAUSED · not loaded") }
+    var demoVerified by remember { mutableStateOf(false) }
     var readiness by remember { mutableStateOf("Not checked") }
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,10 +101,18 @@ internal fun IsaacTradingConnectionPanel(
                                 readiness = "Live readiness checks unavailable; execution remains locked."
                                 blockers = diagnosticError.message?.take(140) ?: "Diagnostics request failed"
                             }
+                            demoVerified = true
+                            try {
+                                val control = client.readAutomationControl()
+                                automationControl = "${control.state} · revision ${control.revision} · orders locked"
+                            } catch (_: Exception) {
+                                automationControl = "Control state unavailable · fail-closed"
+                            }
                             status = "Authenticated trusted backend and signed DEMO market data verified. Execution remains locked."
                         } else { market = "Not connected"; status = "DEMO verification failed. Trading remains locked." }
                     }
                 } catch (error: Exception) {
+                    demoVerified = false
                     account = "Not verified"
                     market = "Not connected"
                     automation = "NOT ENABLED · SAFE"
@@ -118,6 +128,35 @@ internal fun IsaacTradingConnectionPanel(
         Text("Automation readiness: $automation", color = ConnectionGold, fontSize = 9.sp)
         Text("Live automation checks: $readiness", color = ConnectionMuted, fontSize = 8.sp)
         Text("Outstanding checks: $blockers", color = ConnectionMuted, fontSize = 8.sp)
+        Text("Automation control: $automationControl", color = ConnectionGold, fontSize = 9.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(enabled = !busy && demoVerified && vault.hasToken(), onClick = {
+                scope.launch {
+                    busy = true
+                    try {
+                        val client = IsaacTrustedBackendClient(bearerToken = vault.read() ?: throw IllegalStateException("No saved token."))
+                        val control = client.setAutomationControl("start")
+                        automationControl = "${control.state} · revision ${control.revision} · execution LOCKED"
+                        status = "Start request recorded only. No broker order was enabled or sent."
+                    } catch (error: Exception) {
+                        status = error.message?.take(140) ?: "Start request failed; execution remains locked."
+                    } finally { busy = false }
+                }
+            }) { Text("START REQUEST", fontSize = 9.sp) }
+            Button(enabled = !busy && vault.hasToken(), onClick = {
+                scope.launch {
+                    busy = true
+                    try {
+                        val client = IsaacTrustedBackendClient(bearerToken = vault.read() ?: throw IllegalStateException("No saved token."))
+                        val control = client.setAutomationControl("pause")
+                        automationControl = "${control.state} · revision ${control.revision} · orders locked"
+                        status = "Pause state saved. Broker execution remains disabled."
+                    } catch (error: Exception) {
+                        status = error.message?.take(140) ?: "Pause request failed; execution remains locked."
+                    } finally { busy = false }
+                }
+            }) { Text("PAUSE", fontSize = 9.sp) }
+        }
         Text("Order permission", color = ConnectionMuted, fontSize = 9.sp)
         Text("DISABLED", color = ConnectionRed, fontSize = 10.sp)
         Text("Development mode: DEMO ONLY", color = ConnectionMuted, fontSize = 9.sp)
