@@ -103,8 +103,8 @@ internal fun IsaacTradingConnectionPanel(
                                 automation = "Diagnostics unavailable · SAFE"
                                 readiness = "Live readiness checks unavailable; execution remains locked."
                                 blockers = diagnosticError.message?.take(140) ?: "Diagnostics request failed"
+                                automationControl = "Backend control state unavailable · order execution remains locked"
                             }
-                            automationControl = "Backend control state unavailable · order execution remains locked"
                             status = "Authenticated ISAAC Exness backend and signed DEMO market data verified. Execution remains locked."
                         } else { market = "Not connected"; status = "DEMO verification failed. Trading remains locked." }
                     }
