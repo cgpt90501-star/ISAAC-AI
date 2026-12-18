@@ -135,6 +135,21 @@ class IsaacTrustedBackendClient(
         postJson("v1/demo/positions/open", payload)
     }
 
+    /** Read the broker's bounded signed seven-day EURUSD deal history. */
+    suspend fun readTradingHistory(): JSONObject = withContext(Dispatchers.IO) {
+        val json = get("v1/trading/history")
+        require(json.optString("source") == "EXNESS_SIGNED_DEAL_HISTORY" &&
+            json.optString("account_mode") == "DEMO_ONLY" &&
+            !json.optBoolean("order_execution_enabled", true)) {
+            "Deal history source or execution state could not be verified."
+        }
+        require(json.optJSONArray("items") != null &&
+            json.optInt("count", -1) == json.optJSONArray("items")!!.length()) {
+            "Broker deal history is malformed."
+        }
+        json
+    }
+
     /** Read broker-confirmed account, orders and positions; never trades. */
     suspend fun readTradingSnapshot(): JSONObject = withContext(Dispatchers.IO) {
         val json = get("v1/trading/snapshot")

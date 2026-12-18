@@ -11,7 +11,7 @@ from __future__ import annotations
 import hmac
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -671,6 +671,61 @@ async def read_trading_snapshot(
         raise HTTPException(
             status_code=502,
             detail="Exness trading snapshot is unavailable.",
+        ) from None
+
+
+@app.get("/v1/trading/history", include_in_schema=False)
+async def read_trading_history(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """Read a bounded seven-day signed DEMO deal history; never trades."""
+    config = _require_config(request, authorization)
+    client = _read_only_client(config)
+    checked_at_ms = time.time_ns() // 1_000_000
+    from_time = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(
+        timespec="milliseconds"
+    ).replace("+00:00", "Z")
+    try:
+        history = await client.read_deals_history(
+            from_time=from_time, instrument="EURUSD", limit=200,
+        )
+        items = history.get("items") if isinstance(history, dict) else None
+        if not isinstance(items, list):
+            raise ValueError("Deal history response is malformed.")
+        # Return only the broker fields needed by the app. Do not expose
+        # unrelated account metadata or opaque pagination tokens.
+        allowed_deal_fields = (
+            "deal_id", "position_id", "instrument", "type", "volume",
+            "price", "profit", "commission", "swap", "create_time",
+        )
+        records = []
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get("deal"), dict):
+                raise ValueError("Deal history contains a malformed record.")
+            deal = item["deal"]
+            if deal.get("instrument") != "EURUSD":
+                continue
+            records.append({
+                "event_time": item.get("event_time"),
+                "deal": {key: deal[key] for key in allowed_deal_fields if key in deal},
+            })
+        has_more = bool(history.get("next_cursor")) or history.get("has_more") is True
+        return {
+            "items": records,
+            "count": len(records),
+            "window_days": 7,
+            "history_complete": not has_more,
+            "pagination_required": has_more,
+            "checked_at_ms": checked_at_ms,
+            "source": "EXNESS_SIGNED_DEAL_HISTORY",
+            "account_mode": "DEMO_ONLY",
+            "order_execution_enabled": False,
+        }
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Signed Exness DEMO deal history is unavailable or incomplete.",
         ) from None
 
 

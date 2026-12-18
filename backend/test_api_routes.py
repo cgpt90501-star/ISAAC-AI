@@ -29,6 +29,23 @@ class _FakeAccountClient:
         }
 
 
+class _FakeHistoryClient(_FakeAccountClient):
+    async def read_deals_history(self, **kwargs):
+        return {
+            "items": [{
+                "event_time": "2026-12-18T10:00:00Z",
+                "deal": {
+                    "deal_id": "d-1", "position_id": "123",
+                    "instrument": "EURUSD", "type": "close",
+                    "profit": {"amount": "2.50", "currency": "USD"},
+                    "commission": "-0.10", "swap": "0",
+                    "private_field": "must-not-leak",
+                },
+            }],
+            "next_cursor": None,
+        }
+
+
 class _FakeMarketData:
     async def read_instruments(self):
         return ["EURUSD", "GBPUSD"]
@@ -202,6 +219,24 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         payload = allowed.json()
         self.assertEqual(payload["source"], "EXNESS_SIGNED_READ_ONLY")
         self.assertEqual(payload["snapshot"]["open_positions"][0]["instrument"], "EURUSD")
+
+    def test_trading_history_is_authenticated_bounded_and_sanitized(self):
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(backend_module, "_read_only_client", return_value=_FakeHistoryClient()),
+        ):
+            denied = self.request("GET", "/v1/trading/history")
+            allowed = self.request("GET", "/v1/trading/history", headers=headers)
+
+        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(allowed.status_code, 200)
+        payload = allowed.json()
+        self.assertEqual(payload["source"], "EXNESS_SIGNED_DEAL_HISTORY")
+        self.assertEqual(payload["count"], 1)
+        self.assertTrue(payload["history_complete"])
+        self.assertFalse(payload["order_execution_enabled"])
+        self.assertNotIn("private_field", allowed.text)
 
     def test_news_clearance_route_is_authenticated_and_never_enables_orders(self):
         class ClearCalendar:
