@@ -59,6 +59,9 @@ class IsaacTrustedBackendClient(
                 if (value != null) add(value)
             }
         }
+        val context = json.optJSONObject("strategy_context")
+        val rsi = context?.optDouble("rsi14_m15", Double.NaN)?.takeIf { it.isFinite() }
+        val spread = context?.optDouble("spread_pips", Double.NaN)?.takeIf { it.isFinite() }
         AutomationDiagnostics(
             accountMode = json.optString("account_mode", "UNKNOWN"),
             demoAccountVerified = json.optBoolean("broker_demo_account_verified", false),
@@ -66,6 +69,11 @@ class IsaacTrustedBackendClient(
             eurusdInstrumentReady = json.optBoolean("eurusd_instrument_ready", false),
             signedTickReady = json.optBoolean("signed_tick_probe_ready", false),
             strategyContextReady = json.optBoolean("strategy_context_ready", false),
+            h1Structure = context?.optString("h1_structure")?.takeIf { it.isNotBlank() },
+            rsi14M15 = rsi,
+            spreadPips = spread,
+            sessionAllowed = context?.takeIf { it.has("session_allowed") }?.optBoolean("session_allowed"),
+            dataQualityOk = context?.takeIf { it.has("data_quality_ok") }?.optBoolean("data_quality_ok"),
             durableJournalReady = json.optBoolean("durable_journal_ready", false),
             transactionReconciliationReady = json.optBoolean("transaction_stream_reconciliation_ready", false),
             executionRuntimeReady = json.optBoolean("trusted_execution_runtime_ready", false),
@@ -348,6 +356,11 @@ data class AutomationDiagnostics(
     val eurusdInstrumentReady: Boolean,
     val signedTickReady: Boolean,
     val strategyContextReady: Boolean,
+    val h1Structure: String?,
+    val rsi14M15: Double?,
+    val spreadPips: Double?,
+    val sessionAllowed: Boolean?,
+    val dataQualityOk: Boolean?,
     val durableJournalReady: Boolean,
     val transactionReconciliationReady: Boolean,
     val executionRuntimeReady: Boolean,

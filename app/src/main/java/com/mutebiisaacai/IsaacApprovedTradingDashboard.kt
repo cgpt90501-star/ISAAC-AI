@@ -61,6 +61,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var brokerSnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var tradingHistory by remember { mutableStateOf<JSONObject?>(null) }
     var historyLoadError by remember { mutableStateOf<String?>(null) }
+    var automationDiagnostics by remember { mutableStateOf<AutomationDiagnostics?>(null) }
+    var diagnosticsLoadError by remember { mutableStateOf<String?>(null) }
     val tabs = listOf("HOME", "MARKETS", "STRATEGY", "HISTORY", "SETTINGS")
     val dashboardScrollState = rememberScrollState()
 
@@ -75,6 +77,25 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             } catch (error: Exception) {
                 tradingHistory = null
                 historyLoadError = error.message?.take(140) ?: "Signed broker history could not be loaded."
+            }
+        }
+    }
+
+    // Read the backend's live diagnostics after the signed DEMO snapshot
+    // has connected. These fields are evidence only; they never enable orders.
+    LaunchedEffect(apiConnected) {
+        if (!apiConnected) {
+            automationDiagnostics = null
+            diagnosticsLoadError = null
+        } else {
+            try {
+                val token = IsaacBackendTokenVault(appContext).read()
+                    ?: throw IllegalStateException("Backend token is not saved on this phone.")
+                automationDiagnostics = IsaacTrustedBackendClient(bearerToken = token).readAutomationDiagnostics()
+                diagnosticsLoadError = null
+            } catch (error: Exception) {
+                automationDiagnostics = null
+                diagnosticsLoadError = error.message?.take(120) ?: "Live diagnostics unavailable."
             }
         }
     }
@@ -227,11 +248,12 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "MARKETS" }.testTag("isaac-market-analysis"), contentPadding = 6.dp) {
                     PanelTitle("MARKET ANALYSIS", AiCyan)
-                    TinyLine("Trend", "Awaiting")
-                    TinyLine("RSI", "—")
+                    val diagnostic = automationDiagnostics
+                    TinyLine("Trend", diagnostic?.h1Structure ?: if (apiConnected) "Checking" else "Awaiting")
+                    TinyLine("RSI", diagnostic?.rsi14M15?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—")
                     TinyLine("MACD", "—")
                     TinyLine("ATR", "—")
-                    TinyLine("Spread", "—")
+                    TinyLine("Spread", diagnostic?.spreadPips?.let { "%.2f pips".format(java.util.Locale.US, it) } ?: "—")
                 }
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "STRATEGY" }.testTag("isaac-trade-levels"), contentPadding = 6.dp) {
                     PanelTitle("TRADE LEVELS", AiGold)
@@ -429,14 +451,19 @@ private fun TradingTabContent(
                 NeonPanel(Modifier.fillMaxWidth()) {
                     Text("MARKETS · EURUSD", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        if (apiConnected) "CONNECTED · SIGNED READ-ONLY" else "MARKET DATA: NOT CONNECTED",
+                        if (!apiConnected) "MARKET DATA: NOT CONNECTED"
+                        else if (automationDiagnostics == null) "CONNECTED · CHECKING LIVE DIAGNOSTICS"
+                        else "CONNECTED · SIGNED READ-ONLY",
                         color = if (apiConnected) AiGreen else AiGold,
                         fontSize = 11.sp, fontWeight = FontWeight.Bold
                     )
                     InfoLine("Verified candle history", if (apiConnected) marketFeedStatus else "Unavailable")
-                    InfoLine("Spread", "Unavailable")
-                    InfoLine("Selected chart timeframe", "Displayed on Home")
-                    Text("No chart prices or candles are fabricated. New entries remain blocked until a fresh, authenticated Exness feed is verified.", color = AiMuted, fontSize = 10.sp)
+                    InfoLine("H1 structure", automationDiagnostics?.h1Structure ?: "Unavailable")
+                    InfoLine("M15 RSI 14", automationDiagnostics?.rsi14M15?.let { "%.1f".format(java.util.Locale.US, it) } ?: "Unavailable")
+                    InfoLine("Spread", automationDiagnostics?.spreadPips?.let { "%.2f pips".format(java.util.Locale.US, it) } ?: "Unavailable")
+                    InfoLine("Approved session", automationDiagnostics?.sessionAllowed?.let { if (it) "Allowed" else "Outside session" } ?: "Not verified")
+                    if (diagnosticsLoadError != null) Text(diagnosticsLoadError!!, color = AiGold, fontSize = 8.sp)
+                    Text("No chart prices or candles are fabricated. New entries remain blocked until the full preflight and position-protection checks pass.", color = AiMuted, fontSize = 10.sp)
                     Text("CURRENT DECISION: NO TRADE", color = AiRed, fontSize = 10.sp, fontWeight = FontWeight.Black)
                 }
                 NeonPanel(Modifier.fillMaxWidth()) {
@@ -461,11 +488,11 @@ private fun TradingTabContent(
                 }
                 NeonPanel(Modifier.fillMaxWidth()) {
                     Text("AUTOMATION RELEASE GATES", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    InfoLine("Authenticated broker feed", "Missing")
-                    InfoLine("Objective structure / retest evidence", "Incomplete")
-                    InfoLine("News clearance", "Missing")
+                    InfoLine("Authenticated broker feed", if (automationDiagnostics?.brokerSnapshotReady == true) "Verified" else "Not verified")
+                    InfoLine("Objective structure / retest evidence", if (automationDiagnostics?.strategyContextReady == true) "Context verified · setup not approved" else "Incomplete")
+                    InfoLine("News clearance", "Not connected")
                     InfoLine("Broker-specific risk preflight", "Not verified")
-                    InfoLine("Order execution", "Disabled")
+                    InfoLine("Order execution", if (automationDiagnostics?.orderExecutionEnabled == true) "Enabled" else "Disabled")
                     Text("A missing mandatory condition means NO TRADE. Synthetic tests are not proof of a profitable or live-ready strategy.", color = AiRed, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
