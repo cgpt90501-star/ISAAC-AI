@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,6 +51,9 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var robotState by remember { mutableStateOf("STOPPED") }
     var robotMessage by remember { mutableStateOf("Broker feed not connected · trading locked") }
     var apiConnected by remember { mutableStateOf(false) }
+    val appContext = LocalContext.current
+    val controlScope = rememberCoroutineScope()
+    var controlBusy by remember { mutableStateOf(false) }
     var marketFeedStatus by remember { mutableStateOf("Not connected") }
     var verifiedChartTimeframe by remember { mutableStateOf<String?>(null) }
     var chartCandles by remember { mutableStateOf<List<IsaacChartCandle>>(emptyList()) }
@@ -224,40 +229,62 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     Text("Protection locked", color = AiGold, fontSize = 7.sp)
                 }
                 NeonPanel(Modifier.weight(1f).testTag("isaac-robot-controls"), contentPadding = 5.dp) {
-                    PanelTitle("MONITOR CONTROLS · LOCAL", AiGold)
-                    RobotButton("▶ START", AiGreen, "isaac-monitor-start") {
-                        if (emergencyLock || !apiConnected) {
-                            robotMessage = if (emergencyLock) "Emergency lock active" else "Cannot start: verified feed unavailable"
+                    PanelTitle("AUTOMATION CONTROL · DEMO", AiGold)
+                    RobotButton("▶ START REQUEST", AiGreen, "isaac-monitor-start") {
+                        if (emergencyLock || !apiConnected || controlBusy) {
+                            robotMessage = if (emergencyLock) "Emergency lock active" else if (!apiConnected) "Cannot request start: DEMO connection not verified" else "Backend control request in progress"
                         } else {
-                            robotState = "RUNNING"
-                            robotMessage = "Monitoring started"
+                            controlScope.launch {
+                                controlBusy = true
+                                try {
+                                    val token = IsaacBackendTokenVault(appContext).read()
+                                        ?: throw IllegalStateException("Save the diagnostics token in Settings first.")
+                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl("start")
+                                    robotState = state.state
+                                    robotMessage = "Start request saved by backend. Order execution remains disabled."
+                                } catch (error: Exception) {
+                                    robotMessage = error.message?.take(140) ?: "Backend start request failed."
+                                } finally { controlBusy = false }
+                            }
                         }
                     }
-                    RobotButton(if (robotState == "PAUSED") "▶ RESUME" else "Ⅱ PAUSE", AiBlue, "isaac-monitor-pause") {
-                        when (robotState) {
-                            "RUNNING" -> {
-                                robotState = "PAUSED"
-                                robotMessage = "Monitoring paused"
-                            }
-                            "PAUSED" -> {
-                                if (emergencyLock || !apiConnected) {
-                                    robotState = "STOPPED"
-                                    robotMessage = "Cannot resume: verified broker feed unavailable"
-                                } else {
-                                    robotState = "RUNNING"
-                                    robotMessage = "Monitoring resumed"
-                                }
-                            }
-                            else -> {
-                                robotMessage = "Cannot pause: monitoring is not running"
+                    RobotButton("Ⅱ PAUSE", AiBlue, "isaac-monitor-pause") {
+                        if (controlBusy) {
+                            robotMessage = "Backend control request in progress"
+                        } else {
+                            controlScope.launch {
+                                controlBusy = true
+                                try {
+                                    val token = IsaacBackendTokenVault(appContext).read()
+                                        ?: throw IllegalStateException("Save the diagnostics token in Settings first.")
+                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl("pause")
+                                    robotState = state.state
+                                    robotMessage = "Backend automation state paused. Existing position protection is separate."
+                                } catch (error: Exception) {
+                                    robotMessage = error.message?.take(140) ?: "Backend pause request failed."
+                                } finally { controlBusy = false }
                             }
                         }
                     }
                     RobotButton("■ STOP", AiRed, "isaac-monitor-stop") {
-                        robotState = "STOPPED"
-                        robotMessage = "Robot stopped · no orders submitted"
+                        if (controlBusy) {
+                            robotMessage = "Backend control request in progress"
+                        } else {
+                            controlScope.launch {
+                                controlBusy = true
+                                try {
+                                    val token = IsaacBackendTokenVault(appContext).read()
+                                        ?: throw IllegalStateException("Save the diagnostics token in Settings first.")
+                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl("pause")
+                                    robotState = state.state
+                                    robotMessage = "Backend paused. No broker order was submitted."
+                                } catch (error: Exception) {
+                                    robotMessage = error.message?.take(140) ?: "Backend stop request failed."
+                                } finally { controlBusy = false }
+                            }
+                        }
                     }
-                    Text(if (emergencyLock) "LOCK ACTIVE" else robotState, color = if (emergencyLock) AiRed else AiMuted, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                    Text(if (emergencyLock) "LOCK ACTIVE" else if (controlBusy) "CONTACTING BACKEND" else robotState, color = if (emergencyLock) AiRed else AiMuted, fontSize = 7.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
