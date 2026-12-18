@@ -49,10 +49,10 @@ internal fun IsaacTradingConnectionPanel(
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("CONNECTION & SECURITY", color = ConnectionCyan, fontSize = 12.sp)
-        Text("Generate a private token for the new read-only Exness Diagnostics Worker. It is encrypted with Android Keystore. Never enter your Exness private signing key in this app.", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Generate a private token for the ISAAC Exness backend. It is encrypted with Android Keystore. Never enter your Exness private signing key in this app.", color = ConnectionMuted, fontSize = 9.sp)
         OutlinedTextField(value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Diagnostics Worker token") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(enabled = !busy, onClick = { try { token = vault.generateAndSaveToken(); status = "Diagnostics token generated and saved. Copy it into the isaac-exness-diagnostics Worker secret ISAAC_DIAGNOSTIC_TOKEN." } catch (_: Exception) { status = "Secure token generation failed on this device." } }) { Text("GENERATE TOKEN", fontSize = 9.sp) }
+            Button(enabled = !busy, onClick = { try { token = vault.generateAndSaveToken(); status = "Backend token generated and saved. Copy it into the isaac-exness-diagnostics Worker secret ISAAC_DIAGNOSTIC_TOKEN." } catch (_: Exception) { status = "Secure token generation failed on this device." } }) { Text("GENERATE TOKEN", fontSize = 9.sp) }
             Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace) && !busy, onClick = { try { vault.save(token); status = "Diagnostics token encrypted and saved on this phone." } catch (_: Exception) { status = "Token format invalid or secure storage unavailable." } }) { Text("SAVE SECURELY", fontSize = 9.sp) }
         }
         Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace), onClick = { clipboard.setText(AnnotatedString(token)); status = "Diagnostics token copied. Treat it like a password." }) { Text("COPY TOKEN", fontSize = 9.sp) }
@@ -81,6 +81,8 @@ internal fun IsaacTradingConnectionPanel(
                             // account and candle verification.
                             try {
                                 val diagnostics = client.readAutomationDiagnostics()
+                                val control = client.readAutomationControl()
+                                automationControl = "BACKEND ${control.state} · revision ${control.revision} · order execution ${if (control.orderSubmissionEnabled) "UNSAFE" else "LOCKED"}"
                                 automation = if (diagnostics.automatedTradingEnabled && diagnostics.orderExecutionEnabled) "AUTOMATION ENABLED" else "NOT ENABLED · SAFE"
                                 readiness = listOf(
                                     "DEMO ${if (diagnostics.demoAccountVerified) "verified" else "blocked"}",
@@ -100,7 +102,7 @@ internal fun IsaacTradingConnectionPanel(
                                 readiness = "Live readiness checks unavailable; execution remains locked."
                                 blockers = diagnosticError.message?.take(140) ?: "Diagnostics request failed"
                             }
-                            automationControl = "READ-ONLY WORKER · automation controls unavailable"
+                            automationControl = "Backend control state unavailable · order execution remains locked"
                             status = "Authenticated diagnostics Worker and signed DEMO market data verified. Execution remains locked."
                         } else { market = "Not connected"; status = "DEMO verification failed. Trading remains locked." }
                     }
