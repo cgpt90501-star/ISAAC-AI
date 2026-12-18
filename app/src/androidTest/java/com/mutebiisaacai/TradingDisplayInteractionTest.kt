@@ -1,6 +1,8 @@
 package com.mutebi.isaacai
 
 import androidx.activity.ComponentActivity
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
@@ -17,6 +19,12 @@ class TradingDisplayInteractionTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private fun renderDashboard() {
+        // Each UI test starts without a paired backend token. Other instrumentation
+        // tests may generate one in shared app preferences, so clear it here to
+        // keep pause/start interaction tests deterministic and offline.
+        IsaacBackendTokenVault(
+            ApplicationProvider.getApplicationContext<Context>()
+        ).clear()
         composeRule.setContent {
             androidx.compose.material3.MaterialTheme {
                 IsaacApprovedTradingDashboard(onBack = {})
