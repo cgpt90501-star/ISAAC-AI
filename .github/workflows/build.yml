@@ -20,6 +20,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # The boundary guard compares the complete push/PR range.
+          fetch-depth: 0
 
       - name: Enforce locked application and trading system boundaries
         env:
