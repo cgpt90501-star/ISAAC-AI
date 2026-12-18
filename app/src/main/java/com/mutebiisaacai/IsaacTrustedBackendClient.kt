@@ -14,9 +14,12 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Authenticated read-only client for the isolated ISAAC Exness Diagnostics Worker. This Worker cannot control automation or submit orders.
+ * Authenticated client for the ISAAC Exness backend.
  *
- * The bearer token is supplied at runtime and is never written to disk, logged,
+ * Read methods verify signed broker data; the explicit DEMO submission method
+ * is separate from connection checks and remains subject to server-side
+ * deployment, persistent-control, preflight, journal and lifecycle gates.
+ * The bearer token is supplied at runtime and is never written to logs,
  * placed in a URL, or packaged as a BuildConfig constant. Exness signing keys
  * must never be supplied to this class; they remain exclusively server-side.
  */

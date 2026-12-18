@@ -532,6 +532,21 @@ async def open_demo_position(
     journal = _execution_journal(request)
     if journal is None or not await _journal_ready(request):
         raise HTTPException(status_code=503, detail="Persistent DEMO execution journal is unavailable.")
+    # Missing, malformed or paused persistent control must block every new order,
+    # even if the deployment execution flag is accidentally enabled.
+    try:
+        from backend.automation_control import read_automation_state
+        control_state = await read_automation_state(journal)
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Persistent automation control could not be verified; no broker order was sent.",
+        ) from None
+    if control_state.get("state") != "START_REQUESTED":
+        raise HTTPException(
+            status_code=409,
+            detail="Automation is paused; no broker order was sent.",
+        )
     try:
         payload = await request.json()
     except Exception:

@@ -343,7 +343,29 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             Text(robotMessage, Modifier.fillMaxWidth().testTag("isaac-robot-status"), color = AiMuted, fontSize = 8.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(
-                    onClick = { emergencyLock = !emergencyLock; if (emergencyLock) { robotState = "STOPPED"; robotMessage = "Emergency lock engaged" } else robotMessage = "Unlock requested · broker connection still required" },
+                    onClick = {
+                        if (!emergencyLock) {
+                            // Engage the local lock immediately, then persist PAUSED.
+                            emergencyLock = true
+                            robotState = "STOPPED"
+                            robotMessage = "Emergency lock engaged locally · confirming backend pause…"
+                            controlScope.launch {
+                                controlBusy = true
+                                try {
+                                    val token = IsaacBackendTokenVault(appContext).read()
+                                        ?: throw IllegalStateException("Save the backend token in Settings first.")
+                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl("pause")
+                                    robotState = state.state
+                                    robotMessage = "Emergency lock engaged · persistent backend pause confirmed."
+                                } catch (_: Exception) {
+                                    robotMessage = "Emergency lock remains active locally · backend pause could not be confirmed. Keep execution locked."
+                                } finally { controlBusy = false }
+                            }
+                        } else {
+                            emergencyLock = false
+                            robotMessage = "Local lock released · backend remains PAUSED until a separate start request."
+                        }
+                    },
                     modifier = Modifier.testTag("isaac-emergency-lock")
                 ) { Text(if (emergencyLock) "🔒 EMERGENCY LOCK · TAP TO UNLOCK" else "🔓 EMERGENCY LOCK · TAP TO LOCK", color = if (emergencyLock) AiRed else AiGreen, fontSize = 8.sp) }
                 TextButton(onClick = onBack) { Text("BACK", color = AiMuted, fontSize = 8.sp) }

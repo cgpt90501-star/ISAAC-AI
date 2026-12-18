@@ -111,6 +111,37 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertIn("no broker order was sent", response.json()["detail"].lower())
 
+
+    def test_demo_order_route_requires_persistent_start_intent_even_when_deployment_flag_is_true(self):
+        class Storage:
+            async def get(self, key):
+                return None  # Missing state must fail closed as PAUSED.
+
+        journal = SimpleNamespace(ctx=SimpleNamespace(storage=Storage()))
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        payload = {
+            "intent_id": "safe-test-0002",
+            "idempotency_key": "safe-test-idem-0002",
+            "plan": {"allowed": True, "symbol": "EURUSD", "account_mode": "DEMO"},
+            "requested_volume": "0.01",
+            "entry_price": "1.10000",
+            "deviation": "2",
+        }
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(backend_module, "_request_environment", return_value={"ISAAC_DEMO_EXECUTION_ENABLED": "true"}),
+            patch.object(backend_module, "_execution_journal", return_value=journal),
+            patch.object(backend_module, "_journal_ready", return_value=True),
+        ):
+            response = self.request(
+                "POST", "/v1/demo/positions/open",
+                headers=headers, json=payload,
+            )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("paused", response.json()["detail"].lower())
+        self.assertIn("no broker order was sent", response.json()["detail"].lower())
+
     def test_account_verification_requires_broker_confirmed_demo_identity(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
         with (
