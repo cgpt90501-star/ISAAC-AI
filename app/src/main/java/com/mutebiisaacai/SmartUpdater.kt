@@ -57,6 +57,7 @@ private data class SmartChange(
 )
 
 private data class SmartRelease(
+    val packageName: String,
     val versionCode: Int,
     val versionName: String,
     val notes: String,
@@ -135,10 +136,13 @@ private suspend fun fetchSmartUpdateSnapshot(): SmartUpdateSnapshot = withContex
                         (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
                             .firstOrNull { it.optString("name") == apkName }
                     } else apk
+                    val packageName = manifestData.optString("packageName")
                     val versionCode = manifestData.optInt("versionCode", 0)
                     val digest = manifestData.optString("sha256").removePrefix("sha256:").lowercase(Locale.US)
-                    if (selected != null && versionCode > 0 && digest.matches(Regex("[a-f0-9]{64}"))) {
+                    if (selected != null && packageName.isNotBlank() && versionCode > 0 &&
+                        digest.matches(Regex("[a-f0-9]{64}"))) {
                         latestRelease = SmartRelease(
+                            packageName = packageName,
                             versionCode = versionCode,
                             versionName = manifestData.optString("versionName")
                                 .ifBlank { release.optString("name", release.optString("tag_name")) },
@@ -339,7 +343,7 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
             }
             @Suppress("DEPRECATION")
             val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNATURES)
-            if (archive?.packageName != context.packageName) {
+            if (item.packageName != context.packageName || archive?.packageName != item.packageName) {
                 message = "This update is for a different app package. Your installed app was not changed."
                 return
             }
