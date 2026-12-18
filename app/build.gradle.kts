@@ -5,6 +5,7 @@ plugins {
 }
 
 val groqKey = System.getenv("GROQ_KEY") ?: ""
+val releaseKeystorePath = System.getenv("MIAI_RELEASE_KEYSTORE_PATH")
 
 android {
     namespace = "com.mutebi.isaacai"
@@ -23,9 +24,21 @@ android {
         buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
     }
 
+    signingConfigs {
+        create("miaiRelease") {
+            if (!releaseKeystorePath.isNullOrBlank()) {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("MIAI_RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MIAI_RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("MIAI_RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("miaiRelease")
         }
     }
 
