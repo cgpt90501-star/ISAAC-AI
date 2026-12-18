@@ -59,8 +59,25 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var verifiedChartTimeframe by remember { mutableStateOf<String?>(null) }
     var chartCandles by remember { mutableStateOf<List<IsaacChartCandle>>(emptyList()) }
     var brokerSnapshot by remember { mutableStateOf<JSONObject?>(null) }
+    var tradingHistory by remember { mutableStateOf<JSONObject?>(null) }
+    var historyLoadError by remember { mutableStateOf<String?>(null) }
     val tabs = listOf("HOME", "MARKETS", "STRATEGY", "HISTORY", "SETTINGS")
     val dashboardScrollState = rememberScrollState()
+
+    // Load signed broker deal history only when the user opens History.
+    LaunchedEffect(selectedTab, apiConnected) {
+        if (selectedTab == "HISTORY" && apiConnected) {
+            try {
+                val token = IsaacBackendTokenVault(appContext).read()
+                    ?: throw IllegalStateException("Backend token is not saved on this phone.")
+                tradingHistory = IsaacTrustedBackendClient(bearerToken = token).readTradingHistory()
+                historyLoadError = null
+            } catch (error: Exception) {
+                tradingHistory = null
+                historyLoadError = error.message?.take(140) ?: "Signed broker history could not be loaded."
+            }
+        }
+    }
 
     // Selecting a destination takes the user to its content while the bottom
     // navigation remains fixed and immediately available.
@@ -337,7 +354,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             robotMessage = "Signed DEMO feed verified · order execution remains disabled"
                         }
                     )
-                } else TradingTabContent(selectedTab, apiConnected, marketFeedStatus)
+                } else TradingTabContent(selectedTab, apiConnected, marketFeedStatus, tradingHistory, historyLoadError)
             }
 
             Text(robotMessage, Modifier.fillMaxWidth().testTag("isaac-robot-status"), color = AiMuted, fontSize = 8.sp)
@@ -399,7 +416,13 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
 
 
 @Composable
-private fun TradingTabContent(selectedTab: String, apiConnected: Boolean, marketFeedStatus: String) {
+private fun TradingTabContent(
+    selectedTab: String,
+    apiConnected: Boolean,
+    marketFeedStatus: String,
+    tradingHistory: JSONObject?,
+    historyLoadError: String?
+) {
     Column(Modifier.fillMaxWidth().testTag("isaac-tab-page-$selectedTab"), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         when (selectedTab) {
             "MARKETS" -> {
@@ -449,10 +472,36 @@ private fun TradingTabContent(selectedTab: String, apiConnected: Boolean, market
             "HISTORY" -> {
                 NeonPanel(Modifier.fillMaxWidth()) {
                     Text("HISTORY · BROKER-VERIFIED RECORDS", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("No verified broker trade history is available because the Exness account connection is not established.", color = AiMuted, fontSize = 10.sp)
-                    Text("This screen will show only broker-confirmed orders, fills, position changes and closed deals. It will not invent trades or performance figures.", color = AiMuted, fontSize = 10.sp)
-                    InfoLine("Verified trade records", "Unavailable")
-                    InfoLine("Performance calculations", "Unavailable")
+                    if (!apiConnected) {
+                        Text("Connect and verify the Exness DEMO account in Settings to load signed deal history.", color = AiMuted, fontSize = 10.sp)
+                    } else if (tradingHistory == null) {
+                        Text(historyLoadError ?: "Loading signed broker history…", color = AiGold, fontSize = 10.sp)
+                    } else {
+                        val items = tradingHistory.optJSONArray("items") ?: org.json.JSONArray()
+                        InfoLine("Signed EURUSD deal records · 7 days", items.length().toString())
+                        InfoLine("History completeness", if (tradingHistory.optBoolean("history_complete")) "Complete" else "More records required")
+                        InfoLine("Source", "Exness signed deal history")
+                        if (!tradingHistory.optBoolean("history_complete")) {
+                            Text("History is paginated. Performance totals remain unavailable until every page is reconciled.", color = AiGold, fontSize = 9.sp)
+                        }
+                        if (items.length() == 0) {
+                            Text("No EURUSD deals were returned in the verified seven-day window.", color = AiMuted, fontSize = 10.sp)
+                        } else {
+                            for (index in 0 until minOf(items.length(), 12)) {
+                                val record = items.optJSONObject(index) ?: continue
+                                val deal = record.optJSONObject("deal") ?: continue
+                                val kind = deal.optString("type", "deal").uppercase()
+                                val position = deal.optString("position_id", "—")
+                                val volume = deal.optString("volume", "—")
+                                val price = deal.optString("price", "—")
+                                val stamp = record.optString("event_time", deal.optString("create_time", "Time unavailable"))
+                                Text("$kind · Position $position · $volume lots · $price", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                Text(stamp, color = AiMuted, fontSize = 8.sp)
+                            }
+                            if (items.length() > 12) Text("Showing the latest 12 of " + items.length() + " returned deal records.", color = AiMuted, fontSize = 8.sp)
+                        }
+                    }
+                    Text("Profit, win rate and trade totals stay blank until complete position-level reconciliation is available.", color = AiMuted, fontSize = 9.sp)
                 }
             }
             "SETTINGS" -> {
