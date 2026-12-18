@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat
 import android.Manifest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -108,9 +109,9 @@ internal suspend fun smartUpdaterDailyCheck(context: Context) {
     val now = System.currentTimeMillis()
     val last = prefs.getLong("last_silent_check_ms", 0L)
     if (now - last < 24L * 60L * 60L * 1000L) return
-    prefs.edit().putLong("last_silent_check_ms", now).apply()
     try {
         val latest = fetchSmartRelease()
+        prefs.edit().putLong("last_silent_check_ms", now).apply()
         val installed = context.packageManager.getPackageInfo(context.packageName, 0)
         @Suppress("DEPRECATION")
         val currentCode = installed.versionCode
