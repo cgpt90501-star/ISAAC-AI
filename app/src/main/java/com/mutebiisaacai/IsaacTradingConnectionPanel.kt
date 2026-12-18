@@ -44,19 +44,19 @@ internal fun IsaacTradingConnectionPanel(
     var market by remember { mutableStateOf("Not connected") }
     var automation by remember { mutableStateOf("Not checked") }
     var blockers by remember { mutableStateOf("Not checked") }
-    var automationControl by remember { mutableStateOf("PAUSED · not loaded") }
+    var automationControl by remember { mutableStateOf("READ-ONLY DIAGNOSTICS · controls unavailable") }
     var demoVerified by remember { mutableStateOf(false) }
     var readiness by remember { mutableStateOf("Not checked") }
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("CONNECTION & SECURITY", color = ConnectionCyan, fontSize = 12.sp)
-        Text("Generate a private phone-to-backend pairing token. It is encrypted with Android Keystore. Never enter your Exness private signing key in this app.", color = ConnectionMuted, fontSize = 9.sp)
+        Text("Generate a private token for the new read-only Exness Diagnostics Worker. It is encrypted with Android Keystore. Never enter your Exness private signing key in this app.", color = ConnectionMuted, fontSize = 9.sp)
         OutlinedTextField(value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Trusted backend bearer token") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(enabled = !busy, onClick = { try { token = vault.generateAndSaveToken(); status = "Backend token generated and saved. Copy it into the original trusted backend Worker’s Cloudflare secret ISAAC_BACKEND_BEARER_TOKEN." } catch (_: Exception) { status = "Secure token generation failed on this device." } }) { Text("GENERATE TOKEN", fontSize = 9.sp) }
-            Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace) && !busy, onClick = { try { vault.save(token); status = "Pairing token encrypted and saved on this phone." } catch (_: Exception) { status = "Token format invalid or secure storage unavailable." } }) { Text("SAVE SECURELY", fontSize = 9.sp) }
+            Button(enabled = !busy, onClick = { try { token = vault.generateAndSaveToken(); status = "Diagnostics token generated and saved. Copy it into the isaac-exness-diagnostics Worker secret ISAAC_DIAGNOSTIC_TOKEN." } catch (_: Exception) { status = "Secure token generation failed on this device." } }) { Text("GENERATE TOKEN", fontSize = 9.sp) }
+            Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace) && !busy, onClick = { try { vault.save(token); status = "Diagnostics token encrypted and saved on this phone." } catch (_: Exception) { status = "Token format invalid or secure storage unavailable." } }) { Text("SAVE SECURELY", fontSize = 9.sp) }
         }
-        Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace), onClick = { clipboard.setText(AnnotatedString(token)); status = "Pairing token copied. Treat it like a password." }) { Text("COPY TOKEN", fontSize = 9.sp) }
+        Button(enabled = token.length in 32..512 && !token.any(Char::isWhitespace), onClick = { clipboard.setText(AnnotatedString(token)); status = "Diagnostics token copied. Treat it like a password." }) { Text("COPY TOKEN", fontSize = 9.sp) }
         Button(enabled = !busy && vault.hasToken(), onClick = {
             scope.launch {
                 busy = true
@@ -102,12 +102,7 @@ internal fun IsaacTradingConnectionPanel(
                                 blockers = diagnosticError.message?.take(140) ?: "Diagnostics request failed"
                             }
                             demoVerified = true
-                            try {
-                                val control = client.readAutomationControl()
-                                automationControl = "${control.state} · revision ${control.revision} · orders locked"
-                            } catch (_: Exception) {
-                                automationControl = "Control state unavailable · fail-closed"
-                            }
+                            automationControl = "READ-ONLY WORKER · automation controls unavailable"
                             status = "Authenticated trusted backend and signed DEMO market data verified. Execution remains locked."
                         } else { market = "Not connected"; status = "DEMO verification failed. Trading remains locked." }
                     }
@@ -130,32 +125,8 @@ internal fun IsaacTradingConnectionPanel(
         Text("Outstanding checks: $blockers", color = ConnectionMuted, fontSize = 8.sp)
         Text("Automation control: $automationControl", color = ConnectionGold, fontSize = 9.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(enabled = !busy && demoVerified && vault.hasToken(), onClick = {
-                scope.launch {
-                    busy = true
-                    try {
-                        val client = IsaacTrustedBackendClient(bearerToken = vault.read() ?: throw IllegalStateException("No saved token."))
-                        val control = client.setAutomationControl("start")
-                        automationControl = "${control.state} · revision ${control.revision} · execution LOCKED"
-                        status = "Start request recorded only. No broker order was enabled or sent."
-                    } catch (error: Exception) {
-                        status = error.message?.take(140) ?: "Start request failed; execution remains locked."
-                    } finally { busy = false }
-                }
-            }) { Text("START REQUEST", fontSize = 9.sp) }
-            Button(enabled = !busy && vault.hasToken(), onClick = {
-                scope.launch {
-                    busy = true
-                    try {
-                        val client = IsaacTrustedBackendClient(bearerToken = vault.read() ?: throw IllegalStateException("No saved token."))
-                        val control = client.setAutomationControl("pause")
-                        automationControl = "${control.state} · revision ${control.revision} · orders locked"
-                        status = "Pause state saved. Broker execution remains disabled."
-                    } catch (error: Exception) {
-                        status = error.message?.take(140) ?: "Pause request failed; execution remains locked."
-                    } finally { busy = false }
-                }
-            }) { Text("PAUSE", fontSize = 9.sp) }
+            Button(enabled = false, onClick = { }) { Text("START REQUEST", fontSize = 9.sp) }
+            Button(enabled = false, onClick = { }) { Text("PAUSE", fontSize = 9.sp) }
         }
         Text("Order permission", color = ConnectionMuted, fontSize = 9.sp)
         Text("DISABLED", color = ConnectionRed, fontSize = 10.sp)
