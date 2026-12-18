@@ -418,7 +418,9 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
                     Text("APK size: ${if (item.apkSize > 0) String.format(Locale.US, "%.1f MB", item.apkSize / 1048576.0) else "Not listed"}", color = Color.White)
                     Text("Release notes", color = Gold)
                     Text(item.notes, color = Color.LightGray)
-                    if (item.versionCode > installedCode) {
+                    if (item.packageName != context.packageName) {
+                        Text("This release is for a different app installation and cannot update this copy of MIAI.", color = Color.LightGray)
+                    } else if (item.versionCode > installedCode) {
                         Button(onClick = { startDownload(item) }, enabled = !downloading, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black)) {
                             Text(if (downloading) "Downloading…" else "Download update")
                         }
