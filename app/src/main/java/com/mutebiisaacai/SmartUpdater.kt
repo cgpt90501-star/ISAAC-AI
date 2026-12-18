@@ -247,14 +247,18 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
         val file = downloadedFile ?: File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "isaac-smart-update.apk")
         if (!file.exists()) { message = "Downloaded APK could not be found. Download it again."; return }
         try {
-            val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            @Suppress("DEPRECATION")
+            val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNATURES)
             if (archive?.packageName != UPDATE_PACKAGE) {
                 message = "Safety check blocked installation: this APK is not the ISAAC diagnostic app."
                 return
             }
-            val installed = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-            val candidate = archive.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
-            val current = installed.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
+            @Suppress("DEPRECATION")
+            val installed = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            @Suppress("DEPRECATION")
+            val candidate = archive.signatures?.map { it.toCharsString() }?.toSet()
+            @Suppress("DEPRECATION")
+            val current = installed.signatures?.map { it.toCharsString() }?.toSet()
             if (candidate.isNullOrEmpty() || current.isNullOrEmpty() || candidate != current) {
                 message = "Safety check blocked installation: the APK signing certificate does not match this installed app."
                 return
