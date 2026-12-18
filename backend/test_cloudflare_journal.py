@@ -18,7 +18,7 @@ if "workers" not in sys.modules:
     workers_stub.DurableObject = _DurableObject
     sys.modules["workers"] = workers_stub
 
-from backend.cloudflare_journal import IsaacExecutionJournal
+from backend.cloudflare_journal import IsaacExecutionJournal, _verified_monitor_protection
 
 
 class _Rows:
@@ -548,6 +548,35 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
 
         self.journal.ctx = SimpleNamespace(storage=AlarmStorage(fail=True))
         self.assertFalse((await self.journal.monitor_health())["scheduler_ready"])
+
+    async def test_monitor_protection_helper_requires_matching_fresh_signed_sl_tp(self):
+        now = 1_800_000_000_000
+        snapshot = {
+            "orders": [{
+                "order_id": "30001", "position_id": "20001",
+                "order_type": "sltp", "state": "placed",
+                "stop_loss_price": "1.08000", "take_profit_price": "1.09000",
+            }],
+            "positions": [{
+                "position_id": "20001", "instrument": "EURUSD",
+                "direction": "buy", "volume": "0.01", "state": "open",
+            }],
+            "account_state": {"balance": "100.00", "equity": "100.00", "used_margin": "0"},
+        }
+        plan = {"stop_loss": "1.08000", "take_profit_2": "1.09000"}
+        proof = _verified_monitor_protection(
+            snapshot, "20001", plan, checked_at_ms=now, now_ms=now,
+        )
+        self.assertIsNotNone(proof)
+        self.assertTrue(proof["stop_loss"])
+        self.assertTrue(proof["take_profit"])
+        self.assertIsNone(_verified_monitor_protection(
+            snapshot, "20001", {"stop_loss": "1.07900", "take_profit_2": "1.09000"},
+            checked_at_ms=now, now_ms=now,
+        ))
+        self.assertIsNone(_verified_monitor_protection(
+            snapshot, "20001", {}, checked_at_ms=now, now_ms=now,
+        ))
 
 if __name__ == "__main__":
     unittest.main()
