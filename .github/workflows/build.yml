@@ -217,8 +217,9 @@ jobs:
 
       - name: Smoke-test local Cloudflare workerd runtime without secrets
         run: uv run python backend/cloudflare_runtime_smoke.py
-      - name: Build isolated Exness diagnostics Worker without deploying
+      - name: Build isolated Exness diagnostics Worker from repository root without deploying
         run: |
-          cd cloudflare_diagnostic
+          # Keep the repository root as the Python project root so worker.py
+          # can import the shared backend/ and exness_api/ packages.
           uv sync --all-groups
-          uv run pywrangler deploy --dry-run
+          uv run pywrangler deploy --config cloudflare_diagnostic/wrangler.jsonc --dry-run
