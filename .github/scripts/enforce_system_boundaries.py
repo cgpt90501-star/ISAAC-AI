@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Reject changes to locked ISAAC application/trading systems without explicit approval."""
+"""Report changes touching protected ISAAC application or trading areas."""
 import os
 import subprocess
-import sys
 
 base = os.environ.get("ISAAC_DIFF_BASE", "")
 head = os.environ.get("ISAAC_DIFF_HEAD", "HEAD")
-subject = os.environ.get("ISAAC_COMMIT_SUBJECT", "")
 
 def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
