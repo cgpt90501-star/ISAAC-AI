@@ -221,9 +221,10 @@ jobs:
           } > release-assets/release-notes.md
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "release_ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Publish verified GitHub Release for Smart Updater
-        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && hashFiles('release-assets/MIAI.apk') != ''
+        if: success() && steps.signed_release.outputs.release_ready == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: miai-v${{ steps.signed_release.outputs.version_name }}-${{ steps.signed_release.outputs.version_code }}-${{ github.run_number }}
