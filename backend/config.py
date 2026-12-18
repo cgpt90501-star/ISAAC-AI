@@ -54,7 +54,12 @@ class BackendConfig:
     @classmethod
     def from_environment(cls, environ=None) -> "BackendConfig":
         env = os.environ if environ is None else environ
-        token = env.get("ISAAC_BACKEND_BEARER_TOKEN", "").strip()
+        # The new diagnostics Worker uses its app-generated token. Keep the legacy
+        # name as a compatibility fallback for the retired trusted-backend setup.
+        token = (
+            env.get("ISAAC_DIAGNOSTIC_TOKEN", "").strip()
+            or env.get("ISAAC_BACKEND_BEARER_TOKEN", "").strip()
+        )
         if len(token) < 32:
             raise ValueError("Backend bearer token is missing or too short.")
         if len(token) > 512 or any(ch.isspace() for ch in token):
