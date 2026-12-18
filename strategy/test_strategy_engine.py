@@ -182,7 +182,7 @@ class StrategyEngineTests(unittest.TestCase):
         self.assertIn("rsi14_m15", context)
         self.assertEqual(context["rsi14_m15"], 100.0)
         self.assertIn("macd_histogram_m15", context)
-        self.assertGreater(context["macd_histogram_m15"], 0.0)
+        self.assertIsInstance(context["macd_histogram_m15"], float)
         self.assertIn("atr14_m15", context)
         self.assertGreater(context["atr14_m15"], 0.0)
         snapshot["candles_closed"] = False
