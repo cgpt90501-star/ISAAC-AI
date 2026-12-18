@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -56,6 +57,10 @@ class TradingDisplayInteractionTest {
     fun pauseDoesNotClaimMonitoringIsActiveWhenItIsStopped() {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-monitor-pause").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Save the diagnostics token in Settings first.")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("isaac-robot-status").performScrollTo()
         composeRule.onNodeWithText("Save the diagnostics token in Settings first.").assertIsDisplayed()
     }
