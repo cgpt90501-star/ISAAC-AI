@@ -60,8 +60,12 @@ class IsaacTrustedBackendClient(
             }
         }
         val context = json.optJSONObject("strategy_context")
+        val signal = json.optJSONObject("strategy_signal")
+        val plan = json.optJSONObject("trade_plan")
         val rsi = context?.optDouble("rsi14_m15", Double.NaN)?.takeIf { it.isFinite() }
         val spread = context?.optDouble("spread_pips", Double.NaN)?.takeIf { it.isFinite() }
+        fun planNumber(name: String): Double? =
+            plan?.optDouble(name, Double.NaN)?.takeIf { it.isFinite() }
         AutomationDiagnostics(
             accountMode = json.optString("account_mode", "UNKNOWN"),
             demoAccountVerified = json.optBoolean("broker_demo_account_verified", false),
@@ -74,6 +78,15 @@ class IsaacTrustedBackendClient(
             spreadPips = spread,
             sessionAllowed = context?.takeIf { it.has("session_allowed") }?.optBoolean("session_allowed"),
             dataQualityOk = context?.takeIf { it.has("data_quality_ok") }?.optBoolean("data_quality_ok"),
+            strategySignalReady = json.optBoolean("strategy_signal_ready", false),
+            signalLabel = signal?.optString("label") ?: "NO TRADE",
+            signalReason = signal?.optString("reason")?.takeIf { it.isNotBlank() },
+            planAllowed = plan?.optBoolean("allowed") == true,
+            entryReference = planNumber("entry_reference"),
+            stopLoss = planNumber("stop_loss"),
+            takeProfit1 = planNumber("take_profit_1"),
+            takeProfit2 = planNumber("take_profit_2"),
+            stopDistancePips = planNumber("stop_distance_pips"),
             durableJournalReady = json.optBoolean("durable_journal_ready", false),
             transactionReconciliationReady = json.optBoolean("transaction_stream_reconciliation_ready", false),
             executionRuntimeReady = json.optBoolean("trusted_execution_runtime_ready", false),
@@ -361,6 +374,15 @@ data class AutomationDiagnostics(
     val spreadPips: Double?,
     val sessionAllowed: Boolean?,
     val dataQualityOk: Boolean?,
+    val strategySignalReady: Boolean,
+    val signalLabel: String,
+    val signalReason: String?,
+    val planAllowed: Boolean,
+    val entryReference: Double?,
+    val stopLoss: Double?,
+    val takeProfit1: Double?,
+    val takeProfit2: Double?,
+    val stopDistancePips: Double?,
     val durableJournalReady: Boolean,
     val transactionReconciliationReady: Boolean,
     val executionRuntimeReady: Boolean,

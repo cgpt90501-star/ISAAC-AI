@@ -242,11 +242,13 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         Text("Waiting for verified market data. I will explain the setup when evidence is available.", color = AiMuted, fontSize = 7.sp, lineHeight = 9.sp)
                     }
                     NeonPanel(Modifier.heightIn(min = 112.dp).clickable { selectedTab = "STRATEGY" }.testTag("isaac-trading-signal"), contentPadding = 6.dp) {
+                        val diagnostic = automationDiagnostics
+                        val planReady = diagnostic?.planAllowed == true
                         Text("TRADING SIGNAL", color = AiGold, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                        Text("NO TRADE", color = AiGold, fontSize = 16.sp, fontWeight = FontWeight.Black)
-                        Text("Confidence: —", color = AiMuted, fontSize = 7.sp)
-                        Text("Entry  —", color = Color.White, fontSize = 8.sp)
-                        Text("SL  —     TP  —", color = Color.White, fontSize = 8.sp)
+                        Text(if (planReady) diagnostic?.signalLabel ?: "NO TRADE" else "NO TRADE", color = if (planReady) AiGreen else AiGold, fontSize = 16.sp, fontWeight = FontWeight.Black)
+                        Text(if (planReady) "SETUP ONLY · NO ORDER SENT" else diagnostic?.signalReason ?: "Waiting for verified setup", color = AiMuted, fontSize = 7.sp, maxLines = 2)
+                        Text("Entry  ${diagnostic?.entryReference?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 8.sp)
+                        Text("SL  ${diagnostic?.stopLoss?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}   TP  ${diagnostic?.takeProfit2?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 8.sp)
                         Text("LOCKED", color = AiRed, fontSize = 7.sp, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -264,11 +266,13 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     TinyLine("Spread", diagnostic?.spreadPips?.let { "%.2f pips".format(java.util.Locale.US, it) } ?: "—")
                 }
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "STRATEGY" }.testTag("isaac-trade-levels"), contentPadding = 6.dp) {
+                    val diagnostic = automationDiagnostics
+                    val planReady = diagnostic?.planAllowed == true
                     PanelTitle("TRADE LEVELS", AiGold)
-                    TinyLine("Entry", "—")
-                    TinyLine("Stop Loss", "—")
-                    TinyLine("Take Profit", "—")
-                    TinyLine("Setup", "Not valid")
+                    TinyLine("Entry", diagnostic?.entryReference?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—")
+                    TinyLine("Stop Loss", diagnostic?.stopLoss?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—")
+                    TinyLine("Take Profit", diagnostic?.takeProfit2?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—")
+                    TinyLine("Setup", if (planReady) diagnostic?.signalLabel ?: "Verified" else "NO TRADE")
                 }
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "SETTINGS" }.testTag("isaac-risk-control"), contentPadding = 6.dp) {
                     PanelTitle("RISK CONTROL", AiGold)
@@ -497,7 +501,7 @@ private fun TradingTabContent(
                 NeonPanel(Modifier.fillMaxWidth()) {
                     Text("AUTOMATION RELEASE GATES", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     InfoLine("Authenticated broker feed", if (automationDiagnostics?.brokerSnapshotReady == true) "Verified" else "Not verified")
-                    InfoLine("Objective structure / retest evidence", if (automationDiagnostics?.strategyContextReady == true) "Context verified · setup not approved" else "Incomplete")
+                    InfoLine("Objective structure / retest evidence", if (automationDiagnostics?.strategySignalReady == true) "Setup verified · analysis only" else if (automationDiagnostics?.strategyContextReady == true) "Context checked · no valid setup" else "Incomplete")
                     InfoLine("News clearance", "Not connected")
                     InfoLine("Broker-specific risk preflight", "Not verified")
                     InfoLine("Order execution", if (automationDiagnostics?.orderExecutionEnabled == true) "Enabled" else "Disabled")

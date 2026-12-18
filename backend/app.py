@@ -25,7 +25,7 @@ from exness_api.async_market_data import AsyncExnessMarketData
 from exness_api.async_read_only_client import AsyncExnessReadOnlyClient
 from exness_api.market_data import MarketDataValidationError
 from exness_api.read_only_client import ExnessApiError
-from strategy.strategy_engine import derive_strategy_context
+from strategy.strategy_engine import build_trade_plan, derive_strategy_context, evaluate_eurusd
 
 
 app = FastAPI(
@@ -360,6 +360,8 @@ async def automation_diagnostics(
     # fresh; derive_strategy_context rejects forming or stale bars.
     strategy_context = {}
     strategy_context_ready = False
+    strategy_signal = {"label": "NO TRADE", "reason": "Verified strategy evidence is unavailable."}
+    trade_plan = {"allowed": False, "reason": "Verified strategy evidence is unavailable."}
     if signed_tick_ready and isinstance(signed_quote, dict):
         try:
             stamp = signed_quote["timestamp_ms"]
@@ -388,13 +390,26 @@ async def automation_diagnostics(
                 "candles": candles["M15"], "candles_h1": candles["H1"],
                 "candles_h4": candles["H4"], "candles_closed": True,
             }
+            # A fresh signed quote is suitable for an analysis-only plan.
+            # No order is sent; independent broker/risk preflight remains mandatory.
             strategy_context = derive_strategy_context(
-                strategy_snapshot, execution_price_valid=False,
+                strategy_snapshot, execution_price_valid=True,
             )
             strategy_context_ready = bool(strategy_context)
+            if strategy_context_ready:
+                strategy_snapshot["strategy_context"] = strategy_context
+                strategy_signal = evaluate_eurusd(
+                    strategy_snapshot, now_ms=time.time_ns() // 1_000_000,
+                )
+                trade_plan = build_trade_plan(
+                    strategy_snapshot, signed_quote,
+                    now_ms=time.time_ns() // 1_000_000,
+                )
         except Exception:
             strategy_context = {}
             strategy_context_ready = False
+            strategy_signal = {"label": "NO TRADE", "reason": "Signed strategy analysis failed."}
+            trade_plan = {"allowed": False, "reason": "Signed strategy analysis failed."}
     if not strategy_context_ready:
         blockers.append("signed_strategy_candle_context_unavailable")
     if not journal_ready:
@@ -497,8 +512,11 @@ async def automation_diagnostics(
             "spread_pips": strategy_context.get("spread_pips"),
             "rsi14_m15": strategy_context.get("rsi14_m15"),
             "data_quality_ok": strategy_context.get("data_quality_ok"),
-            "execution_price_valid": False,
+            "execution_price_valid": strategy_context.get("execution_price_valid") is True,
         } if strategy_context_ready else None),
+        "strategy_signal_ready": strategy_signal.get("label") in ("BUY SETUP", "SELL SETUP"),
+        "strategy_signal": strategy_signal,
+        "trade_plan": trade_plan,
         "durable_journal_ready": journal_ready,
         "transaction_stream_reconciliation_ready": transaction_reconciliation_ready,
         "trusted_execution_runtime_ready": execution_runtime_ready,
