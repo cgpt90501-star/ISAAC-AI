@@ -117,6 +117,9 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
             async def get(self, key):
                 return None  # Missing state must fail closed as PAUSED.
 
+            async def put(self, key, value):
+                raise AssertionError("Paused order request must not write control state.")
+
         journal = SimpleNamespace(ctx=SimpleNamespace(storage=Storage()))
         headers = {"Authorization": f"Bearer {TOKEN}"}
         payload = {
