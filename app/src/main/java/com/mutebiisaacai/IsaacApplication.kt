@@ -103,6 +103,7 @@ import java.util.concurrent.TimeUnit
 @Composable
 fun IsaacApp() {
     val context = LocalContext.current
+    LaunchedEffect(Unit) { smartUpdaterDailyCheck(context) }
     val compactSplitWindow = LocalConfiguration.current.screenHeightDp < 360
     val coroutineScope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
