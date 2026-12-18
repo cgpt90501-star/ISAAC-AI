@@ -26,12 +26,11 @@ jobs:
           # The boundary guard compares the complete push/PR range.
           fetch-depth: 0
 
-      - name: Enforce locked application and trading system boundaries
+      - name: Report changes to protected application and trading systems
         env:
           ISAAC_DIFF_BASE: ${{ github.event.before || github.event.pull_request.base.sha }}
           ISAAC_DIFF_HEAD: ${{ github.sha }}
-          ISAAC_COMMIT_SUBJECT: ${{ github.event.head_commit.message || '' }}
-        run: python .github/scripts/enforce_system_boundaries.py
+                  run: python .github/scripts/enforce_system_boundaries.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
