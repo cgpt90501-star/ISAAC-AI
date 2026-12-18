@@ -499,5 +499,50 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(missing["allowed"])
 
 
+    async def test_monitor_health_requires_alarm_for_active_positions(self):
+        class AlarmStorage:
+            def __init__(self, alarm=None, fail=False):
+                self.alarm = alarm
+                self.fail = fail
+            async def getAlarm(self):
+                if self.fail:
+                    raise RuntimeError("alarm storage unavailable")
+                return self.alarm
+            def setAlarm(self, timestamp):
+                self.alarm = timestamp
+
+        self.journal.sql.exec("""
+            CREATE TABLE position_monitor_tasks (
+                intent_id TEXT PRIMARY KEY,
+                position_id TEXT NOT NULL,
+                state TEXT NOT NULL,
+                next_check_ms INTEGER NOT NULL,
+                last_check_ms INTEGER,
+                last_error TEXT
+            )
+        """)
+        self.journal.ctx = SimpleNamespace(storage=AlarmStorage())
+        idle = await self.journal.monitor_health()
+        self.assertTrue(idle["scheduler_ready"])
+        self.assertEqual(idle["active_positions"], 0)
+
+        self.journal.sql.exec(
+            """INSERT INTO position_monitor_tasks
+               (intent_id, position_id, state, next_check_ms)
+               VALUES ('intent-001', '12345', 'ACTIVE', 9999999999999)"""
+        )
+        missing_alarm = await self.journal.monitor_health()
+        self.assertFalse(missing_alarm["scheduler_ready"])
+        self.assertEqual(missing_alarm["active_positions"], 1)
+
+        self.journal.ctx = SimpleNamespace(storage=AlarmStorage(alarm=9999999999999))
+        scheduled = await self.journal.monitor_health()
+        self.assertTrue(scheduled["scheduler_ready"])
+        self.assertTrue(scheduled["alarm_scheduled"])
+
+        self.journal.ctx = SimpleNamespace(storage=AlarmStorage(fail=True))
+        unavailable = await self.journal.monitor_health()
+        self.assertFalse(unavailable["scheduler_ready"])
+
 if __name__ == "__main__":
     unittest.main()

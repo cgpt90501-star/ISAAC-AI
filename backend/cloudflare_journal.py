@@ -164,8 +164,28 @@ class IsaacExecutionJournal(DurableObject):
         rows = self.sql.exec(
             "SELECT COUNT(*) AS active FROM position_monitor_tasks WHERE state = 'ACTIVE'"
         ).one()
-        return {"scheduler_ready": True, "active_positions": rows.active,
-                "storage": "SQLITE_ALARM"}
+        storage = getattr(getattr(self, "ctx", None), "storage", None)
+        get_alarm = getattr(storage, "getAlarm", None)
+        set_alarm = getattr(storage, "setAlarm", None)
+        alarm_api_ready = callable(get_alarm) and callable(set_alarm)
+        alarm = None
+        if alarm_api_ready:
+            try:
+                alarm = await get_alarm()
+            except Exception:
+                alarm_api_ready = False
+        active_positions = int(rows.active or 0)
+        # A scheduler is not ready merely because the Durable Object class
+        # exists. Every persisted active watch must have a durable alarm.
+        scheduler_ready = alarm_api_ready and (
+            active_positions == 0 or alarm is not None
+        )
+        return {
+            "scheduler_ready": scheduler_ready,
+            "active_positions": active_positions,
+            "alarm_scheduled": alarm is not None,
+            "storage": "SQLITE_ALARM",
+        }
 
     async def alarm(self, alarm_info=None):
         """Reconcile every persisted watch against a fresh signed broker snapshot.
