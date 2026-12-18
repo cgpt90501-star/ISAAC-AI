@@ -8,11 +8,28 @@
     "python_process_pth_files"
   ],
   "workers_dev": true,
+  "keep_vars": true,
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
   },
   "vars": {
     "EXN_DISCOVERY_BASE_URL": "https://api.exness.com"
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ISAAC_EXECUTION_JOURNAL",
+        "class_name": "IsaacExecutionJournal"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "IsaacExecutionJournal"
+      ]
+    }
+  ]
 }
