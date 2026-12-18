@@ -1,5 +1,6 @@
 package com.mutebi.isaacai
 
+import android.Manifest
 import android.app.DownloadManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -21,30 +22,39 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import android.Manifest
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-private const val RELEASE_API = "https://api.github.com/repos/cgpt90501-star/ISAAC-AI/releases/latest"
-private const val UPDATE_PACKAGE = "com.mutebi.isaacai.diagnostic"
+private const val REPOSITORY = "cgpt90501-star/ISAAC-AI"
+private const val UPDATE_BRANCH = "isaac-reliable-agent-dev-2026-12-09"
+private const val RELEASE_API = "https://api.github.com/repos/$REPOSITORY/releases/latest"
+private const val COMMITS_API =
+    "https://api.github.com/repos/$REPOSITORY/commits?sha=$UPDATE_BRANCH&per_page=8"
 private val updateHttp = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(25, TimeUnit.SECONDS)
+    .readTimeout(30, TimeUnit.SECONDS)
     .build()
+
+private data class SmartChange(
+    val title: String,
+    val summary: String,
+    val shortSha: String,
+    val date: String,
+    val url: String
+)
 
 private data class SmartRelease(
     val versionCode: Int,
@@ -53,56 +63,112 @@ private data class SmartRelease(
     val publishedAt: String,
     val apkName: String,
     val apkUrl: String,
-    val apkSize: Long
+    val apkSize: Long,
+    val sha256: String
 )
 
-private suspend fun fetchSmartRelease(): SmartRelease = withContext(Dispatchers.IO) {
-    val request = Request.Builder().url(RELEASE_API)
-        .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "ISAAC-Smart-Updater").build()
-    updateHttp.newCall(request).execute().use { response ->
-        if (!response.isSuccessful) throw IllegalStateException(
-            if (response.code == 404) "No published ISAAC update is available yet."
-            else "Update check failed (HTTP ${response.code})."
-        )
-        val release = JSONObject(response.body?.string() ?: throw IllegalStateException("Empty release response."))
-        val assets = release.getJSONArray("assets")
-        var apk: JSONObject? = null
-        var manifest: JSONObject? = null
-        for (i in 0 until assets.length()) {
-            val item = assets.getJSONObject(i)
-            val name = item.optString("name")
-            if (name.endsWith(".apk", true) && (apk == null || name.contains("diagnostic", true))) apk = item
-            if (name.equals("update.json", true)) manifest = item
+private data class SmartUpdateSnapshot(
+    val changes: List<SmartChange>,
+    val release: SmartRelease?
+)
+
+private fun githubRequest(url: String): Request = Request.Builder()
+    .url(url)
+    .header("Accept", "application/vnd.github+json")
+    .header("X-GitHub-Api-Version", "2022-11-28")
+    .header("User-Agent", "MIAI-Smart-Updater")
+    .build()
+
+private suspend fun fetchSmartUpdateSnapshot(): SmartUpdateSnapshot = withContext(Dispatchers.IO) {
+    val changes = mutableListOf<SmartChange>()
+    updateHttp.newCall(githubRequest(COMMITS_API)).execute().use { response ->
+        if (!response.isSuccessful) {
+            throw IllegalStateException("GitHub update history check failed (HTTP ${response.code}).")
         }
-        val selected = apk ?: throw IllegalStateException("The latest release has no APK file.")
-        val manifestData = manifest?.let { asset ->
-            val req = Request.Builder().url(asset.getString("browser_download_url"))
-                .header("User-Agent", "ISAAC-Smart-Updater").build()
-            updateHttp.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) null else JSONObject(r.body?.string() ?: "")
+        val items = JSONArray(response.body?.string() ?: "[]")
+        for (i in 0 until minOf(items.length(), 8)) {
+            val item = items.optJSONObject(i) ?: continue
+            val commit = item.optJSONObject("commit") ?: continue
+            val message = commit.optString("message").trim()
+            val firstLine = message.lineSequence().firstOrNull().orEmpty()
+            val date = commit.optJSONObject("author")?.optString("date")
+                ?.takeIf { !it.isNullOrBlank() }.orEmpty()
+            changes += SmartChange(
+                title = firstLine.ifBlank { "GitHub update" }.take(140),
+                summary = message.lineSequence().drop(1).joinToString(" ").trim().take(280),
+                shortSha = item.optString("sha").take(7),
+                date = date.take(10).ifBlank { "Date not provided" },
+                url = item.optString("html_url")
+            )
+        }
+    }
+
+    var latestRelease: SmartRelease? = null
+    updateHttp.newCall(githubRequest(RELEASE_API)).execute().use { response ->
+        when {
+            response.code == 404 -> Unit // No published APK release yet; commit history is still useful.
+            !response.isSuccessful ->
+                throw IllegalStateException("GitHub release check failed (HTTP ${response.code}).")
+            else -> {
+                val release = JSONObject(response.body?.string() ?: "{}")
+                val assets = release.optJSONArray("assets") ?: JSONArray()
+                var apk: JSONObject? = null
+                var manifest: JSONObject? = null
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name")
+                    if (name.endsWith(".apk", true)) apk = asset
+                    if (name.equals("update.json", true)) manifest = asset
+                }
+                val manifestData = manifest?.let { asset ->
+                    val url = asset.optString("browser_download_url")
+                    if (url.isBlank()) null else runCatching {
+                        updateHttp.newCall(githubRequest(url)).execute().use { manifestResponse ->
+                            if (!manifestResponse.isSuccessful) null
+                            else JSONObject(manifestResponse.body?.string() ?: "{}")
+                        }
+                    }.getOrNull()
+                }
+                if (apk != null && manifestData != null) {
+                    val apkName = manifestData.optString("apkFile")
+                    val selected = if (apkName.isNotBlank()) {
+                        (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+                            .firstOrNull { it.optString("name") == apkName }
+                    } else apk
+                    val versionCode = manifestData.optInt("versionCode", 0)
+                    val digest = manifestData.optString("sha256").removePrefix("sha256:").lowercase(Locale.US)
+                    if (selected != null && versionCode > 0 && digest.matches(Regex("[a-f0-9]{64}"))) {
+                        latestRelease = SmartRelease(
+                            versionCode = versionCode,
+                            versionName = manifestData.optString("versionName")
+                                .ifBlank { release.optString("name", release.optString("tag_name")) },
+                            notes = release.optString("body").ifBlank { "Release notes were not provided." },
+                            publishedAt = release.optString("published_at"),
+                            apkName = selected.optString("name"),
+                            apkUrl = selected.optString("browser_download_url"),
+                            apkSize = selected.optLong("size", 0L),
+                            sha256 = digest
+                        )
+                    }
+                }
             }
         }
-        val tagVersion = release.optString("tag_name").removePrefix("v")
-        val parts = tagVersion.split(".", "-", "+")
-        val fallbackCode = parts.take(3).fold(0) { acc, part ->
-            acc * 1000 + (part.toIntOrNull() ?: 0)
-        }
-        val code = manifestData?.optInt("versionCode", 0)?.takeIf { it > 0 } ?: fallbackCode
-        val versionName = manifestData?.optString("versionName")?.takeIf { it.isNotBlank() }
-            ?: release.optString("name").ifBlank { release.optString("tag_name") }
-        SmartRelease(
-            versionCode = code,
-            versionName = versionName,
-            notes = release.optString("body").ifBlank { "Release notes were not provided." },
-            publishedAt = release.optString("published_at"),
-            apkName = selected.getString("name"),
-            apkUrl = selected.getString("browser_download_url"),
-            apkSize = selected.optLong("size", 0L)
-        )
     }
+    SmartUpdateSnapshot(changes, latestRelease)
 }
 
+private fun sha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
 
 internal suspend fun smartUpdaterDailyCheck(context: Context) {
     val prefs = context.getSharedPreferences("isaac_smart_updater", Context.MODE_PRIVATE)
@@ -110,8 +176,9 @@ internal suspend fun smartUpdaterDailyCheck(context: Context) {
     val last = prefs.getLong("last_silent_check_ms", 0L)
     if (now - last < 24L * 60L * 60L * 1000L) return
     try {
-        val latest = fetchSmartRelease()
+        val snapshot = fetchSmartUpdateSnapshot()
         prefs.edit().putLong("last_silent_check_ms", now).apply()
+        val latest = snapshot.release ?: return
         val installed = context.packageManager.getPackageInfo(context.packageName, 0)
         @Suppress("DEPRECATION")
         val currentCode = installed.versionCode
@@ -122,7 +189,7 @@ internal suspend fun smartUpdaterDailyCheck(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel("isaac_smart_updates", "ISAAC updates", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel("isaac_smart_updates", "MIAI updates", NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
         val openApp = context.packageManager.getLaunchIntentForPackage(context.packageName)
@@ -135,8 +202,8 @@ internal suspend fun smartUpdaterDailyCheck(context: Context) {
         }
         val notification = NotificationCompat.Builder(context, "isaac_smart_updates")
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("ISAAC update available")
-            .setContentText("Version ${latest.versionName} is ready. Open Smart Updater to review it.")
+            .setContentTitle("MIAI update available")
+            .setContentText("Version ${latest.versionName} is ready to review in Smart Updater.")
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
@@ -151,9 +218,9 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val updaterScope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("isaac_smart_updater", Context.MODE_PRIVATE) }
-    var release by remember { mutableStateOf<SmartRelease?>(null) }
+    var snapshot by remember { mutableStateOf<SmartUpdateSnapshot?>(null) }
     var checking by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Check for the latest ISAAC release.") }
+    var message by remember { mutableStateOf("Check GitHub for the latest MIAI changes.") }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var downloadId by remember { mutableLongStateOf(prefs.getLong("download_id", -1L)) }
@@ -171,29 +238,31 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
 
     suspend fun checkLatest() {
         checking = true
-        message = "Checking GitHub Releases…"
+        message = "Checking GitHub changes and published releases…"
         try {
-            release = fetchSmartRelease()
-            val latest = release!!
-            message = if (latest.versionCode > installedCode) "A new version is available."
-                else "Your ISAAC app is up to date."
+            snapshot = fetchSmartUpdateSnapshot()
+            val latest = snapshot?.release
+            message = when {
+                latest == null -> "GitHub changes were checked. No verified installable release is published yet."
+                latest.versionCode > installedCode -> "A new verified release is available to review."
+                else -> "Your installed app is up to date. Recent GitHub changes are shown below."
+            }
             prefs.edit().putLong("last_check_ms", System.currentTimeMillis()).apply()
         } catch (e: Exception) {
-            message = e.message ?: "Could not check for updates."
+            message = e.message ?: "Could not check GitHub for updates."
         } finally { checking = false }
     }
 
     LaunchedEffect(Unit) {
         val last = prefs.getLong("last_check_ms", 0L)
-        if (System.currentTimeMillis() - last >= 24L * 60L * 60L * 1000L || release == null) checkLatest()
+        if (System.currentTimeMillis() - last >= 24L * 60L * 60L * 1000L || snapshot == null) checkLatest()
     }
 
     LaunchedEffect(downloadId, downloading) {
         if (downloadId >= 0L && downloading) {
             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             while (true) {
-                val query = DownloadManager.Query().setFilterById(downloadId)
-                val cursor = manager.query(query)
+                val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId))
                 var finished = false
                 cursor?.use {
                     if (it.moveToFirst()) {
@@ -202,9 +271,11 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
                         val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
                         if (total > 0) progress = ((soFar * 100) / total).toInt().coerceIn(0, 100)
                         if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                            val uriString = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
-                            downloadedFile = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "isaac-smart-update.apk")
-                            message = "Download complete. Review and install the update."
+                            downloadedFile = File(
+                                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+                                "miai-smart-update.apk"
+                            )
+                            message = "Download complete. The file will be verified before installation."
                             downloading = false
                             finished = true
                         } else if (status == DownloadManager.STATUS_FAILED) {
@@ -226,13 +297,23 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
 
     fun startDownload(item: SmartRelease) {
         try {
+            if (item.apkUrl.isBlank()) {
+                message = "The release does not contain a valid APK download link."
+                return
+            }
+            val destination = File(
+                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+                "miai-smart-update.apk"
+            )
+            destination.parentFile?.mkdirs()
+            destination.delete()
             val request = DownloadManager.Request(Uri.parse(item.apkUrl))
-                .setTitle("ISAAC AI update ${item.versionName}")
-                .setDescription("Downloading the official ISAAC APK")
+                .setTitle("MIAI update ${item.versionName}")
+                .setDescription("Downloading the verified MIAI application update")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(false)
-                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "isaac-smart-update.apk")
+                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "miai-smart-update.apk")
             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             downloadId = manager.enqueue(request)
             prefs.edit().putLong("download_id", downloadId).apply()
@@ -243,14 +324,23 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
         } catch (e: Exception) { message = e.message ?: "Could not start the download." }
     }
 
-    fun installDownloaded() {
-        val file = downloadedFile ?: File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "isaac-smart-update.apk")
+    fun installDownloaded(item: SmartRelease) {
+        val file = downloadedFile ?: File(
+            context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+            "miai-smart-update.apk"
+        )
         if (!file.exists()) { message = "Downloaded APK could not be found. Download it again."; return }
         try {
+            if (sha256(file) != item.sha256) {
+                message = "Safety check blocked installation: the downloaded file failed its SHA-256 check."
+                file.delete()
+                downloadedFile = null
+                return
+            }
             @Suppress("DEPRECATION")
             val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNATURES)
-            if (archive?.packageName != UPDATE_PACKAGE) {
-                message = "Safety check blocked installation: this APK is not the ISAAC diagnostic app."
+            if (archive?.packageName != context.packageName) {
+                message = "This update is for a different app package. Your installed app was not changed."
                 return
             }
             @Suppress("DEPRECATION")
@@ -260,11 +350,17 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
             @Suppress("DEPRECATION")
             val current = installed.signatures?.map { it.toCharsString() }?.toSet()
             if (candidate.isNullOrEmpty() || current.isNullOrEmpty() || candidate != current) {
-                message = "Safety check blocked installation: the APK signing certificate does not match this installed app."
+                message = "Safety check blocked installation: the signing certificate does not match this installed app."
+                return
+            }
+            @Suppress("DEPRECATION")
+            val candidateVersion = archive.versionCode
+            if (candidateVersion <= installedCode) {
+                message = "This package is not a newer version of the installed app."
                 return
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-                message = "Allow ISAAC to install updates in Android settings, then return and tap Install."
+                message = "Allow MIAI to install updates in Android settings, then return and tap Install update."
                 context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
                 return
             }
@@ -274,7 +370,7 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(intent)
-        } catch (e: Exception) { message = e.message ?: "Could not open Android's installer." }
+        } catch (e: Exception) { message = e.message ?: "Could not verify or open the Android installer." }
     }
 
     Column(
@@ -289,27 +385,52 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
             Text("Installed version: $installedVersion (build $installedCode)", color = Color.White)
             Text(message, color = Color.LightGray)
             if (checking) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Gold)
-            release?.let { item ->
-                Divider(color = Gold.copy(alpha = 0.45f))
-                Text("Latest version: ${item.versionName} (build ${item.versionCode})", color = Gold)
-                Text("Release date: ${item.publishedAt.take(10).ifBlank { "Not provided" }}", color = Color.White)
-                Text("APK size: ${if (item.apkSize > 0) String.format(Locale.US, "%.1f MB", item.apkSize / 1048576.0) else "Not listed"}", color = Color.White)
-                Text("Release notes", color = Gold)
-                Text(item.notes, color = Color.LightGray)
-                if (item.versionCode > installedCode) {
-                    Button(onClick = { startDownload(item) }, enabled = !downloading, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black)) {
-                        Text(if (downloading) "Downloading…" else "Update")
-                    }
+
+            snapshot?.let { state ->
+                Text("LATEST GITHUB CHANGES", color = Gold, style = MaterialTheme.typography.titleMedium)
+                if (state.changes.isEmpty()) {
+                    Text("No recent commits were returned by GitHub.", color = Color.LightGray)
                 } else {
-                    Text("No newer release is available.", color = Color.LightGray)
+                    state.changes.forEach { change ->
+                        Divider(color = Gold.copy(alpha = 0.25f))
+                        Text(change.title, color = Color.White)
+                        if (change.summary.isNotBlank()) Text(change.summary, color = Color.LightGray)
+                        Text("${change.date}  •  ${change.shortSha}", color = Gold, style = MaterialTheme.typography.labelSmall)
+                        if (change.url.startsWith("https://github.com/")) {
+                            TextButton(onClick = {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(change.url)))
+                            }) { Text("View change on GitHub", color = Gold) }
+                        }
+                    }
                 }
-            }
-            if (downloading) {
-                LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Gold)
-                Text("Download progress: $progress%", color = Color.White)
-            }
-            if (downloadedFile?.exists() == true) {
-                Button(onClick = { installDownloaded() }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black)) { Text("Install update") }
+                Divider(color = Gold.copy(alpha = 0.45f))
+                Text("PUBLISHED APP UPDATE", color = Gold, style = MaterialTheme.typography.titleMedium)
+                val item = state.release
+                if (item == null) {
+                    Text("GitHub changes are visible above. An installable app update will appear here after a verified APK and update.json are published.", color = Color.LightGray)
+                } else {
+                    Text("Latest version: ${item.versionName} (build ${item.versionCode})", color = Color.White)
+                    Text("Release date: ${item.publishedAt.take(10).ifBlank { "Not provided" }}", color = Color.White)
+                    Text("APK size: ${if (item.apkSize > 0) String.format(Locale.US, "%.1f MB", item.apkSize / 1048576.0) else "Not listed"}", color = Color.White)
+                    Text("Release notes", color = Gold)
+                    Text(item.notes, color = Color.LightGray)
+                    if (item.versionCode > installedCode) {
+                        Button(onClick = { startDownload(item) }, enabled = !downloading, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black)) {
+                            Text(if (downloading) "Downloading…" else "Download update")
+                        }
+                    } else {
+                        Text("No newer app release is available.", color = Color.LightGray)
+                    }
+                    if (downloading) {
+                        LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Gold)
+                        Text("Download progress: $progress%", color = Color.White)
+                    }
+                    if (downloadedFile?.exists() == true && !downloading) {
+                        Button(onClick = { installDownloaded(item) }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black)) {
+                            Text("Verify and install update")
+                        }
+                    }
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
