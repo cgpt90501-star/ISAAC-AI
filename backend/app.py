@@ -392,6 +392,8 @@ async def automation_diagnostics(
             }
             # A fresh signed quote is suitable for an analysis-only plan.
             # No order is sent; independent broker/risk preflight remains mandatory.
+            if not (account_verified and broker_snapshot_ready and instrument_ready):
+                raise ValueError("DEMO account, broker snapshot and EURUSD conditions must all be verified.")
             strategy_context = derive_strategy_context(
                 strategy_snapshot, execution_price_valid=True,
             )
@@ -405,6 +407,11 @@ async def automation_diagnostics(
                     strategy_snapshot, signed_quote,
                     now_ms=time.time_ns() // 1_000_000,
                 )
+                if trade_plan.get("allowed") is not True:
+                    strategy_signal = {
+                        "label": "NO TRADE",
+                        "reason": trade_plan.get("reason") or strategy_signal.get("reason") or "A complete trade plan is unavailable.",
+                    }
         except Exception:
             strategy_context = {}
             strategy_context_ready = False
@@ -514,7 +521,7 @@ async def automation_diagnostics(
             "data_quality_ok": strategy_context.get("data_quality_ok"),
             "execution_price_valid": strategy_context.get("execution_price_valid") is True,
         } if strategy_context_ready else None),
-        "strategy_signal_ready": strategy_signal.get("label") in ("BUY SETUP", "SELL SETUP"),
+        "strategy_signal_ready": trade_plan.get("allowed") is True,
         "strategy_signal": strategy_signal,
         "trade_plan": trade_plan,
         "durable_journal_ready": journal_ready,
