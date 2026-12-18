@@ -20,13 +20,20 @@ if not base or set(base) == {"0"}:
         # First commit in a repository: compare against the empty Git tree.
         base = git("hash-object", "-t", "tree", "/dev/null")
 
-# Checkout defaults to a shallow clone. Fetch the exact comparison commit so
-# the guard can inspect the full requested range instead of failing open.
-subprocess.run(
-    ["git", "fetch", "--no-tags", "--depth=1", "origin", base],
-    check=True,
-    stdout=subprocess.DEVNULL,
-)
+# Fetch a missing comparison commit. The empty-tree object used for the
+# repository's first commit is local and must not be fetched from origin.
+if base != "4b825dc642cb6eb9a060e54bf8d69288fbee4904":
+    present = subprocess.run(
+        ["git", "cat-file", "-e", f"{base}^{{commit}}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0
+    if not present:
+        subprocess.run(
+            ["git", "fetch", "--no-tags", "--depth=1", "origin", base],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
 
 changed = git("diff", "--name-only", base, head).splitlines()
 
