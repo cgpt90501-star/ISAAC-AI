@@ -189,7 +189,7 @@ class IsaacExecutionJournal(DurableObject):
                 self.ctx.storage.setAlarm(upcoming.next_ms)
             return
         try:
-            names = ("ISAAC_BACKEND_BEARER_TOKEN", "EXN_API_KEY", "EXN_PRIVATE_KEY",
+            names = ("ISAAC_DIAGNOSTIC_TOKEN", "ISAAC_BACKEND_BEARER_TOKEN", "EXN_API_KEY", "EXN_PRIVATE_KEY",
                      "EXN_ACCOUNT_ID", "EXN_DEMO_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL",
                      "ISAAC_DEMO_EXECUTION_ENABLED")
             values = {}
