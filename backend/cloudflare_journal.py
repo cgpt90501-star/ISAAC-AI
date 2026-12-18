@@ -34,6 +34,30 @@ def _is_credential_key(key: object) -> bool:
     return any(fragment in normalized for fragment in _FORBIDDEN_KEY_FRAGMENTS)
 
 
+def _verified_monitor_protection(snapshot: dict, position_id: str, plan: dict,
+                                 checked_at_ms: int, now_ms: int):
+    """Return fresh broker-confirmed SL/TP evidence, or None on any uncertainty."""
+    if not isinstance(plan, dict):
+        return None
+    stop_loss = plan.get("stop_loss")
+    take_profit = plan.get("take_profit_2")
+    if stop_loss is None or take_profit is None:
+        return None
+    try:
+        from backend.broker_reconciliation import extract_position_protection
+        return extract_position_protection(
+            {"source": "EXNESS_SIGNED_READ_ONLY", "snapshot": snapshot},
+            position_id,
+            expected_instrument="EURUSD",
+            expected_stop_loss=stop_loss,
+            expected_take_profit=take_profit,
+            checked_at_ms=checked_at_ms,
+            now_ms=now_ms,
+        )
+    except Exception:
+        return None
+
+
 def _safe_payload(value: object) -> str:
     if not isinstance(value, dict):
         raise ValueError("Journal payload must be an object.")
@@ -162,10 +186,34 @@ class IsaacExecutionJournal(DurableObject):
 
     async def monitor_health(self):
         rows = self.sql.exec(
-            "SELECT COUNT(*) AS active FROM position_monitor_tasks WHERE state = 'ACTIVE'"
+            """SELECT COUNT(*) AS active,
+                      SUM(CASE WHEN last_error IS NOT NULL THEN 1 ELSE 0 END) AS issues
+               FROM position_monitor_tasks WHERE state = 'ACTIVE'"""
         ).one()
-        return {"scheduler_ready": True, "active_positions": rows.active,
-                "storage": "SQLITE_ALARM"}
+        storage = getattr(getattr(self, "ctx", None), "storage", None)
+        get_alarm = getattr(storage, "getAlarm", None)
+        set_alarm = getattr(storage, "setAlarm", None)
+        alarm_api_ready = callable(get_alarm) and callable(set_alarm)
+        alarm = None
+        if alarm_api_ready:
+            try:
+                alarm = await get_alarm()
+            except Exception:
+                alarm_api_ready = False
+        active_positions = int(rows.active or 0)
+        protection_or_reconciliation_issues = int(rows.issues or 0)
+        scheduler_ready = (
+            alarm_api_ready
+            and (active_positions == 0 or alarm is not None)
+            and protection_or_reconciliation_issues == 0
+        )
+        return {
+            "scheduler_ready": scheduler_ready,
+            "active_positions": active_positions,
+            "protection_or_reconciliation_issues": protection_or_reconciliation_issues,
+            "alarm_scheduled": alarm is not None,
+            "storage": "SQLITE_ALARM",
+        }
 
     async def alarm(self, alarm_info=None):
         """Reconcile every persisted watch against a fresh signed broker snapshot.
@@ -207,6 +255,7 @@ class IsaacExecutionJournal(DurableObject):
             client = AsyncExnessReadOnlyClient(config.exness)
             account = await client.read_account()
             snapshot = await client.read_trading_snapshot()
+            snapshot_checked_at = time.time_ns() // 1_000_000
             validate_trading_state_snapshot({
                 "event_type": "trading_state_snapshot", "payload": snapshot,
             })
@@ -312,6 +361,20 @@ class IsaacExecutionJournal(DurableObject):
                 position = matches[0]
                 metadata = intent_record.get("metadata", {}) if isinstance(intent_record, dict) else {}
                 plan = metadata.get("plan", {}) if isinstance(metadata, dict) else {}
+                protection = _verified_monitor_protection(
+                    snapshot, task.position_id, plan,
+                    checked_at_ms=snapshot_checked_at,
+                    now_ms=time.time_ns() // 1_000_000,
+                )
+                if protection is None:
+                    # Do not run target-management mutations while broker-side
+                    # SL/TP cannot be freshly proved for this exact position.
+                    self.sql.exec(
+                        """UPDATE position_monitor_tasks SET last_check_ms = ?,
+                           next_check_ms = ?, last_error = ? WHERE intent_id = ?""",
+                        now, now + 5000, "broker_position_protection_unverified", task.intent_id,
+                    )
+                    continue
                 direction = position.get("direction", position.get("side"))
                 close_quote = quote.get("bid") if direction == "buy" else quote.get("ask") if direction == "sell" else None
                 target_1 = plan.get("take_profit_1") if isinstance(plan, dict) else None
@@ -341,14 +404,17 @@ class IsaacExecutionJournal(DurableObject):
                     uuid.uuid4().hex, task.intent_id, "POSITION_SNAPSHOT",
                     {"source": "EXNESS_SIGNED_TRADING_SNAPSHOT",
                      "quote_source": "EXNESS_SIGNED_TICKS",
-                     "checked_at_ms": now, "quote_timestamp_ms": quote_at,
+                     "checked_at_ms": snapshot_checked_at, "quote_timestamp_ms": quote_at,
                      "position_id": task.position_id, "position_present": True,
+                     "protection_verified": True,
+                     "stop_loss_order_id": protection["stop_loss_order_id"],
+                     "take_profit_order_id": protection["take_profit_order_id"],
                      "volume": position.get("volume"), "direction": direction,
                      "close_quote": str(close_quote) if close_quote is not None else None,
                      "target_1_reached": target_1_reached,
                      "target_2_reached": target_2_reached, "state": "open"},
                 )
-                if execution_authorized and close_quote is not None:
+                if execution_authorized and protection is not None and close_quote is not None:
                     from decimal import Decimal
                     import hashlib
                     from backend.demo_runtime import create_demo_execution_coordinator
