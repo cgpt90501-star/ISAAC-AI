@@ -388,7 +388,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             robotMessage = "Signed DEMO feed verified · order execution remains disabled"
                         }
                     )
-                } else TradingTabContent(selectedTab, apiConnected, marketFeedStatus, tradingHistory, historyLoadError)
+                } else TradingTabContent(selectedTab, apiConnected, marketFeedStatus, tradingHistory, historyLoadError, automationDiagnostics, diagnosticsLoadError)
             }
 
             Text(robotMessage, Modifier.fillMaxWidth().testTag("isaac-robot-status"), color = AiMuted, fontSize = 8.sp)
@@ -455,7 +455,9 @@ private fun TradingTabContent(
     apiConnected: Boolean,
     marketFeedStatus: String,
     tradingHistory: JSONObject?,
-    historyLoadError: String?
+    historyLoadError: String?,
+    automationDiagnostics: AutomationDiagnostics?,
+    diagnosticsLoadError: String?
 ) {
     Column(Modifier.fillMaxWidth().testTag("isaac-tab-page-$selectedTab"), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         when (selectedTab) {
