@@ -7,7 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import.provider.Settings
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -100,6 +100,7 @@ private suspend fun fetchSmartRelease(): SmartRelease = withContext(Dispatchers.
 @Composable
 internal fun SmartUpdaterScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val updaterScope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("isaac_smart_updater", Context.MODE_PRIVATE) }
     var release by remember { mutableStateOf<SmartRelease?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -259,7 +260,7 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = { kotlinx.coroutines.MainScope().apply { launch { checkLatest() } } }, enabled = !checking) { Text("Check now", color = Gold) }
+            OutlinedButton(onClick = { updaterScope.launch { checkLatest() } }, enabled = !checking) { Text("Check now", color = Gold) }
             TextButton(onClick = onBack) { Text("Later", color = Gold) }
         }
     }
