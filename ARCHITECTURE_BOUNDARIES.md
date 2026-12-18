@@ -11,7 +11,7 @@ They may communicate only through explicit, narrow interfaces. Neither system ma
 
 Protected files: `app/src/main/java/com/mutebiisaacai/MainActivity.kt`, `ProfessionalSettings.kt`, `IsaacApprovedTradingDashboard.kt`, `IsaacTradingConnectionPanel.kt`, `IsaacTrustedBackendClient.kt`, `IsaacDiagnosticWorkerClient.kt`, `IsaacBackendTokenVault.kt`, and `IsaacDiagnosticTokenVault.kt`. Protected directories: `strategy/`, `execution/`, `exness_api/`, `backend/`, and `cloudflare_diagnostic/`.
 
-A change to a protected area requires explicit user approval before implementation. Record approval in the commit subject as `[APP-SYSTEMS-UNLOCK-APPROVED]`. Without that approval, CI rejects the change. Never use an updater, remote feature pack, or backend response to bypass this rule.
+A change to a protected area requires direct, explicit user approval before implementation. Before entering either area, explain which system will be changed, the exact files or functions involved, and the reason; then wait for the user's approval. No password, Git unlock phrase, or special commit message is required. The CI boundary step reports protected-file changes for review; it is an audit notice, not the user's authorization. Never use an updater, remote feature pack, or backend response to bypass this rule.
 
 ## Safe update boundary
 
