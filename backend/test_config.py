@@ -31,6 +31,12 @@ class BackendConfigTests(unittest.TestCase):
         self.assertEqual(config.exness.account_id, "123456789")
         self.assertEqual(config.exness.discovery_base_url, "https://mainapi.exness.com")
 
+    def test_accepts_app_generated_diagnostics_token_without_legacy_token(self):
+        env = _environment()
+        env["ISAAC_DIAGNOSTIC_TOKEN"] = "app-generated-diagnostics-token-123456"
+        env.pop("ISAAC_BACKEND_BEARER_TOKEN")
+        config = BackendConfig.from_environment(env)
+        self.assertEqual(config.api_token, env["ISAAC_DIAGNOSTIC_TOKEN"])
     def test_accepts_alternative_dns_widget_gateway(self):
         env = _environment()
         env["EXN_DISCOVERY_BASE_URL"] = "https://AlternativeAPI.Exness-API.com"
