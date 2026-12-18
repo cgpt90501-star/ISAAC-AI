@@ -91,8 +91,16 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             try {
                 val token = IsaacBackendTokenVault(appContext).read()
                     ?: throw IllegalStateException("Backend token is not saved on this phone.")
-                automationDiagnostics = IsaacTrustedBackendClient(bearerToken = token).readAutomationDiagnostics()
+                val backend = IsaacTrustedBackendClient(bearerToken = token)
+                automationDiagnostics = backend.readAutomationDiagnostics()
                 diagnosticsLoadError = null
+                // Restore the actual persistent backend intent after reconnect;
+                // never infer RUNNING from START_REQUESTED.
+                try {
+                    robotState = backend.readAutomationControl().state
+                } catch (_: Exception) {
+                    robotState = "CONTROL STATE UNAVAILABLE"
+                }
             } catch (error: Exception) {
                 automationDiagnostics = null
                 diagnosticsLoadError = error.message?.take(120) ?: "Live diagnostics unavailable."
