@@ -16,6 +16,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -180,6 +182,59 @@ jobs:
               exit "$build_status"
             fi
           done
+
+      - name: Build signed updater release and generate verified update manifest
+        id: signed_release
+        env:
+          MIAI_RELEASE_KEYSTORE_BASE64: ${{ secrets.MIAI_RELEASE_KEYSTORE_BASE64 }}
+          MIAI_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.MIAI_RELEASE_KEYSTORE_PASSWORD }}
+          MIAI_RELEASE_KEY_ALIAS: ${{ secrets.MIAI_RELEASE_KEY_ALIAS }}
+          MIAI_RELEASE_KEY_PASSWORD: ${{ secrets.MIAI_RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$MIAI_RELEASE_KEYSTORE_BASE64" ] || [ -z "$MIAI_RELEASE_KEYSTORE_PASSWORD" ] || [ -z "$MIAI_RELEASE_KEY_ALIAS" ] || [ -z "$MIAI_RELEASE_KEY_PASSWORD" ]; then
+            echo "Stable Android signing identity is not configured; safely skipping GitHub Release publishing."
+            exit 0
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/miai-release.jks"
+          printf '%s' "$MIAI_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          export MIAI_RELEASE_KEYSTORE_PATH="$KEYSTORE_PATH"
+          gradle assembleRelease --stacktrace
+
+          mkdir -p release-assets
+          cp app/build/outputs/apk/release/app-release.apk release-assets/MIAI.apk
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*$/\1/p' app/build.gradle.kts | head -n1)"
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*$/\1/p' app/build.gradle.kts | head -n1)"
+          PACKAGE_NAME="$(sed -nE 's/^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"([^"]+)".*$/\1/p' app/build.gradle.kts | head -n1)"
+          test -n "$VERSION_CODE" && test -n "$VERSION_NAME" && test -n "$PACKAGE_NAME"
+          SHA256="$(sha256sum release-assets/MIAI.apk | awk '{print $1}')"
+          printf '{"packageName":"%s","versionCode":%s,"versionName":"%s","apkFile":"MIAI.apk","sha256":"%s"}\n' "$PACKAGE_NAME" "$VERSION_CODE" "$VERSION_NAME" "$SHA256" > release-assets/update.json
+          {
+            echo "# MIAI $VERSION_NAME"
+            echo
+            echo "Verified Android release built from commit $GITHUB_SHA."
+            echo
+            echo "## Recent repository changes"
+            git log -8 --pretty=format:'- %s' "$GITHUB_SHA"
+            echo
+          } > release-assets/release-notes.md
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Publish verified GitHub Release for Smart Updater
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && hashFiles('release-assets/MIAI.apk') != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: miai-v${{ steps.signed_release.outputs.version_name }}-${{ steps.signed_release.outputs.version_code }}-${{ github.run_number }}
+          name: MIAI ${{ steps.signed_release.outputs.version_name }} (${{ steps.signed_release.outputs.version_code }})
+          body_path: release-assets/release-notes.md
+          files: |
+            release-assets/MIAI.apk
+            release-assets/update.json
+          make_latest: true
+          fail_on_unmatched_files: true
 
       - name: Upload Android display test reports
         if: always()
