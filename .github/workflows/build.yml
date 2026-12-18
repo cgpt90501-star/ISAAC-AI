@@ -203,12 +203,12 @@ jobs:
           gradle assembleRelease --stacktrace
           mkdir -p release-assets
           cp app/build/outputs/apk/release/app-release.apk release-assets/MIAI.apk
-          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*$/\\1/p' app/build.gradle.kts | head -n1)"
-          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*$/\\1/p' app/build.gradle.kts | head -n1)"
-          PACKAGE_NAME="$(sed -nE 's/^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"([^"]+)".*$/\\1/p' app/build.gradle.kts | head -n1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*$/\1/p' app/build.gradle.kts | head -n1)"
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*$/\1/p' app/build.gradle.kts | head -n1)"
+          PACKAGE_NAME="$(sed -nE 's/^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"([^"]+)".*$/\1/p' app/build.gradle.kts | head -n1)"
           test -n "$VERSION_CODE" && test -n "$VERSION_NAME" && test -n "$PACKAGE_NAME"
           SHA256="$(sha256sum release-assets/MIAI.apk | awk '{print $1}')"
-          printf '{"packageName":"%s","versionCode":%s,"versionName":"%s","apkFile":"MIAI.apk","sha256":"%s"}\\n' "$PACKAGE_NAME" "$VERSION_CODE" "$VERSION_NAME" "$SHA256" > release-assets/update.json
+          printf '{"packageName":"%s","versionCode":%s,"versionName":"%s","apkFile":"MIAI.apk","sha256":"%s"}\n' "$PACKAGE_NAME" "$VERSION_CODE" "$VERSION_NAME" "$SHA256" > release-assets/update.json
           {
             echo "# MIAI $VERSION_NAME"
             echo
