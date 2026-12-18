@@ -10,6 +10,14 @@ import org.junit.Test
 
 class IsaacTrustedBackendClientTest {
     @Test
+    fun defaultsToTheNewReadOnlyExnessDiagnosticsWorker() {
+        assertEquals(
+            "https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
+            IsaacTrustedBackendClient.DEFAULT_BASE_URL
+        )
+    }
+
+    @Test
     fun acceptsOnlyHttpsBackendUrls() {
         val url = IsaacTrustedBackendClient.requireSecureBackendUrl(
             "https://example.workers.dev"
