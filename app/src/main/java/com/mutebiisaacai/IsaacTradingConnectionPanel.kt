@@ -23,6 +23,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 
 private val ConnectionCyan = Color(0xFF24C8FF)
 private val ConnectionGold = Color(0xFFFFD33D)
@@ -32,7 +33,7 @@ private val ConnectionMuted = Color(0xFFB7C9DF)
 @Composable
 internal fun IsaacTradingConnectionPanel(
     timeframe: String = "M15",
-    onReadOnlyVerified: (String, List<BrokerCandle>) -> Unit = { _, _ -> }
+    onReadOnlyVerified: (String, List<BrokerCandle>, JSONObject) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -73,9 +74,10 @@ internal fun IsaacTradingConnectionPanel(
                         if (safeDemo) {
                             val utcFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
                             val from = utcFormat.format(Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)))
-                            val candles = client.readCandles(timeframe, from, 5)
+                            val snapshot = client.readTradingSnapshot()
+                            val candles = client.readCandles(timeframe, from, 100)
                             market = "Verified " + candles.size + " EURUSD " + timeframe + " candles"
-                            onReadOnlyVerified(timeframe, candles)
+                            onReadOnlyVerified(timeframe, candles, snapshot)
                             // Diagnostics are a separate, more expensive probe. A
                             // diagnostics failure must not erase successful signed
                             // account and candle verification.

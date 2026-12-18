@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var marketFeedStatus by remember { mutableStateOf("Not connected") }
     var verifiedChartTimeframe by remember { mutableStateOf<String?>(null) }
     var chartCandles by remember { mutableStateOf<List<IsaacChartCandle>>(emptyList()) }
+    var brokerSnapshot by remember { mutableStateOf<JSONObject?>(null) }
     val tabs = listOf("HOME", "MARKETS", "STRATEGY", "HISTORY", "SETTINGS")
     val dashboardScrollState = rememberScrollState()
 
@@ -98,8 +100,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 }
                 HeaderMetric("●", if (apiConnected) "Connected" else "NOT CONNECTED", "Exness API", if (apiConnected) AiGreen else AiGold, Modifier.weight(1f))
                 HeaderMetric("♟", "DEMO ONLY", "Trading policy", AiCyan, Modifier.weight(.75f))
-                HeaderMetric("$", "—", "Balance", Color.White, Modifier.weight(.75f))
-                HeaderMetric("▥", "—", "Equity", Color.White, Modifier.weight(.75f))
+                HeaderMetric("$", brokerSnapshot?.optJSONObject("snapshot")?.optJSONObject("account_state")?.optString("balance") ?: "—", "Balance", Color.White, Modifier.weight(.75f))
+                HeaderMetric("▥", brokerSnapshot?.optJSONObject("snapshot")?.optJSONObject("account_state")?.optString("equity") ?: "—", "Equity", Color.White, Modifier.weight(.75f))
                 HeaderMetric("▲", "—", "P/L Today", AiGreen, Modifier.weight(.75f))
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { selectedTab = "SETTINGS" }.testTag("isaac-notifications")) {
                     Text("♧", color = AiCyan, fontSize = 17.sp)
@@ -298,8 +300,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 }
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "HISTORY" }.testTag("isaac-open-positions"), contentPadding = 6.dp) {
                     PanelTitle("OPEN POSITIONS", AiCyan)
-                    Text("—", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
-                    Text("No verified positions", color = AiMuted, fontSize = 7.sp)
+                    Text(brokerSnapshot?.optJSONObject("snapshot")?.optJSONArray("positions")?.length()?.toString() ?: "—", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                    Text(if (brokerSnapshot == null) "No verified positions" else "Broker-verified positions", color = AiMuted, fontSize = 7.sp)
                 }
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "SETTINGS" }.testTag("isaac-account-protection"), contentPadding = 6.dp) {
                     PanelTitle("ACCOUNT PROTECTION", AiGold)
@@ -318,7 +320,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 if (selectedTab == "SETTINGS") {
                     IsaacTradingConnectionPanel(
                         timeframe = timeframe,
-                        onReadOnlyVerified = { verifiedTimeframe, candles ->
+                        onReadOnlyVerified = { verifiedTimeframe, candles, snapshot ->
+                            brokerSnapshot = snapshot
                             apiConnected = true
                             verifiedChartTimeframe = verifiedTimeframe
                             chartCandles = candles.mapIndexed { index, candle ->

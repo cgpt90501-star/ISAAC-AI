@@ -132,6 +132,28 @@ class IsaacTrustedBackendClient(
         postJson("v1/demo/positions/open", payload)
     }
 
+    /** Read broker-confirmed account, orders and positions; never trades. */
+    suspend fun readTradingSnapshot(): JSONObject = withContext(Dispatchers.IO) {
+        val json = get("v1/trading/snapshot")
+        require(json.optString("source") == "EXNESS_SIGNED_READ_ONLY") {
+            "Trading snapshot source could not be verified."
+        }
+        val snapshot = json.optJSONObject("snapshot")
+            ?: throw IOException("Verified trading snapshot is unavailable.")
+        val account = snapshot.optJSONObject("account_state")
+            ?: throw IOException("Verified account figures are unavailable.")
+        for (field in listOf("balance", "equity", "used_margin")) {
+            val value = account.optString(field, "")
+            require(value.toBigDecimalOrNull() != null) {
+                "Broker account $field is missing or invalid."
+            }
+        }
+        require(snapshot.optJSONArray("positions") != null && snapshot.optJSONArray("orders") != null) {
+            "Broker positions or orders are unavailable."
+        }
+        json
+    }
+
     suspend fun verifyDemoAccount(): DemoAccountVerification = withContext(Dispatchers.IO) {
         val json = get("v1/account/verification")
         DemoAccountVerification(
