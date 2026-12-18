@@ -37,13 +37,13 @@ app = FastAPI(
 )
 
 _SECRET_NAMES = (
-    "ISAAC_BACKEND_BEARER_TOKEN",
     "EXN_API_KEY",
     "EXN_PRIVATE_KEY",
     "EXN_ACCOUNT_ID",
     "EXN_DEMO_ACCOUNT_ID",
     "EXN_DISCOVERY_BASE_URL",
 )
+_AUTH_TOKEN_NAMES = ("ISAAC_DIAGNOSTIC_TOKEN", "ISAAC_BACKEND_BEARER_TOKEN")
 
 _CALENDAR_NAMES = ("ECONOMIC_CALENDAR_URL", "ECONOMIC_CALENDAR_TOKEN", "ECONOMIC_CALENDAR_SOURCE")
 _RUNTIME_NAMES = ("ISAAC_DEMO_EXECUTION_ENABLED",)
@@ -78,7 +78,7 @@ def _request_environment(request: Request) -> dict[str, str] | None:
     except (ImportError, AttributeError):
         worker_env = None
 
-    for name in _SECRET_NAMES + _CALENDAR_NAMES + _RUNTIME_NAMES:
+    for name in _SECRET_NAMES + _AUTH_TOKEN_NAMES + _CALENDAR_NAMES + _RUNTIME_NAMES:
         value = _binding_value(scope_bindings, name)
         if value is None or value == "":
             value = _binding_value(worker_env, name)
@@ -104,6 +104,8 @@ def _configuration_issue(request: Request) -> str:
     if env is None:
         return "cloudflare_environment_unavailable"
     missing = [name for name in _SECRET_NAMES if not env.get(name)]
+    if not any(env.get(name) for name in _AUTH_TOKEN_NAMES):
+        missing.append("ISAAC_DIAGNOSTIC_TOKEN_or_ISAAC_BACKEND_BEARER_TOKEN")
     if missing:
         return "missing_required_bindings:" + ",".join(missing)
     try:
