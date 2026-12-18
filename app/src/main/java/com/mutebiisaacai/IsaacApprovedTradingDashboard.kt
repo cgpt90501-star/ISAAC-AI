@@ -124,8 +124,11 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     catch (_: Exception) { robotState = "CONTROL STATE UNAVAILABLE" }
                 } catch (error: Exception) {
                     diagnosticsLoadError = error.message?.take(120) ?: "Live refresh unavailable."
-                    marketFeedStatus = "Refresh failed · previous values may be stale"
-                    // Fail closed: stale candles are removed rather than presented as live.
+                    marketFeedStatus = "Refresh failed · verified values cleared"
+                    // Fail closed: never leave an old account snapshot, readiness result,
+                    // or chart visible as if it were current after any refresh failure.
+                    brokerSnapshot = null
+                    automationDiagnostics = null
                     chartCandles = emptyList()
                     verifiedChartTimeframe = null
                 }
