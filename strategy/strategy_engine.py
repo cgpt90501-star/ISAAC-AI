@@ -336,6 +336,41 @@ def _rsi(values: list[float], period: int = 14) -> float | None:
     return 100.0 - (100.0 / (1.0 + relative_strength))
 
 
+def _macd_histogram(values: list[float]) -> float | None:
+    """Return MACD(12,26) minus its 9-period signal, using closed chronological bars."""
+    if len(values) < 35 or any(not _finite_number(v) for v in values):
+        return None
+    fast = _ema(values, 12)
+    slow = _ema(values, 26)
+    if fast is None or slow is None:
+        return None
+    # Build the MACD line over the full close series with the same SMA-seeded EMA.
+    lines = []
+    for end in range(26, len(values) + 1):
+        f, s = _ema(values[:end], 12), _ema(values[:end], 26)
+        if f is None or s is None:
+            return None
+        lines.append(f - s)
+    signal = _ema(lines, 9)
+    return (lines[-1] - signal) if signal is not None else None
+
+
+def _atr(candles: list[dict], period: int = 14) -> float | None:
+    """Wilder ATR from validated closed OHLC candles."""
+    if len(candles) < period + 1:
+        return None
+    true_ranges = []
+    for previous, current in zip(candles, candles[1:]):
+        high, low, prior_close = float(current["high"]), float(current["low"]), float(previous["close"])
+        true_ranges.append(max(high - low, abs(high - prior_close), abs(low - prior_close)))
+    if len(true_ranges) < period:
+        return None
+    value = sum(true_ranges[:period]) / period
+    for current in true_ranges[period:]:
+        value = (value * (period - 1) + current) / period
+    return value if _finite_number(value) and value > 0 else None
+
+
 def _swing_points(candles: list[dict], field: str) -> list[tuple[int, float]]:
     points = []
     for index in range(2, len(candles) - 2):
@@ -477,9 +512,13 @@ def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = Non
     ema200_h1 = _ema([float(c["close"]) for c in h1], 200)
     ema50_h4 = _ema([float(c["close"]) for c in h4], 50)
     ema200_h4 = _ema([float(c["close"]) for c in h4], 200)
-    rsi14_m15 = _rsi([float(c["close"]) for c in m15], 14)
+    m15_closes = [float(c["close"]) for c in m15]
+    rsi14_m15 = _rsi(m15_closes, 14)
+    macd_histogram_m15 = _macd_histogram(m15_closes)
+    atr14_m15 = _atr(m15, 14)
     if any(v is None or not _finite_number(v) for v in
-           (ema50_h1, ema200_h1, ema50_h4, ema200_h4, rsi14_m15)):
+           (ema50_h1, ema200_h1, ema50_h4, ema200_h4, rsi14_m15,
+            macd_histogram_m15, atr14_m15)):
         return {}
     tick_bid, tick_ask = snapshot.get("bid"), snapshot.get("ask")
     if (not _finite_number(tick_bid) or not _finite_number(tick_ask)
@@ -528,6 +567,8 @@ def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = Non
         "h1_structure": structure, "h1_resistance": resistance, "h1_support": support,
         "m15_breakout_close": breakout, "m15_retest_holds": retest, "m15_pattern": pattern,
         "rsi14_m15": float(rsi14_m15),
+        "macd_histogram_m15": float(macd_histogram_m15),
+        "atr14_m15": float(atr14_m15),
         "distance_from_ema50_pips": abs(float(m15[-1]["close"]) - ema50) / PIP,
         "spread_pips": (float(snapshot["ask"]) - float(snapshot["bid"])) / PIP,
         "session_allowed": approved_eat_session(stamp), "news_clear": news_ok, "data_quality_ok": True,

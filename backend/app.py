@@ -518,6 +518,8 @@ async def automation_diagnostics(
             "session_allowed": strategy_context.get("session_allowed"),
             "spread_pips": strategy_context.get("spread_pips"),
             "rsi14_m15": strategy_context.get("rsi14_m15"),
+            "macd_histogram_m15": strategy_context.get("macd_histogram_m15"),
+            "atr14_m15": strategy_context.get("atr14_m15"),
             "data_quality_ok": strategy_context.get("data_quality_ok"),
             "execution_price_valid": strategy_context.get("execution_price_valid") is True,
         } if strategy_context_ready else None),

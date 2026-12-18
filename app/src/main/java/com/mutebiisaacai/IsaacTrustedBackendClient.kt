@@ -63,6 +63,8 @@ class IsaacTrustedBackendClient(
         val signal = json.optJSONObject("strategy_signal")
         val plan = json.optJSONObject("trade_plan")
         val rsi = context?.optDouble("rsi14_m15", Double.NaN)?.takeIf { it.isFinite() }
+        val macd = context?.optDouble("macd_histogram_m15", Double.NaN)?.takeIf { it.isFinite() }
+        val atr = context?.optDouble("atr14_m15", Double.NaN)?.takeIf { it.isFinite() }
         val spread = context?.optDouble("spread_pips", Double.NaN)?.takeIf { it.isFinite() }
         fun planNumber(name: String): Double? =
             plan?.optDouble(name, Double.NaN)?.takeIf { it.isFinite() }
@@ -75,6 +77,8 @@ class IsaacTrustedBackendClient(
             strategyContextReady = json.optBoolean("strategy_context_ready", false),
             h1Structure = context?.optString("h1_structure")?.takeIf { it.isNotBlank() },
             rsi14M15 = rsi,
+            macdHistogramM15 = macd,
+            atr14M15 = atr,
             spreadPips = spread,
             sessionAllowed = context?.takeIf { it.has("session_allowed") }?.optBoolean("session_allowed"),
             dataQualityOk = context?.takeIf { it.has("data_quality_ok") }?.optBoolean("data_quality_ok"),
@@ -371,6 +375,8 @@ data class AutomationDiagnostics(
     val strategyContextReady: Boolean,
     val h1Structure: String?,
     val rsi14M15: Double?,
+    val macdHistogramM15: Double?,
+    val atr14M15: Double?,
     val spreadPips: Double?,
     val sessionAllowed: Boolean?,
     val dataQualityOk: Boolean?,

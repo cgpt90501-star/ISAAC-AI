@@ -22,7 +22,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -81,29 +87,49 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         }
     }
 
-    // Read the backend's live diagnostics after the signed DEMO snapshot
-    // has connected. These fields are evidence only; they never enable orders.
-    LaunchedEffect(apiConnected) {
+    // Refresh only while this dashboard is composed, with one bounded request
+    // cycle every 30 seconds. A timeframe change cancels the old cycle and fetches
+    // the newly selected signed EURUSD candles; no fabricated fallback is used.
+    LaunchedEffect(apiConnected, timeframe) {
         if (!apiConnected) {
             automationDiagnostics = null
             diagnosticsLoadError = null
+            brokerSnapshot = null
+            chartCandles = emptyList()
+            verifiedChartTimeframe = null
+            marketFeedStatus = "Not connected"
         } else {
-            try {
-                val token = IsaacBackendTokenVault(appContext).read()
-                    ?: throw IllegalStateException("Backend token is not saved on this phone.")
-                val backend = IsaacTrustedBackendClient(bearerToken = token)
-                automationDiagnostics = backend.readAutomationDiagnostics()
-                diagnosticsLoadError = null
-                // Restore the actual persistent backend intent after reconnect;
-                // never infer RUNNING from START_REQUESTED.
+            while (true) {
                 try {
-                    robotState = backend.readAutomationControl().state
-                } catch (_: Exception) {
-                    robotState = "CONTROL STATE UNAVAILABLE"
+                    val token = IsaacBackendTokenVault(appContext).read()
+                        ?: throw IllegalStateException("Backend token is not saved on this phone.")
+                    val backend = IsaacTrustedBackendClient(bearerToken = token)
+                    val utc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                    }
+                    val from = utc.format(Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)))
+                    val candles = backend.readCandles(timeframe, from, 100)
+                    val snapshot = backend.readTradingSnapshot()
+                    val diagnostics = backend.readAutomationDiagnostics()
+                    brokerSnapshot = snapshot
+                    automationDiagnostics = diagnostics
+                    chartCandles = candles.mapIndexed { index, candle ->
+                        IsaacChartCandle(index + 1L, candle.open, candle.high, candle.low, candle.close)
+                    }
+                    verifiedChartTimeframe = timeframe
+                    marketFeedStatus = "Verified ${candles.size} EURUSD $timeframe candles"
+                    diagnosticsLoadError = null
+                    // Restore only the persisted intent; it never means orders are enabled.
+                    try { robotState = backend.readAutomationControl().state }
+                    catch (_: Exception) { robotState = "CONTROL STATE UNAVAILABLE" }
+                } catch (error: Exception) {
+                    diagnosticsLoadError = error.message?.take(120) ?: "Live refresh unavailable."
+                    marketFeedStatus = "Refresh failed · previous values may be stale"
+                    // Fail closed: stale candles are removed rather than presented as live.
+                    chartCandles = emptyList()
+                    verifiedChartTimeframe = null
                 }
-            } catch (error: Exception) {
-                automationDiagnostics = null
-                diagnosticsLoadError = error.message?.take(120) ?: "Live diagnostics unavailable."
+                delay(30_000L)
             }
         }
     }
@@ -179,9 +205,12 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                                     .clickable {
                                         if (frame != "⌁") {
                                             timeframe = frame
-                                            if (verifiedChartTimeframe != frame) {
+                                            if (apiConnected) {
                                                 chartCandles = emptyList()
-                                                marketFeedStatus = "Reconnect to load verified $frame candles"
+                                                marketFeedStatus = "Loading signed $frame candles…"
+                                            } else {
+                                                chartCandles = emptyList()
+                                                marketFeedStatus = "Connect the verified DEMO account to load $frame candles"
                                             }
                                         } else selectedTab = "MARKETS"
                                     }
@@ -261,8 +290,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     val diagnostic = automationDiagnostics
                     TinyLine("Trend", diagnostic?.h1Structure ?: if (apiConnected) "Checking" else "Awaiting")
                     TinyLine("RSI", diagnostic?.rsi14M15?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—")
-                    TinyLine("MACD", "—")
-                    TinyLine("ATR", "—")
+                    TinyLine("MACD", diagnostic?.macdHistogramM15?.let { "%.5f".format(Locale.US, it) } ?: "—")
+                    TinyLine("ATR", diagnostic?.atr14M15?.let { "%.5f".format(Locale.US, it) } ?: "—")
                     TinyLine("Spread", diagnostic?.spreadPips?.let { "%.2f pips".format(java.util.Locale.US, it) } ?: "—")
                 }
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "STRATEGY" }.testTag("isaac-trade-levels"), contentPadding = 6.dp) {
@@ -276,10 +305,11 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 }
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "SETTINGS" }.testTag("isaac-risk-control"), contentPadding = 6.dp) {
                     PanelTitle("RISK CONTROL", AiGold)
-                    TinyLine("Risk/trade", "—")
-                    TinyLine("Daily loss", "—")
-                    TinyLine("Free margin", "—")
-                    Text("Protection locked", color = AiGold, fontSize = 7.sp)
+                    val account = brokerSnapshot?.optJSONObject("snapshot")?.optJSONObject("account_state")
+                    TinyLine("Risk/trade", "1.0% policy")
+                    TinyLine("Daily loss", "— · baseline unavailable")
+                    TinyLine("Free margin", account?.optString("free_margin")?.takeIf { it.isNotBlank() && it != "null" } ?: "—")
+                    Text("Orders locked · signed account only", color = AiGold, fontSize = 7.sp)
                 }
                 NeonPanel(Modifier.weight(1f).testTag("isaac-robot-controls"), contentPadding = 5.dp) {
                     PanelTitle("AUTOMATION CONTROL · DEMO", AiGold)
@@ -356,9 +386,14 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 }
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "SETTINGS" }.testTag("isaac-account-protection"), contentPadding = 6.dp) {
                     PanelTitle("ACCOUNT PROTECTION", AiGold)
-                    TinyLine("Daily limit", "—")
-                    TinyLine("Drawdown", "—")
-                    Text("Feed unavailable", color = AiMuted, fontSize = 7.sp)
+                    TinyLine("Daily limit", "−3% / +4% policy")
+                    TinyLine("Drawdown", "— · peak baseline unavailable")
+                    Text(
+                        if (automationDiagnostics?.monitorSchedulerReady == true) "Monitor scheduler ready"
+                        else "Position monitor NOT verified",
+                        color = if (automationDiagnostics?.monitorSchedulerReady == true) AiGreen else AiRed,
+                        fontSize = 7.sp
+                    )
                 }
                 NeonPanel(Modifier.weight(1f).clickable { selectedTab = "MARKETS" }.testTag("isaac-market-news"), contentPadding = 6.dp) {
                     PanelTitle("MARKET NEWS", AiCyan)

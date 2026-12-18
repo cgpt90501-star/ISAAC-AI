@@ -42,7 +42,8 @@ class TradingWorkspaceRenderingTest {
         composeRule.onNodeWithText("OPEN POSITIONS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("ACCOUNT PROTECTION").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("MARKET NEWS").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("NO TRADE").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-trading-signal").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-trade-levels").performScrollTo().assertIsDisplayed()
     }
 
     @Test

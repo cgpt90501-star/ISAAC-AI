@@ -116,7 +116,8 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("APPROVED EURUSD BASELINE").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("EMA 50 / EMA 200").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("AUTOMATION RELEASE GATES").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("NO TRADE").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-trading-signal").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-trade-levels").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -127,7 +128,7 @@ class TradingDisplayInteractionTest {
 
         composeRule.onNodeWithTag("isaac-tab-HISTORY").performClick()
         composeRule.onNodeWithText("HISTORY · BROKER-VERIFIED RECORDS").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Verified trade records").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Connect and verify the Exness DEMO account in Settings to load signed deal history.").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
         composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
