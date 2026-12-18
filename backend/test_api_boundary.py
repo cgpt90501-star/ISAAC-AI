@@ -19,7 +19,10 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertFalse(_authorized("Bearer wrong-token", config))
 
     def test_only_read_only_exness_market_data_routes_are_exposed(self):
-        routes = {route.path: route for route in app.routes}
+        routes = {}
+        for route in app.routes:
+            if hasattr(route, "path"):
+                routes.setdefault(route.path, set()).update(route.methods or set())
         self.assertIn("/health", routes)
         self.assertIn("/v1/status", routes)
         self.assertIn("/v1/news/clearance", routes)
@@ -29,14 +32,14 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertIn("/v1/automation/control", routes)
         for path, route in routes.items():
             if path == "/v1/demo/positions/open":
-                self.assertEqual(route.methods, {"POST"}, path)
+                self.assertEqual(route, {"POST"}, path)
             elif path == "/v1/automation/control":
-                self.assertEqual(route.methods, {"GET", "POST"}, path)
+                self.assertEqual(route, {"GET", "POST"}, path)
             elif path.startswith("/v1/"):
-                self.assertEqual(route.methods, {"GET"}, path)
+                self.assertEqual(route, {"GET"}, path)
         mutation_routes = [
             path for path, route in routes.items()
-            if path.startswith("/v1/") and route.methods - {"GET"}
+            if path.startswith("/v1/") and route - {"GET"}
         ]
         self.assertEqual(
             set(mutation_routes),
