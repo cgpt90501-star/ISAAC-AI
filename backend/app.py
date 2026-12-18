@@ -764,7 +764,8 @@ async def read_candles(
         ) from None
 
 
-# Persistent authenticated automation intent controls. These controls only
-# record operator intent; they never authorize or submit broker orders.
-from backend.automation_control import router as automation_control_router
-app.include_router(automation_control_router)
+# Register these endpoints directly so the existing API-boundary tests can
+# inspect each route and ensure the backend exposes no unintended mutations.
+from backend.automation_control import get_automation_control, set_automation_control
+app.add_api_route("/v1/automation/control", get_automation_control, methods=["GET"], include_in_schema=False)
+app.add_api_route("/v1/automation/control", set_automation_control, methods=["POST"], include_in_schema=False)
