@@ -367,7 +367,7 @@ async def automation_diagnostics(
             stamp = signed_quote["timestamp_ms"]
             market = _market_data_client(config)
             candle_requests = (
-                ("M15", 24, 15 * 60_000),
+                ("M15", 60, 15 * 60_000),
                 ("H1", 205, 60 * 60_000),
                 ("H4", 205, 4 * 60 * 60_000),
             )

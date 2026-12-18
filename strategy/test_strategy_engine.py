@@ -99,7 +99,7 @@ class StrategyEngineTests(unittest.TestCase):
             return rows
         snap = {"symbol": "EURUSD", "account_mode": "DEMO",
                 "source": "EXNESS_SIGNED_READ_ONLY", "quote_source": "EXNESS_SIGNED_TICKS",
-                "candles": candles(20, interval_seconds=15 * 60),
+                "candles": candles(40, interval_seconds=15 * 60),
                 "candles_h1": candles(205, 0.01, 60 * 60),
                 "candles_h4": candles(205, 0.02, 4 * 60 * 60), "candles_closed": True,
                 "bid": 1.0001, "ask": 1.0002, "timestamp_ms": 1797242400000}
@@ -119,7 +119,7 @@ class StrategyEngineTests(unittest.TestCase):
             return rows
         snap = {"symbol": "EURUSD", "account_mode": "DEMO",
                 "source": "EXNESS_SIGNED_READ_ONLY", "quote_source": "EXNESS_SIGNED_TICKS",
-                "candles": candles(20, interval_ms=15 * 60_000),
+                "candles": candles(40, interval_ms=15 * 60_000),
                 "candles_h1": candles(205, 0.01, 60 * 60_000),
                 "candles_h4": candles(205, 0.02, 4 * 60 * 60_000), "candles_closed": True,
                 "bid": 1.0001, "ask": 1.0002, "timestamp_ms": stamp}
@@ -172,7 +172,7 @@ class StrategyEngineTests(unittest.TestCase):
             return rows
         snapshot = {"symbol": "EURUSD", "account_mode": "DEMO",
             "source": "EXNESS_SIGNED_READ_ONLY", "quote_source": "EXNESS_SIGNED_TICKS",
-            "candles": candles(20, interval_ms=15 * 60_000),
+            "candles": candles(40, interval_ms=15 * 60_000),
             "candles_h1": candles(205, 0.01, 60 * 60_000),
             "candles_h4": candles(205, 0.02, 4 * 60 * 60_000), "candles_closed": True,
             "bid": 1.0001, "ask": 1.0002, "timestamp_ms": stamp}
@@ -181,6 +181,10 @@ class StrategyEngineTests(unittest.TestCase):
         self.assertIn("ema200_h4", context)
         self.assertIn("rsi14_m15", context)
         self.assertEqual(context["rsi14_m15"], 100.0)
+        self.assertIn("macd_histogram_m15", context)
+        self.assertGreater(context["macd_histogram_m15"], 0.0)
+        self.assertIn("atr14_m15", context)
+        self.assertGreater(context["atr14_m15"], 0.0)
         snapshot["candles_closed"] = False
         self.assertEqual(derive_strategy_context(snapshot), {})
         snapshot["candles_closed"] = True
