@@ -73,6 +73,45 @@ class AsyncExnessReadOnlyClientTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_signed_deal_history_uses_authenticated_get_and_bounded_query(self):
+        async def scenario():
+            calls = []
+
+            async def transport(method, url, headers, body, timeout):
+                calls.append((method, url, headers, body))
+                self.assertIn("EXN-SIGN", headers)
+                self.assertIn("EXN-DATA", headers)
+                if "access-point?" in url:
+                    return b'{"access_point":"https://account.example","account_id":"123456"}'
+                return b'{"items":[{"event_time":"2026-12-18T10:00:00Z","deal":{"position_id":"123","instrument":"EURUSD","type":"close"}}],"next_cursor":null}'
+
+            client = AsyncExnessReadOnlyClient(self.config, transport)
+            result = await client.read_deals_history(
+                from_time="2026-12-11T00:00:00Z", instrument="EURUSD", limit=200,
+            )
+            self.assertEqual(len(result["items"]), 1)
+            self.assertEqual(len(calls), 2)
+            self.assertTrue(all(call[0] == "GET" and call[3] is None for call in calls))
+            self.assertIn("/v1/history/accounts/123456/deals?", calls[1][1])
+            self.assertIn("instrument=EURUSD", calls[1][1])
+            self.assertIn("limit=200", calls[1][1])
+
+        asyncio.run(scenario())
+
+    def test_deal_history_rejects_invalid_range_and_limit(self):
+        async def scenario():
+            client = AsyncExnessReadOnlyClient(self.config)
+            with self.assertRaises(ValueError):
+                await client.read_deals_history(
+                    from_time="not-a-date", instrument="EURUSD", limit=200,
+                )
+            with self.assertRaises(ValueError):
+                await client.read_deals_history(
+                    from_time="2026-12-11T00:00:00Z", instrument="EURUSD", limit=201,
+                )
+
+        asyncio.run(scenario())
+
     def test_no_order_methods_are_exposed(self):
         client = AsyncExnessReadOnlyClient(self.config)
         self.assertFalse(hasattr(client, "place_order"))
