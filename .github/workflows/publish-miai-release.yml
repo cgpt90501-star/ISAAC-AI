@@ -1,0 +1,86 @@
+name: Publish MIAI Smart Updater Release
+
+on:
+  workflow_run:
+    workflows: ["Build ISAAC APK"]
+    types: [completed]
+    branches: [isaac-reliable-agent-dev-2026-12-09]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'isaac-reliable-agent-dev-2026-12-09'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the exact tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.12.1
+
+      - name: Build signed APK and verified update manifest
+        id: signed_release
+        env:
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          MIAI_RELEASE_KEYSTORE_BASE64: ${{ secrets.MIAI_RELEASE_KEYSTORE_BASE64 }}
+          MIAI_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.MIAI_RELEASE_KEYSTORE_PASSWORD }}
+          MIAI_RELEASE_KEY_ALIAS: ${{ secrets.MIAI_RELEASE_KEY_ALIAS }}
+          MIAI_RELEASE_KEY_PASSWORD: ${{ secrets.MIAI_RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$MIAI_RELEASE_KEYSTORE_BASE64" ] || [ -z "$MIAI_RELEASE_KEYSTORE_PASSWORD" ] || [ -z "$MIAI_RELEASE_KEY_ALIAS" ] || [ -z "$MIAI_RELEASE_KEY_PASSWORD" ]; then
+            echo "Stable Android signing identity is not configured; no APK release will be published."
+            exit 0
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/miai-release.jks"
+          printf '%s' "$MIAI_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          export MIAI_RELEASE_KEYSTORE_PATH="$KEYSTORE_PATH"
+          gradle assembleRelease --stacktrace
+          mkdir -p release-assets
+          cp app/build/outputs/apk/release/app-release.apk release-assets/MIAI.apk
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*$/\\1/p' app/build.gradle.kts | head -n1)"
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*$/\\1/p' app/build.gradle.kts | head -n1)"
+          PACKAGE_NAME="$(sed -nE 's/^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"([^"]+)".*$/\\1/p' app/build.gradle.kts | head -n1)"
+          test -n "$VERSION_CODE" && test -n "$VERSION_NAME" && test -n "$PACKAGE_NAME"
+          SHA256="$(sha256sum release-assets/MIAI.apk | awk '{print $1}')"
+          printf '{"packageName":"%s","versionCode":%s,"versionName":"%s","apkFile":"MIAI.apk","sha256":"%s"}\\n' "$PACKAGE_NAME" "$VERSION_CODE" "$VERSION_NAME" "$SHA256" > release-assets/update.json
+          {
+            echo "# MIAI $VERSION_NAME"
+            echo
+            echo "Verified Android release built from tested commit $GITHUB_SHA."
+            echo
+            echo "## Recent repository changes"
+            git log -8 --pretty=format:'- %s' "$GITHUB_SHA"
+            echo
+          } > release-assets/release-notes.md
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "release_ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        if: success() && steps.signed_release.outputs.release_ready == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: miai-v${{ steps.signed_release.outputs.version_name }}-${{ steps.signed_release.outputs.version_code }}-${{ github.run_number }}
+          name: MIAI ${{ steps.signed_release.outputs.version_name }} (${{ steps.signed_release.outputs.version_code }})
+          body_path: release-assets/release-notes.md
+          files: |
+            release-assets/MIAI.apk
+            release-assets/update.json
+          make_latest: true
+          fail_on_unmatched_files: true
