@@ -54,6 +54,52 @@ jobs:
           fi
           echo "Groq API key is configured."
 
+      - name: Diagnose Android signing secrets safely
+        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09'
+        env:
+          MIAI_RELEASE_KEYSTORE_BASE64: ${{ secrets.MIAI_RELEASE_KEYSTORE_BASE64 }}
+          MIAI_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.MIAI_RELEASE_KEYSTORE_PASSWORD }}
+          MIAI_RELEASE_KEY_ALIAS: ${{ secrets.MIAI_RELEASE_KEY_ALIAS }}
+          MIAI_RELEASE_KEY_PASSWORD: ${{ secrets.MIAI_RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          failed=0
+          for name in MIAI_RELEASE_KEYSTORE_BASE64 MIAI_RELEASE_KEYSTORE_PASSWORD MIAI_RELEASE_KEY_ALIAS MIAI_RELEASE_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "FAIL: $name is empty or missing."
+              failed=1
+            else
+              echo "PASS: $name is present."
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "Signing diagnostic stopped: one or more required secrets are missing."
+            exit 1
+          fi
+          P12="$RUNNER_TEMP/miai-diagnostic.p12"
+          JKS="$RUNNER_TEMP/miai-diagnostic.jks"
+          if ! printf '%s' "$MIAI_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$P12" 2>/dev/null || [ ! -s "$P12" ]; then
+            echo "FAIL: MIAI_RELEASE_KEYSTORE_BASE64 is not valid Base64 file data."
+            exit 1
+          fi
+          if ! keytool -list -storetype PKCS12 -keystore "$P12" -storepass "$MIAI_RELEASE_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "FAIL: MIAI_RELEASE_KEYSTORE_PASSWORD does not unlock the decoded PKCS12 keystore (or the file is not a valid PKCS12 keystore)."
+            exit 1
+          fi
+          echo "PASS: MIAI_RELEASE_KEYSTORE_PASSWORD unlocks the PKCS12 keystore."
+          if ! keytool -list -storetype PKCS12 -keystore "$P12" -storepass "$MIAI_RELEASE_KEYSTORE_PASSWORD" -alias "$MIAI_RELEASE_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "FAIL: MIAI_RELEASE_KEY_ALIAS does not match an alias in the keystore."
+            exit 1
+          fi
+          echo "PASS: MIAI_RELEASE_KEY_ALIAS matches an entry."
+          if ! keytool -importkeystore -noprompt -srckeystore "$P12" -srcstoretype PKCS12 -srcstorepass "$MIAI_RELEASE_KEYSTORE_PASSWORD" -srcalias "$MIAI_RELEASE_KEY_ALIAS" -srckeypass "$MIAI_RELEASE_KEY_PASSWORD" -destkeystore "$JKS" -deststoretype JKS -deststorepass "$MIAI_RELEASE_KEYSTORE_PASSWORD" -destkeypass "$MIAI_RELEASE_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "FAIL: MIAI_RELEASE_KEY_PASSWORD is not accepted for the selected private-key entry."
+            exit 1
+          fi
+          echo "PASS: MIAI_RELEASE_KEY_PASSWORD is accepted for the private-key entry."
+          echo "PASS: All four Android signing secrets passed validation."
+
       - name: Install Exness read-only adapter test dependency
         run: python -m pip install --disable-pip-version-check -r exness_api/requirements.txt
 
