@@ -197,8 +197,21 @@ jobs:
             echo "Stable Android signing identity is not configured; no APK release will be published."
             exit 0
           fi
+          PKCS12_PATH="$RUNNER_TEMP/miai-release.p12"
           KEYSTORE_PATH="$RUNNER_TEMP/miai-release.jks"
-          printf '%s' "$MIAI_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          printf '%s' "$MIAI_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$PKCS12_PATH"
+          test -s "$PKCS12_PATH"
+          echo "Inspecting supplied signing keystore (without printing secrets)..."
+          keytool -list -storetype PKCS12 -keystore "$PKCS12_PATH" -storepass "$MIAI_RELEASE_KEYSTORE_PASSWORD" -alias "$MIAI_RELEASE_KEY_ALIAS" >/dev/null
+          keytool -importkeystore -noprompt \
+            -srckeystore "$PKCS12_PATH" -srcstoretype PKCS12 \
+            -srcstorepass "$MIAI_RELEASE_KEYSTORE_PASSWORD" \
+            -destkeystore "$KEYSTORE_PATH" -deststoretype JKS \
+            -deststorepass "$MIAI_RELEASE_KEYSTORE_PASSWORD" \
+            -srcalias "$MIAI_RELEASE_KEY_ALIAS" -destalias "$MIAI_RELEASE_KEY_ALIAS" \
+            -srckeypass "$MIAI_RELEASE_KEY_PASSWORD" -destkeypass "$MIAI_RELEASE_KEY_PASSWORD"
+          keytool -list -keystore "$KEYSTORE_PATH" -storetype JKS \
+            -storepass "$MIAI_RELEASE_KEYSTORE_PASSWORD" -alias "$MIAI_RELEASE_KEY_ALIAS" >/dev/null
           export MIAI_RELEASE_KEYSTORE_PATH="$KEYSTORE_PATH"
           gradle assembleRelease --stacktrace
           mkdir -p release-assets
