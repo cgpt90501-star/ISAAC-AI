@@ -75,7 +75,7 @@ class IsaacTrustedBackendClient(
         val spread = context?.optDouble("spread_pips", Double.NaN)?.takeIf { it.isFinite() }
         fun planNumber(name: String): Double? =
             plan?.optDouble(name, Double.NaN)?.takeIf { it.isFinite() }
-        AutomationDiagnostics(
+        return AutomationDiagnostics(
             accountMode = json.optString("account_mode", "UNKNOWN"),
             demoAccountVerified = json.optBoolean("broker_demo_account_verified", false),
             brokerSnapshotReady = json.optBoolean("broker_snapshot_ready", false),
