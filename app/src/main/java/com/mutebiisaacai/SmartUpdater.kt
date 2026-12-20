@@ -377,6 +377,18 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
         } catch (e: Exception) { message = e.message ?: "Could not verify or open the Android installer." }
     }
 
+    // Once the download completes, immediately run the existing integrity,
+    // package, signing-certificate and version checks and open Android's installer.
+    // If Android first requires unknown-source permission, the same Update button
+    // resumes installation after the user returns from Settings.
+    LaunchedEffect(downloadedFile, snapshot?.release) {
+        val file = downloadedFile
+        val item = snapshot?.release
+        if (file != null && file.exists() && !downloading && item != null) {
+            installDownloaded(item)
+        }
+    }
+
     Column(
         Modifier.fillMaxSize().background(Black).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -421,20 +433,30 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
                     if (item.packageName != context.packageName) {
                         Text("This release is for a different app installation and cannot update this copy of MIAI.", color = Color.LightGray)
                     } else if (item.versionCode > installedCode) {
-                        Button(onClick = { startDownload(item) }, enabled = !downloading, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black)) {
-                            Text(if (downloading) "Downloading…" else "Download update")
+                        Button(
+                            onClick = {
+                                val existingFile = downloadedFile ?: File(
+                                    context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+                                    "miai-smart-update.apk"
+                                )
+                                if (existingFile.exists()) {
+                                    downloadedFile = existingFile
+                                    installDownloaded(item)
+                                } else {
+                                    startDownload(item)
+                                }
+                            },
+                            enabled = !downloading && !checking,
+                            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black)
+                        ) {
+                            Text(if (downloading) "Updating…" else "Update")
                         }
                     } else {
                         Text("No newer app release is available.", color = Color.LightGray)
                     }
                     if (downloading) {
                         LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Gold)
-                        Text("Download progress: $progress%", color = Color.White)
-                    }
-                    if (downloadedFile?.exists() == true && !downloading) {
-                        Button(onClick = { installDownloaded(item) }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black)) {
-                            Text("Verify and install update")
-                        }
+                        Text("Update download: $progress%", color = Color.White)
                     }
                 }
             }
