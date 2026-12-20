@@ -6,11 +6,11 @@ dependencies = [
   "fastapi>=0.115,<1",
   "cryptography>=47,<48",
   "httpx>=0.27,<1",
+  "workers-py>=1.9",
 ]
 
 [dependency-groups]
 dev = [
-  "workers-py>=1.9",
   "workers-runtime-sdk",
 ]
 
