@@ -144,7 +144,8 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertFalse(result["order_execution_enabled"])
         self.assertFalse(result["automated_trading_enabled"])
         self.assertNotIn("durable_transaction_stream_reconciliation_unavailable", result["blockers"])
-        self.assertIn("strategy_preflight_and_execution_coordinator_not_wired", result["blockers"])
+        self.assertFalse(result["automation_controller_ready"])
+        self.assertIn("persistent_automation_controller_unavailable", result["blockers"])
         self.assertNotIn(TOKEN, response.text)
 
 

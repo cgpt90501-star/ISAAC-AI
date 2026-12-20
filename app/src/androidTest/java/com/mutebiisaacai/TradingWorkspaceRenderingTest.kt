@@ -37,7 +37,7 @@ class TradingWorkspaceRenderingTest {
         composeRule.onNodeWithText("MARKET ANALYSIS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("TRADE LEVELS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("RISK CONTROL").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("AUTOMATION CONTROL · DEMO").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("AUTOMATED TRADING · DEMO").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("PERFORMANCE").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("OPEN POSITIONS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("ACCOUNT PROTECTION").performScrollTo().assertIsDisplayed()

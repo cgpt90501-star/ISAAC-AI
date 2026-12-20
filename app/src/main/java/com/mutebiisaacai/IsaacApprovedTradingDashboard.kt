@@ -48,13 +48,12 @@ private val AiMuted = Color(0xFFB7C9DF)
  * Compact, reference-led ISAAC-AI trading terminal.
  * The screenshot is reproduced with native Compose components, not used as a static background.
  * Broker values remain unavailable until a verified Exness feed is connected.
- * Robot controls are interactive locally but cannot submit orders in this build.
+ * The single START action requests the persistent DEMO controller; broker orders require Worker authorization and fresh server-side preflight.
  */
 @Composable
 fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var selectedTab by remember { mutableStateOf("HOME") }
     var timeframe by remember { mutableStateOf("M15") }
-    var emergencyLock by remember { mutableStateOf(true) }
     var robotState by remember { mutableStateOf("STOPPED") }
     var robotMessage by remember { mutableStateOf("Broker feed not connected · trading locked") }
     var apiConnected by remember { mutableStateOf(false) }
@@ -312,65 +311,51 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     TinyLine("Risk/trade", "1.0% policy")
                     TinyLine("Daily loss", "— · baseline unavailable")
                     TinyLine("Free margin", account?.optString("free_margin")?.takeIf { it.isNotBlank() && it != "null" } ?: "—")
-                    Text("Orders locked · signed account only", color = AiGold, fontSize = 7.sp)
+                    Text(
+                        if (automationDiagnostics?.automatedTradingEnabled == true) "DEMO controller RUNNING"
+                        else "Orders locked · signed account only",
+                        color = if (automationDiagnostics?.automatedTradingEnabled == true) AiGreen else AiGold,
+                        fontSize = 7.sp
+                    )
                 }
                 NeonPanel(Modifier.weight(1f).testTag("isaac-robot-controls"), contentPadding = 5.dp) {
-                    PanelTitle("AUTOMATION CONTROL · DEMO", AiGold)
-                    RobotButton("▶ START REQUEST", AiGreen, "isaac-monitor-start") {
-                        if (emergencyLock || !apiConnected || controlBusy) {
-                            robotMessage = if (emergencyLock) "Emergency lock active" else if (!apiConnected) "Cannot request start: DEMO connection not verified" else "Backend control request in progress"
+                    PanelTitle("AUTOMATED TRADING · DEMO", AiGold)
+                    RobotButton(
+                        if (robotState == "RUNNING") "■ STOP AUTOMATED TRADING" else "▶ START AUTOMATED TRADING",
+                        if (robotState == "RUNNING") AiRed else AiGreen,
+                        "isaac-monitor-start"
+                    ) {
+                        val action = if (robotState == "RUNNING") "stop" else "start"
+                        if (controlBusy || (action == "start" && !apiConnected)) {
+                            robotMessage = if (controlBusy) {
+                                "Backend control request in progress"
+                            } else {
+                                "Connect and verify the DEMO system first"
+                            }
                         } else {
                             controlScope.launch {
                                 controlBusy = true
                                 try {
                                     val token = IsaacBackendTokenVault(appContext).read()
                                         ?: throw IllegalStateException("Save the diagnostics token in Settings first.")
-                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl("start")
+                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl(action)
                                     robotState = state.state
-                                    robotMessage = "Start request saved by backend. Order execution remains disabled."
+                                    robotMessage = if (action == "start" && state.state == "RUNNING") {
+                                        "DEMO automated trading started · persistent market scanning is active."
+                                    } else if (action == "stop" && state.state == "STOPPED") {
+                                        "New entries stopped · existing DEMO positions remain protected and monitored."
+                                    } else {
+                                        "Backend did not confirm the requested controller state."
+                                    }
                                 } catch (error: Exception) {
-                                    robotMessage = error.message?.take(140) ?: "Backend start request failed."
+                                    robotMessage = error.message?.take(140) ?: "Automated trading control was blocked."
                                 } finally { controlBusy = false }
                             }
                         }
                     }
-                    RobotButton("Ⅱ PAUSE", AiBlue, "isaac-monitor-pause") {
-                        if (controlBusy) {
-                            robotMessage = "Backend control request in progress"
-                        } else {
-                            controlScope.launch {
-                                controlBusy = true
-                                try {
-                                    val token = IsaacBackendTokenVault(appContext).read()
-                                        ?: throw IllegalStateException("Save the diagnostics token in Settings first.")
-                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl("pause")
-                                    robotState = state.state
-                                    robotMessage = "Backend automation state paused. Existing position protection is separate."
-                                } catch (error: Exception) {
-                                    robotMessage = error.message?.take(140) ?: "Backend pause request failed."
-                                } finally { controlBusy = false }
-                            }
-                        }
-                    }
-                    RobotButton("■ STOP", AiRed, "isaac-monitor-stop") {
-                        if (controlBusy) {
-                            robotMessage = "Backend control request in progress"
-                        } else {
-                            controlScope.launch {
-                                controlBusy = true
-                                try {
-                                    val token = IsaacBackendTokenVault(appContext).read()
-                                        ?: throw IllegalStateException("Save the diagnostics token in Settings first.")
-                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl("stop")
-                                    robotState = state.state
-                                    robotMessage = "Backend STOPPED state saved. No background trading controller is active; no order was submitted."
-                                } catch (error: Exception) {
-                                    robotMessage = error.message?.take(140) ?: "Backend stop request failed."
-                                } finally { controlBusy = false }
-                            }
-                        }
-                    }
-                    Text(if (emergencyLock) "LOCK ACTIVE" else if (controlBusy) "CONTACTING BACKEND" else robotState, color = if (emergencyLock) AiRed else AiMuted, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                    Text(if (controlBusy) "CONTACTING BACKEND" else robotState,
+                        color = if (robotState == "RUNNING") AiGreen else AiMuted,
+                        fontSize = 7.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -431,32 +416,6 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
 
             Text(robotMessage, Modifier.fillMaxWidth().testTag("isaac-robot-status"), color = AiMuted, fontSize = 8.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(
-                    onClick = {
-                        if (!emergencyLock) {
-                            // Engage the local lock immediately, then persist PAUSED.
-                            emergencyLock = true
-                            robotState = "STOPPED"
-                            robotMessage = "Emergency lock engaged locally · confirming backend pause…"
-                            controlScope.launch {
-                                controlBusy = true
-                                try {
-                                    val token = IsaacBackendTokenVault(appContext).read()
-                                        ?: throw IllegalStateException("Save the backend token in Settings first.")
-                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl("pause")
-                                    robotState = state.state
-                                    robotMessage = "Emergency lock engaged · persistent backend pause confirmed."
-                                } catch (_: Exception) {
-                                    robotMessage = "Emergency lock remains active locally · backend pause could not be confirmed. Keep execution locked."
-                                } finally { controlBusy = false }
-                            }
-                        } else {
-                            emergencyLock = false
-                            robotMessage = "Local lock released · backend remains PAUSED until a separate start request."
-                        }
-                    },
-                    modifier = Modifier.testTag("isaac-emergency-lock")
-                ) { Text(if (emergencyLock) "🔒 EMERGENCY LOCK · TAP TO UNLOCK" else "🔓 EMERGENCY LOCK · TAP TO LOCK", color = if (emergencyLock) AiRed else AiGreen, fontSize = 8.sp) }
                 TextButton(onClick = onBack) { Text("BACK", color = AiMuted, fontSize = 8.sp) }
             }
         }

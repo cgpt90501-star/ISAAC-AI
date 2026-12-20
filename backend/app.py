@@ -484,10 +484,23 @@ async def automation_diagnostics(
                 except Exception:
                     pass
     if not execution_runtime_ready:
-        blockers.extend([
-            "trusted_demo_execution_runtime_composition_unavailable",
-            "strategy_preflight_and_execution_coordinator_not_wired",
-        ])
+        blockers.append("trusted_demo_execution_runtime_composition_unavailable")
+
+    journal = _execution_journal(request)
+    controller_ready = False
+    if journal is not None:
+        try:
+            from backend.automation_controller import run_automation_tick
+            # Durable Object alarm() is a lifecycle handler, not an RPC method.
+            # monitor_health() is the public probe for the underlying alarm API.
+            controller_ready = (
+                callable(run_automation_tick)
+                and callable(getattr(journal, "monitor_health", None))
+            )
+        except Exception:
+            controller_ready = False
+    if not controller_ready:
+        blockers.append("persistent_automation_controller_unavailable")
 
     monitor_scheduler_ready = False
     journal = _execution_journal(request)
@@ -503,9 +516,29 @@ async def automation_diagnostics(
     if not monitor_scheduler_ready:
         blockers.append("durable_position_monitor_scheduler_unavailable")
 
-    # Actual broker order execution stays disabled until a separate, explicit
-    # operator authorization and a verified DEMO lifecycle test are completed.
-    blockers.append("demo_order_execution_disabled_pending_operator_authorization")
+    # The deployment flag and persisted RUNNING state together determine
+    # whether the durable controller is authorized to submit DEMO orders.
+    env_values = _request_environment(request) or {}
+    demo_authorized = env_values.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
+    controller_state = "PAUSED"
+    try:
+        persisted_control = await journal.read_automation_state() if journal is not None else {}
+        if isinstance(persisted_control, dict):
+            controller_state = persisted_control.get("state", "PAUSED")
+    except Exception:
+        persisted_control = {}
+    controller_active = (
+        demo_authorized
+        and isinstance(persisted_control, dict)
+        and persisted_control.get("state") == "RUNNING"
+        and persisted_control.get("execution_enabled") is True
+        and persisted_control.get("order_submission_enabled") is True
+        and controller_ready
+        and execution_runtime_ready
+        and monitor_scheduler_ready
+    )
+    if not demo_authorized:
+        blockers.append("demo_order_execution_disabled_pending_operator_authorization")
 
     return {
         "checked_at_ms": checked_at_ms,
@@ -532,9 +565,11 @@ async def automation_diagnostics(
         "durable_journal_ready": journal_ready,
         "transaction_stream_reconciliation_ready": transaction_reconciliation_ready,
         "trusted_execution_runtime_ready": execution_runtime_ready,
+        "automation_controller_ready": controller_ready,
         "persistent_position_monitor_scheduler_ready": monitor_scheduler_ready,
-        "order_execution_enabled": False,
-        "automated_trading_enabled": False,
+        "controller_state": controller_state,
+        "order_execution_enabled": controller_active,
+        "automated_trading_enabled": controller_active,
         "blockers": blockers,
         "source": "LIVE_READ_ONLY_DIAGNOSTICS",
     }
@@ -602,14 +637,13 @@ async def open_demo_position(
     # Missing, malformed or paused persistent control must block every new order,
     # even if the deployment execution flag is accidentally enabled.
     try:
-        from backend.automation_control import read_automation_state
-        control_state = await read_automation_state(journal)
+        control_state = await journal.read_automation_state()
     except Exception:
         raise HTTPException(
             status_code=503,
             detail="Persistent automation control could not be verified; no broker order was sent.",
         ) from None
-    if control_state.get("state") != "START_REQUESTED":
+    if (control_state.get("state") != "RUNNING" or control_state.get("execution_enabled") is not True or control_state.get("order_submission_enabled") is not True):
         raise HTTPException(
             status_code=409,
             detail="Automation is paused; no broker order was sent.",

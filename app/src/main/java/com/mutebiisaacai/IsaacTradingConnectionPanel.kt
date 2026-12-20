@@ -171,9 +171,46 @@ internal fun IsaacTradingConnectionPanel(
                                 )
                                 val candles = tradingClient.readCandles(timeframe, fromTime, 100)
                                 val snapshot = tradingClient.readTradingSnapshot()
+                                val controller = tradingClient.readAutomationDiagnostics()
+                                check(
+                                    controller.demoAccountVerified &&
+                                    controller.brokerSnapshotReady &&
+                                    controller.eurusdInstrumentReady &&
+                                    controller.signedTickReady &&
+                                    controller.strategyContextReady &&
+                                    controller.durableJournalReady &&
+                                    controller.transactionReconciliationReady &&
+                                    controller.executionRuntimeReady &&
+                                    controller.automationControllerReady &&
+                                    controller.monitorSchedulerReady
+                                ) {
+                                    "Worker controller, signed stream, journal or position-monitor checks are incomplete."
+                                }
                                 onReadOnlyVerified(timeframe, candles, snapshot)
                                 market = "Verified " + candles.size + " signed EURUSD " + timeframe + " candles"
-                                "Diagnostics and signed DEMO market connection passed. Order execution remains disabled."
+                                val authorizationPending = controller.blockers.contains(
+                                    "demo_order_execution_disabled_pending_operator_authorization"
+                                )
+                                automation = when {
+                                    controller.automatedTradingEnabled -> "DEMO AUTOMATED TRADING · RUNNING"
+                                    authorizationPending -> "CONNECTION VERIFIED · DEMO START AUTHORIZATION PENDING"
+                                    else -> "CONNECTION VERIFIED · DEMO ONLY"
+                                }
+                                automationControl = when {
+                                    controller.automatedTradingEnabled -> "DEMO controller RUNNING"
+                                    authorizationPending -> "WORKER DEMO START AUTHORIZATION REQUIRED"
+                                    else -> "READY · WAITING FOR START"
+                                }
+                                blockers = controller.blockers.joinToString(" · ").ifBlank { "No connection blockers reported" }
+                                readiness = "Signed account, candles, stream, controller and persistent journal verified"
+                                when {
+                                    controller.automatedTradingEnabled ->
+                                        "System connected. DEMO automated trading is already running."
+                                    authorizationPending ->
+                                        "Connection verified. Enable ISAAC_DEMO_EXECUTION_ENABLED=true in Worker settings before pressing START."
+                                    else ->
+                                        "System connected and verified. Automated trading is waiting for the separate START action."
+                                }
                             } catch (marketError: Exception) {
                                 market = "NOT CONNECTED - " + (marketError.message?.take(100) ?: "signed market API unavailable")
                                 "DEMO diagnostics passed; dashboard market connection is still unavailable. No trading enabled."
@@ -195,7 +232,7 @@ internal fun IsaacTradingConnectionPanel(
                 }
             }
         }) {
-            Text(if (busy) "RUNNING DIAGNOSTICS…" else "RUN ISAAC EXNESS DIAGNOSTICS", fontSize = 9.sp)
+            Text(if (busy) "RUNNING DIAGNOSTICS…" else "CONNECT SYSTEM", fontSize = 9.sp)
         }
 
         Text("Backend: $status", color = ConnectionMuted, fontSize = 9.sp)
@@ -205,12 +242,8 @@ internal fun IsaacTradingConnectionPanel(
         Text("Diagnostic stages: $readiness", color = ConnectionMuted, fontSize = 8.sp)
         Text("Outstanding checks: $blockers", color = ConnectionMuted, fontSize = 8.sp)
         Text("Automation control: $automationControl", color = ConnectionGold, fontSize = 9.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(enabled = false, onClick = { }) { Text("START REQUEST", fontSize = 9.sp) }
-            Button(enabled = false, onClick = { }) { Text("PAUSE", fontSize = 9.sp) }
-        }
         Text("Order permission", color = ConnectionMuted, fontSize = 9.sp)
-        Text("DISABLED", color = ConnectionRed, fontSize = 10.sp)
+        Text("DEMO ONLY · SERVER GATED", color = ConnectionGold, fontSize = 10.sp)
         Text("Development mode: DEMO ONLY", color = ConnectionMuted, fontSize = 9.sp)
 
         Text("ACCOUNT PROTECTION POLICY", color = ConnectionGold, fontSize = 11.sp)

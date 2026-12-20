@@ -224,17 +224,27 @@ class IsaacExecutionJournal(DurableObject):
         task and alarm timestamp are stored by the Durable Object.
         """
         now = time.time_ns() // 1_000_000
+        try:
+            from backend.automation_control import read_automation_state
+            control_state = await read_automation_state(self)
+            controller_running = control_state.get("state") == "RUNNING"
+        except Exception:
+            controller_running = False
         tasks = self.sql.exec(
             """SELECT intent_id, position_id FROM position_monitor_tasks
                WHERE state = 'ACTIVE' AND next_check_ms <= ? ORDER BY next_check_ms""",
             now,
         ).toArray()
-        if not tasks:
+        if not tasks and not controller_running:
             upcoming = self.sql.exec(
                 "SELECT MIN(next_check_ms) AS next_ms FROM position_monitor_tasks WHERE state = 'ACTIVE'"
             ).one()
             if upcoming.next_ms is not None:
                 self.ctx.storage.setAlarm(upcoming.next_ms)
+            return
+        if not tasks and controller_running:
+            await self._run_automation_controller_tick(now)
+            self.ctx.storage.setAlarm(now + 30_000)
             return
         try:
             names = ("ISAAC_DIAGNOSTIC_TOKEN", "ISAAC_BACKEND_BEARER_TOKEN", "EXN_API_KEY", "EXN_PRIVATE_KEY",
@@ -478,15 +488,71 @@ class IsaacExecutionJournal(DurableObject):
                    next_check_ms = ?, last_error = ? WHERE state = 'ACTIVE'""",
                 now, retry_at, "signed_broker_reconciliation_failed",
             )
+        if controller_running:
+            await self._run_automation_controller_tick(now)
         upcoming = self.sql.exec(
             "SELECT MIN(next_check_ms) AS next_ms FROM position_monitor_tasks WHERE state = 'ACTIVE'"
         ).one()
-        if upcoming.next_ms is not None:
-            self.ctx.storage.setAlarm(upcoming.next_ms)
+        next_alarm = upcoming.next_ms
+        if controller_running:
+            scan_due = now + 30_000
+            next_alarm = scan_due if next_alarm is None else min(next_alarm, scan_due)
+        if next_alarm is not None:
+            self.ctx.storage.setAlarm(next_alarm)
+
+    async def _run_automation_controller_tick(self, now_ms: int):
+        """Run one restart-safe strategy tick and persist a non-secret heartbeat."""
+        try:
+            from backend.automation_control import read_automation_state, write_automation_state
+            from backend.automation_controller import run_automation_tick
+            state = await read_automation_state(self)
+            if state.get("state") != "RUNNING":
+                return
+            previous = await self.ctx.storage.get("isaac_automation_heartbeat_v1")
+            previous_at = previous.get("checked_at_ms") if isinstance(previous, dict) else None
+            if (isinstance(previous_at, int) and not isinstance(previous_at, bool)
+                    and 0 <= now_ms - previous_at < 30_000):
+                return
+            env_flag = getattr(self._isaac_env, "ISAAC_DEMO_EXECUTION_ENABLED", None)
+            if env_flag is None and isinstance(self._isaac_env, dict):
+                env_flag = self._isaac_env.get("ISAAC_DEMO_EXECUTION_ENABLED")
+            if str(env_flag) != "true":
+                await write_automation_state(self, "pause", execution_authorized=False)
+                result = {"state": "LOCKED", "reason": "DEMO authorization was removed from Worker settings."}
+            else:
+                result = await run_automation_tick(self._isaac_env, self)
+            heartbeat = {
+                "checked_at_ms": now_ms,
+                "state": result.get("state", "UNKNOWN") if isinstance(result, dict) else "UNKNOWN",
+                "reason": result.get("reason", "")[:240] if isinstance(result, dict) else "",
+            }
+        except Exception as error:
+            heartbeat = {
+                "checked_at_ms": now_ms,
+                "state": "ERROR",
+                "reason": type(error).__name__,
+            }
+        await self.ctx.storage.put("isaac_automation_heartbeat_v1", heartbeat)
 
     async def health(self):
         row = self.sql.exec("SELECT 1 AS ready").one()
         return {"ready": row.ready == 1, "storage": "SQLITE", "mode": "DEMO_ONLY"}
+
+    async def read_automation_state(self):
+        """RPC-safe access to persistent control state from the Worker stub."""
+        from backend.automation_control import read_automation_state as read_state
+        return await read_state(self)
+
+    async def write_automation_state(self, action: str, *, execution_authorized=False):
+        """RPC-safe persistent state update and Durable Object alarm scheduling."""
+        from backend.automation_control import write_automation_state as write_state
+        return await write_state(
+            self, action, execution_authorized=execution_authorized,
+        )
+
+    async def read_automation_heartbeat(self):
+        value = await self.ctx.storage.get("isaac_automation_heartbeat_v1")
+        return value if isinstance(value, dict) else None
 
     async def create_intent(self, intent_id: str, symbol: str, account_mode: str,
                             idempotency_key: str, metadata: dict | None = None):

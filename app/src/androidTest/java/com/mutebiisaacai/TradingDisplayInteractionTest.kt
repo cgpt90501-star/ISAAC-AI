@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -44,33 +45,21 @@ class TradingDisplayInteractionTest {
     }
 
     @Test
-    fun robotButtonsRespondButNeverBypassMissingBrokerSafety() {
+    fun automatedTradingRequiresTheVerifiedConnectionFirst() {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-monitor-start").performClick()
         composeRule.onNodeWithTag("isaac-robot-status").performScrollTo()
-        composeRule.onNodeWithText("Emergency lock active").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("isaac-monitor-pause").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("isaac-monitor-stop").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("isaac-emergency-lock").performScrollTo().performClick()
-        composeRule.onNodeWithTag("isaac-monitor-start").performClick()
-        composeRule.onNodeWithTag("isaac-robot-status").performScrollTo()
-        composeRule.onNodeWithText("Cannot request start: DEMO connection not verified").assertIsDisplayed()
+        composeRule.onNodeWithText("Connect and verify the DEMO system first").assertIsDisplayed()
     }
 
-
     @Test
-    fun pauseDoesNotClaimMonitoringIsActiveWhenItIsStopped() {
+    fun mainTradingControlsAreConnectAndOneStartStopButton() {
         renderDashboard()
-        composeRule.onNodeWithTag("isaac-monitor-pause").performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Save the diagnostics token in Settings first.")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("isaac-robot-status").performScrollTo()
-        composeRule.onNodeWithText("Save the diagnostics token in Settings first.").assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-monitor-start").assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
+        composeRule.onNodeWithText("CONNECT SYSTEM").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("START REQUEST").assertDoesNotExist()
+        composeRule.onNodeWithText("PAUSE").assertDoesNotExist()
     }
 
     @Test
@@ -119,7 +108,7 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Order permission").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-HOME").performClick()
-        composeRule.onNodeWithText("AUTOMATION CONTROL · DEMO").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("AUTOMATED TRADING · DEMO").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -147,7 +136,8 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("ACCOUNT PROTECTION POLICY").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("1% maximum").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("DISABLED").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("DEMO ONLY · SERVER GATED").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("CONNECT SYSTEM").performScrollTo().assertIsDisplayed()
     }
 
 }

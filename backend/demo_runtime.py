@@ -135,7 +135,7 @@ class SignedExnessPreflightEvidence:
 
     async def _candles_and_context(self, quote):
         stamp = quote["timestamp_ms"]
-        requests = (("M15", 24, 15 * 60_000),
+        requests = (("M15", 60, 15 * 60_000),
                     ("H1", 205, 60 * 60_000),
                     ("H4", 205, 4 * 60 * 60_000))
         candles = {}
@@ -166,6 +166,16 @@ class SignedExnessPreflightEvidence:
     async def __call__(self, intent):
         if not isinstance(intent, dict):
             raise ValueError("A structured execution intent is required.")
+        action = intent.get("action")
+        if action not in {"close_position", "partial_close_position"}:
+            read_control = getattr(self.journal, "read_automation_state", None)
+            if not callable(read_control):
+                raise ValueError("Persistent automation control cannot be re-verified at the broker mutation boundary.")
+            control = await read_control()
+            if (not isinstance(control, dict) or control.get("state") != "RUNNING"
+                    or control.get("execution_enabled") is not True
+                    or control.get("order_submission_enabled") is not True):
+                raise ValueError("Automation is not RUNNING; no new DEMO order is authorized.")
         now = self.clock_ms()
         account = await self.read_client.read_account()
         account_at = self.clock_ms()
