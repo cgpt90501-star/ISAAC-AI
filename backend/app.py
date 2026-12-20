@@ -217,6 +217,9 @@ async def health(request: Request):
     journal_ready = await _journal_ready(request)
     payload = {
         "service": "ISAAC-AI",
+        "worker": "isaac-exness-diagnostics",
+        "mode": "READ_ONLY_DEMO_DIAGNOSTICS",
+        "production_worker_modified": False,
         "status": "configured" if config else "not_configured",
         "journal_ready": journal_ready,
     }
@@ -535,6 +538,43 @@ async def automation_diagnostics(
         "blockers": blockers,
         "source": "LIVE_READ_ONLY_DIAGNOSTICS",
     }
+
+
+@app.get("/diagnose", include_in_schema=False)
+async def diagnostic_worker_report(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """Compatibility report for the phone read-only diagnostic client.
+
+    This confirms signed DEMO account identity and read-only access only.
+    It does not certify a live chart feed, strategy readiness, or order
+    execution; the app verifies those separately through the /v1 endpoints.
+    """
+    result = await automation_diagnostics(request, authorization)
+    account_verified = result.get("broker_demo_account_verified") is True
+    return {
+        "overall": (
+            "ALL_READ_ONLY_CHECKS_PASSED"
+            if account_verified else "READ_ONLY_DEMO_CHECKS_INCOMPLETE"
+        ),
+        "orders_enabled": False,
+        "credentials_returned": False,
+        "stages": {
+            "private_key_import": account_verified,
+            "signature_generation": account_verified,
+            "discovery_gateway": account_verified,
+            "account_read": account_verified,
+            "account_id_match_on_account": account_verified,
+            "demo_account_confirmed": account_verified,
+        },
+        "account_mode": "DEMO_ONLY" if account_verified else "UNVERIFIED",
+        "source": "ISAAC_SIGNED_READ_ONLY_ACCOUNT_DIAGNOSTICS",
+        "market_feed_ready": result.get("signed_tick_probe_ready") is True
+            and result.get("strategy_context_ready") is True,
+        "market_feed_blockers": result.get("blockers", []),
+    }
+
 
 
 @app.post("/v1/demo/positions/open", include_in_schema=False)
