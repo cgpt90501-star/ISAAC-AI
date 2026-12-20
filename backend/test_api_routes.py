@@ -129,15 +129,16 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         self.assertIn("no broker order was sent", response.json()["detail"].lower())
 
 
-    def test_demo_order_route_requires_persistent_start_intent_even_when_deployment_flag_is_true(self):
-        class Storage:
-            async def get(self, key):
-                return None  # Missing state must fail closed as PAUSED.
+    def test_demo_order_route_requires_running_controller_even_when_deployment_flag_is_true(self):
+        class Journal:
+            async def read_automation_state(self):
+                # Missing durable state is represented as the safe PAUSED state.
+                return {
+                    "state": "PAUSED", "execution_enabled": False,
+                    "order_submission_enabled": False,
+                }
 
-            async def put(self, key, value):
-                raise AssertionError("Paused order request must not write control state.")
-
-        journal = SimpleNamespace(ctx=SimpleNamespace(storage=Storage()))
+        journal = Journal()
         headers = {"Authorization": f"Bearer {TOKEN}"}
         payload = {
             "intent_id": "safe-test-0002",
