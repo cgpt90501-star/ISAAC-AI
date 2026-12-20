@@ -114,9 +114,9 @@ class IsaacTrustedBackendClient(
         )
     }
 
-    /** Persist START_REQUESTED or PAUSED. Start is intent only, never an order switch. */
+    /** Persist START_REQUESTED, PAUSED or STOPPED. These states never authorize orders. */
     suspend fun setAutomationControl(action: String): AutomationControlState = withContext(Dispatchers.IO) {
-        require(action == "start" || action == "pause") { "Unsupported automation control action." }
+        require(action == "start" || action == "pause" || action == "stop") { "Unsupported automation control action." }
         val response = postJson("v1/automation/control", JSONObject().put("action", action))
         AutomationControlState(
             state = response.optString("state", "PAUSED"),

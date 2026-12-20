@@ -48,6 +48,17 @@ class AutomationControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(paused["revision"], 2)
         self.assertFalse(paused["execution_enabled"])
 
+    async def test_stop_persists_distinct_stopped_state_without_enabling_execution(self):
+        storage = MemoryStorage()
+        journal = Journal(storage)
+        await write_automation_state(journal, "start")
+        stopped = await write_automation_state(journal, "stop")
+        recovered = await read_automation_state(Journal(storage))
+        self.assertEqual(stopped["state"], "STOPPED")
+        self.assertEqual(recovered, stopped)
+        self.assertFalse(recovered["execution_enabled"])
+        self.assertFalse(recovered["order_submission_enabled"])
+
     async def test_invalid_action_is_rejected_without_state_change(self):
         storage = MemoryStorage()
         journal = Journal(storage)

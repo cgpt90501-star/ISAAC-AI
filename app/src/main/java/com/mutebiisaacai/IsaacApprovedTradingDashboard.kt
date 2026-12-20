@@ -361,9 +361,9 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                                 try {
                                     val token = IsaacBackendTokenVault(appContext).read()
                                         ?: throw IllegalStateException("Save the diagnostics token in Settings first.")
-                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl("pause")
+                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl("stop")
                                     robotState = state.state
-                                    robotMessage = "Backend paused. No broker order was submitted."
+                                    robotMessage = "Backend STOPPED state saved. No background trading controller is active; no order was submitted."
                                 } catch (error: Exception) {
                                     robotMessage = error.message?.take(140) ?: "Backend stop request failed."
                                 } finally { controlBusy = false }

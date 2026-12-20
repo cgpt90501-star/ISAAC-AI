@@ -35,7 +35,7 @@ async def read_automation_state(journal):
             "order_submission_enabled": False,
         }
     if (not isinstance(value, dict)
-            or value.get("state") not in {"PAUSED", "START_REQUESTED"}
+            or value.get("state") not in {"STOPPED", "PAUSED", "START_REQUESTED"}
             or not isinstance(value.get("revision"), int)
             or isinstance(value.get("revision"), bool)
             or value["revision"] < 1
@@ -56,10 +56,10 @@ async def read_automation_state(journal):
 
 async def write_automation_state(journal, action: str):
     """Persist start intent or pause without changing the execution lock."""
-    if action not in {"start", "pause"}:
-        raise ValueError("Action must be 'start' or 'pause'.")
+    if action not in {"start", "pause", "stop"}:
+        raise ValueError("Action must be 'start', 'pause', or 'stop'.")
     current = await read_automation_state(journal)
-    next_state = "START_REQUESTED" if action == "start" else "PAUSED"
+    next_state = {"start": "START_REQUESTED", "pause": "PAUSED", "stop": "STOPPED"}[action]
     value = {
         "state": next_state,
         "revision": current["revision"] + 1,
@@ -107,8 +107,8 @@ async def set_automation_control(
         payload = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="A valid JSON control request is required.") from None
-    if not isinstance(payload, dict) or payload.get("action") not in {"start", "pause"}:
-        raise HTTPException(status_code=400, detail="Action must be 'start' or 'pause'.")
+    if not isinstance(payload, dict) or payload.get("action") not in {"start", "pause", "stop"}:
+        raise HTTPException(status_code=400, detail="Action must be 'start', 'pause', or 'stop'.")
     try:
         state = await write_automation_state(journal, payload["action"])
     except Exception:
@@ -118,8 +118,10 @@ async def set_automation_control(
         "account_mode": "DEMO_ONLY",
         "source": "ISAAC_PERSISTENT_AUTOMATION_CONTROL",
         "note": (
-            "Start intent saved. Broker order execution remains disabled."
+            "Start intent saved only. No background controller or broker order execution is enabled."
             if payload["action"] == "start"
-            else "Automation paused. Existing position protection and reconciliation remain separate."
+            else ("Automation stopped. No background controller is active; existing positions still require broker-side protection and reconciliation."
+                  if payload["action"] == "stop"
+                  else "Automation paused. Existing position protection and reconciliation remain separate.")
         ),
     }
