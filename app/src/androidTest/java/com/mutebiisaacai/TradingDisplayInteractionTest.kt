@@ -5,12 +5,12 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -58,8 +58,8 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithTag("isaac-monitor-start").assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
         composeRule.onNodeWithText("CONNECT SYSTEM").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("START REQUEST").assertDoesNotExist()
-        composeRule.onNodeWithText("PAUSE").assertDoesNotExist()
+        assertTrue(composeRule.onAllNodesWithText("START REQUEST").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("PAUSE").fetchSemanticsNodes().isEmpty())
     }
 
     @Test

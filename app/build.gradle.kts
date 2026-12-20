@@ -18,7 +18,7 @@ android {
         minSdk = 24
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 5
+        versionCode = 6
         versionName = "1.4-diagnostic"
 
         buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")

@@ -533,6 +533,8 @@ async def automation_diagnostics(
         and persisted_control.get("state") == "RUNNING"
         and persisted_control.get("execution_enabled") is True
         and persisted_control.get("order_submission_enabled") is True
+        and journal_ready
+        and transaction_reconciliation_ready
         and controller_ready
         and execution_runtime_ready
         and monitor_scheduler_ready
