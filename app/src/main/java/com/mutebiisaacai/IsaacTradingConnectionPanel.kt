@@ -72,7 +72,9 @@ internal fun IsaacTradingConnectionPanel(
             Button(enabled = !busy, onClick = {
                 try {
                     token = diagnosticVault.generateAndSaveToken()
-                    status = "Diagnostic token generated and saved. Copy it into the isaac-exness-diagnostics Worker secret ISAAC_DIAGNOSTIC_TOKEN."
+                    // Keep the existing dashboard client on the same bearer token.
+                    legacyVault.save(token)
+                    status = "Diagnostic token generated and saved securely for diagnostics and dashboard API access."
                 } catch (_: Exception) {
                     status = "Secure token generation failed on this device."
                 }
@@ -82,7 +84,8 @@ internal fun IsaacTradingConnectionPanel(
                 onClick = {
                     try {
                         diagnosticVault.save(token)
-                        status = "Diagnostic token encrypted and saved on this phone."
+                        legacyVault.save(token)
+                        status = "Diagnostic token encrypted and saved for diagnostics and dashboard API access."
                     } catch (_: Exception) {
                         status = "Token format invalid or secure storage unavailable."
                     }
@@ -147,7 +150,34 @@ internal fun IsaacTradingConnectionPanel(
                         }
                         IsaacSmartAppDataDiagnostics.publish(context, report, verified)
                         status = if (verified) {
-                            "ISAAC Exness Diagnostics completed. DEMO account verified; orders remain disabled."
+                            // Diagnostic success is not a market-feed pass. Only mark the
+                            // dashboard connected after signed DEMO, candle and snapshot
+                            // requests all succeed through the trading API.
+                            try {
+                                legacyVault.save(savedToken)
+                                val tradingClient = IsaacTrustedBackendClient(bearerToken = savedToken)
+                                val brokerVerification = tradingClient.verifyDemoAccount()
+                                check(brokerVerification.verified && brokerVerification.demo &&
+                                    !brokerVerification.orderExecutionEnabled) {
+                                    "Signed trading API did not confirm a read-only DEMO account."
+                                }
+                                val utc = java.text.SimpleDateFormat(
+                                    "yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US
+                                ).apply {
+                                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                                }
+                                val fromTime = utc.format(
+                                    java.util.Date(System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L)
+                                )
+                                val candles = tradingClient.readCandles(timeframe, fromTime, 100)
+                                val snapshot = tradingClient.readTradingSnapshot()
+                                onReadOnlyVerified(timeframe, candles, snapshot)
+                                market = "Verified " + candles.size + " signed EURUSD " + timeframe + " candles"
+                                "Diagnostics and signed DEMO market connection passed. Order execution remains disabled."
+                            } catch (marketError: Exception) {
+                                market = "NOT CONNECTED - " + (marketError.message?.take(100) ?: "signed market API unavailable")
+                                "DEMO diagnostics passed; dashboard market connection is still unavailable. No trading enabled."
+                            }
                         } else {
                             "Diagnostics completed but DEMO verification did not pass. Trading remains locked."
                         }
