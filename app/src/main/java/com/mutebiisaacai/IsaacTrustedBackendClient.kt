@@ -36,6 +36,10 @@ class IsaacTrustedBackendClient(
         }
     }
 
+    suspend fun readConnectionBundle(): JSONObject = withContext(Dispatchers.IO) {
+        get("v1/automation/diagnostics")
+    }
+
     suspend fun readStatus(): BackendStatus = withContext(Dispatchers.IO) {
         val json = get("v1/status")
         BackendStatus(
@@ -51,7 +55,10 @@ class IsaacTrustedBackendClient(
 
 
     suspend fun readAutomationDiagnostics(): AutomationDiagnostics = withContext(Dispatchers.IO) {
-        val json = get("v1/automation/diagnostics")
+        parseAutomationDiagnostics(get("v1/automation/diagnostics"))
+    }
+
+    internal fun parseAutomationDiagnostics(json: JSONObject): AutomationDiagnostics {
         val blockersJson = json.optJSONArray("blockers") ?: JSONArray()
         val blockers = buildList {
             for (index in 0 until blockersJson.length()) {

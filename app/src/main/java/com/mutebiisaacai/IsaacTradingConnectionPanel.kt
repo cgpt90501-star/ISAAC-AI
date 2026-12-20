@@ -118,36 +118,52 @@ internal fun IsaacTradingConnectionPanel(
                         automationControl = "READ-ONLY · order execution disabled"
                         status = "Worker responded, but its identity check failed. No trading data was accepted."
                     } else {
-                        val report = client.diagnose()
-                        val verified = IsaacDiagnosticWorkerClient.isVerifiedDemoReport(report)
-                        val stages = report.optJSONObject("stages") ?: JSONObject()
+                        val tradingClient = IsaacTrustedBackendClient(bearerToken = savedToken)
+                        val report = tradingClient.readConnectionBundle()
+                        val stages = JSONObject().apply {
+                            put("demo_account", report.optBoolean("broker_demo_account_verified", false))
+                            put("broker_snapshot", report.optBoolean("broker_snapshot_ready", false))
+                            put("eurusd_instrument", report.optBoolean("eurusd_instrument_ready", false))
+                            put("signed_market_tick", report.optBoolean("signed_tick_probe_ready", false))
+                            put("strategy_candles", report.optBoolean("strategy_context_ready", false))
+                            put("durable_journal", report.optBoolean("durable_journal_ready", false))
+                            put("transaction_reconciliation", report.optBoolean("transaction_stream_reconciliation_ready", false))
+                            put("execution_runtime", report.optBoolean("trusted_execution_runtime_ready", false))
+                            put("automation_controller", report.optBoolean("automation_controller_ready", false))
+                            put("position_monitor", report.optBoolean("persistent_position_monitor_scheduler_ready", false))
+                        }
                         val stageLines = mutableListOf<String>()
                         val keys = stages.keys()
                         while (keys.hasNext()) {
                             val key = keys.next()
-                            val value = stages.opt(key)
-                            stageLines += "$key: $value"
+                            stageLines += "$key: ${stages.optBoolean(key)}"
                         }
+                        val requiredChecks = listOf(
+                            "broker_demo_account_verified",
+                            "broker_snapshot_ready",
+                            "eurusd_instrument_ready",
+                            "signed_tick_probe_ready",
+                            "strategy_context_ready",
+                            "durable_journal_ready",
+                            "transaction_stream_reconciliation_ready",
+                            "trusted_execution_runtime_ready",
+                            "automation_controller_ready",
+                            "persistent_position_monitor_scheduler_ready"
+                        )
+                        val missing = requiredChecks.filter { !report.optBoolean(it, false) }
+                        val verified = report.optString("account_mode") == "DEMO_ONLY" && missing.isEmpty()
                         readiness = stageLines.joinToString(" · ").ifBlank { "No diagnostic stages returned." }
-                        val failed = stageLines.filter {
-                            val value = it.substringAfter(": ").uppercase()
-                            value == "FALSE" || value.contains("FAIL") || value.contains("ERROR")
-                        }
-                        blockers = if (failed.isEmpty() && verified) {
-                            "No failed read-only checks reported"
-                        } else {
-                            failed.joinToString(" · ").ifBlank {
-                                report.optString("overall", "Diagnostic report did not meet the verified-demo criteria.")
-                            }
-                        }
-                        account = if (verified) "Verified DEMO · read-only" else "NOT VERIFIED · LOCKED"
-                        automation = if (verified) "ALL READ-ONLY CHECKS PASSED" else "DIAGNOSTICS INCOMPLETE · SAFE"
-                        market = "Not supplied by diagnostic Worker"
-                        automationControl = if (!report.optBoolean("orders_enabled", true)) {
-                            "READ-ONLY · order execution DISABLED"
-                        } else {
-                            "UNSAFE RESPONSE · order execution status not accepted"
-                        }
+                        blockers = report.optJSONArray("blockers")?.toString()
+                            ?: if (verified) "No failed read-only checks reported" else "Required live checks are incomplete."
+                        account = if (report.optBoolean("broker_demo_account_verified", false)) {
+                            "Verified DEMO · read-only"
+                        } else "NOT VERIFIED · LOCKED"
+                        automation = if (verified) "ALL READ-ONLY CHECKS PASSED" else "LIVE CONNECTION CHECKS INCOMPLETE · SAFE"
+                        market = "Signed market data pending validation"
+                        automationControl = "READ-ONLY · order execution DISABLED"
+                        report.put("overall", if (verified) "ALL_READ_ONLY_CHECKS_PASSED" else "READ_ONLY_CHECKS_INCOMPLETE")
+                        report.put("orders_enabled", false)
+                        report.put("stages", stages)
                         IsaacSmartAppDataDiagnostics.publish(context, report, verified)
                         status = if (verified) {
                             // Diagnostic success is not a market-feed pass. Only mark the
@@ -155,37 +171,35 @@ internal fun IsaacTradingConnectionPanel(
                             // requests all succeed through the trading API.
                             try {
                                 legacyVault.save(savedToken)
-                                val tradingClient = IsaacTrustedBackendClient(bearerToken = savedToken)
-                                val brokerVerification = tradingClient.verifyDemoAccount()
-                                check(brokerVerification.verified && brokerVerification.demo &&
-                                    !brokerVerification.orderExecutionEnabled) {
-                                    "Signed trading API did not confirm a read-only DEMO account."
+                                val connection = report
+                                val candleSets = connection.optJSONObject("market_candles")
+                                    ?: throw IllegalStateException("Verified strategy candle data is unavailable.")
+                                val candleArray = candleSets.optJSONArray(timeframe)
+                                    ?: throw IllegalStateException("Verified $timeframe candle data is unavailable.")
+                                val candles = buildList {
+                                    for (index in 0 until candleArray.length()) {
+                                        val item = candleArray.optJSONObject(index)
+                                            ?: throw IllegalStateException("Verified candle record is malformed.")
+                                        val bid = item.optJSONObject("bid") ?: item
+                                        add(BrokerCandle(
+                                            time = item.optString("time"),
+                                            open = bid.optDouble("open", Double.NaN),
+                                            high = bid.optDouble("high", Double.NaN),
+                                            low = bid.optDouble("low", Double.NaN),
+                                            close = bid.optDouble("close", Double.NaN),
+                                            volume = item.optDouble("volume", 0.0)
+                                        ))
+                                    }
                                 }
-                                val utc = java.text.SimpleDateFormat(
-                                    "yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US
-                                ).apply {
-                                    timeZone = java.util.TimeZone.getTimeZone("UTC")
-                                }
-                                val fromTime = utc.format(
-                                    java.util.Date(System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L)
-                                )
-                                val candles = tradingClient.readCandles(timeframe, fromTime, 100)
-                                val snapshot = tradingClient.readTradingSnapshot()
-                                val controller = tradingClient.readAutomationDiagnostics()
-                                check(
-                                    controller.demoAccountVerified &&
-                                    controller.brokerSnapshotReady &&
-                                    controller.eurusdInstrumentReady &&
-                                    controller.signedTickReady &&
-                                    controller.strategyContextReady &&
-                                    controller.durableJournalReady &&
-                                    controller.transactionReconciliationReady &&
-                                    controller.executionRuntimeReady &&
-                                    controller.automationControllerReady &&
-                                    controller.monitorSchedulerReady
-                                ) {
-                                    "Worker controller, signed stream, journal or position-monitor checks are incomplete."
-                                }
+                                check(candles.isNotEmpty() && candles.all {
+                                    it.isValid()
+                                }) { "Signed $timeframe candle data failed validation." }
+                                val brokerSnapshot = connection.optJSONObject("broker_snapshot")
+                                    ?: throw IllegalStateException("Verified broker snapshot is unavailable.")
+                                val snapshot = JSONObject()
+                                    .put("snapshot", brokerSnapshot)
+                                    .put("source", "EXNESS_SIGNED_READ_ONLY")
+                                val controller = tradingClient.parseAutomationDiagnostics(connection)
                                 onReadOnlyVerified(timeframe, candles, snapshot)
                                 market = "Verified " + candles.size + " signed EURUSD " + timeframe + " candles"
                                 val authorizationPending = controller.blockers.contains(

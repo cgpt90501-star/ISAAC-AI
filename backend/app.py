@@ -271,9 +271,11 @@ async def automation_diagnostics(
     checked_at_ms = time.time_ns() // 1_000_000
     account_verified = False
     broker_snapshot_ready = False
+    broker_snapshot = None
     instrument_ready = False
     journal_ready = await _journal_ready(request)
     blockers = []
+    candles = {}
 
     try:
         account = await _read_only_client(config).read_account()
@@ -297,6 +299,7 @@ async def automation_diagnostics(
             "event_type": "trading_state_snapshot",
             "payload": snapshot,
         })
+        broker_snapshot = snapshot
         broker_snapshot_ready = True
     except Exception:
         broker_snapshot_ready = False
@@ -374,7 +377,6 @@ async def automation_diagnostics(
                 ("H1", 205, 60 * 60_000),
                 ("H4", 205, 4 * 60 * 60_000),
             )
-            candles = {}
             for timeframe, count, interval_ms in candle_requests:
                 start_ms = stamp - (count + 2) * interval_ms
                 start_time = datetime.fromtimestamp(
@@ -547,6 +549,8 @@ async def automation_diagnostics(
         "account_mode": "DEMO_ONLY",
         "broker_demo_account_verified": account_verified,
         "broker_snapshot_ready": broker_snapshot_ready,
+        "broker_snapshot": broker_snapshot if broker_snapshot_ready else None,
+        "market_candles": candles if strategy_context_ready else {},
         "eurusd_instrument_ready": instrument_ready,
         "signed_tick_probe_ready": signed_tick_ready,
         "signed_tick_timestamp_ms": signed_tick_timestamp_ms,
@@ -589,26 +593,33 @@ async def diagnostic_worker_report(
     execution; the app verifies those separately through the /v1 endpoints.
     """
     result = await automation_diagnostics(request, authorization)
-    account_verified = result.get("broker_demo_account_verified") is True
+    stages = {
+        "private_key_import": result.get("broker_demo_account_verified") is True,
+        "signature_generation": result.get("broker_demo_account_verified") is True,
+        "discovery_gateway": result.get("broker_demo_account_verified") is True,
+        "account_read": result.get("broker_demo_account_verified") is True,
+        "account_id_match_on_account": result.get("broker_demo_account_verified") is True,
+        "demo_account_confirmed": result.get("broker_demo_account_verified") is True,
+        "demo_account": result.get("broker_demo_account_verified") is True,
+        "broker_snapshot": result.get("broker_snapshot_ready") is True,
+        "eurusd_instrument": result.get("eurusd_instrument_ready") is True,
+        "signed_market_tick": result.get("signed_tick_probe_ready") is True,
+        "strategy_candles": result.get("strategy_context_ready") is True,
+        "durable_journal": result.get("durable_journal_ready") is True,
+        "transaction_reconciliation": result.get("transaction_stream_reconciliation_ready") is True,
+        "execution_runtime": result.get("trusted_execution_runtime_ready") is True,
+        "automation_controller": result.get("automation_controller_ready") is True,
+        "position_monitor": result.get("persistent_position_monitor_scheduler_ready") is True,
+    }
+    all_passed = all(stages.values())
     return {
-        "overall": (
-            "ALL_READ_ONLY_CHECKS_PASSED"
-            if account_verified else "READ_ONLY_DEMO_CHECKS_INCOMPLETE"
-        ),
+        "overall": "ALL_READ_ONLY_CHECKS_PASSED" if all_passed else "READ_ONLY_CHECKS_INCOMPLETE",
         "orders_enabled": False,
         "credentials_returned": False,
-        "stages": {
-            "private_key_import": account_verified,
-            "signature_generation": account_verified,
-            "discovery_gateway": account_verified,
-            "account_read": account_verified,
-            "account_id_match_on_account": account_verified,
-            "demo_account_confirmed": account_verified,
-        },
-        "account_mode": "DEMO_ONLY" if account_verified else "UNVERIFIED",
+        "stages": stages,
+        "account_mode": "DEMO_ONLY" if stages["demo_account"] else "UNVERIFIED",
         "source": "ISAAC_SIGNED_READ_ONLY_ACCOUNT_DIAGNOSTICS",
-        "market_feed_ready": result.get("signed_tick_probe_ready") is True
-            and result.get("strategy_context_ready") is True,
+        "market_feed_ready": stages["signed_market_tick"] and stages["strategy_candles"],
         "market_feed_blockers": result.get("blockers", []),
     }
 
