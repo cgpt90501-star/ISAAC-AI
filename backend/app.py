@@ -154,6 +154,32 @@ def _market_data_client(config: BackendConfig) -> AsyncExnessMarketData:
     return AsyncExnessMarketData(_read_only_client(config))
 
 
+def _safe_probe_error(exc: Exception) -> dict:
+    """Return actionable but credential-free metadata for one failed read-only probe."""
+    from exness_api.cloudflare_stream_client import CloudflareStreamError
+
+    result = {
+        "error_type": type(exc).__name__,
+        "upstream_http_status": getattr(exc, "http_status", None),
+        "exness_error_code": getattr(exc, "broker_code", None),
+    }
+    # Only known application-generated exception classes have messages designed
+    # to be safe for display. Never forward arbitrary transport/SDK exception text.
+    if isinstance(exc, (ExnessApiError, MarketDataValidationError, CloudflareStreamError, ValueError)):
+        message = str(exc)
+        for secret in (
+            os.environ.get("EXN_API_KEY", ""),
+            os.environ.get("EXN_PRIVATE_KEY", ""),
+            os.environ.get("ISAAC_DIAGNOSTIC_TOKEN", ""),
+            os.environ.get("ISAAC_BACKEND_BEARER_TOKEN", ""),
+        ):
+            if secret:
+                message = message.replace(secret, "[redacted]")
+        message = message.replace("\\n", " ").replace("\\r", " ")
+        result["safe_message"] = message[:180]
+    return result
+
+
 def _calendar_gate(request: Request):
     env = _request_environment(request)
     if not isinstance(env, dict):
@@ -285,6 +311,11 @@ async def automation_diagnostics(
     config = _require_config(request, authorization)
     checked_at_ms = time.time_ns() // 1_000_000
     account_verified = False
+    demo_identity_verified = False
+    account_trading_enabled = False
+    account_status = None
+    account_trade_mode = None
+    account_execution_mode = None
     broker_snapshot_ready = False
     broker_snapshot = None
     instrument_ready = False
@@ -295,21 +326,25 @@ async def automation_diagnostics(
 
     try:
         account = await _read_only_client(config).read_account()
-        account_verified = (
+        settings = account.get("settings") if isinstance(account, dict) else None
+        demo_identity_verified = (
             isinstance(account, dict)
             and str(account.get("account_id", "")) == config.exness.account_id
             and account.get("is_demo") is True
-            and isinstance(account.get("settings"), dict)
-            and account["settings"].get("account_status") == "active"
-            and account["settings"].get("trade_mode") == "enabled"
         )
+        if isinstance(settings, dict):
+            account_status = settings.get("account_status")
+            account_trade_mode = settings.get("trade_mode")
+            account_execution_mode = settings.get("execution_mode")
+        account_trading_enabled = (
+            account_status == "active" and account_trade_mode == "enabled"
+        )
+        # Identity and permission are separate facts. A confirmed DEMO account
+        # is not tradable if Exness reports close_only/trading_disabled.
+        account_verified = demo_identity_verified and account_trading_enabled
     except Exception as exc:
         account_verified = False
-        probe_errors["demo_account"] = {
-            "error_type": type(exc).__name__,
-            "upstream_http_status": getattr(exc, "http_status", None),
-            "exness_error_code": getattr(exc, "broker_code", None),
-        }
+        probe_errors["demo_account"] = _safe_probe_error(exc)
     if not account_verified:
         blockers.append("broker_demo_account_not_verified")
 
@@ -324,11 +359,7 @@ async def automation_diagnostics(
         broker_snapshot_ready = True
     except Exception as exc:
         broker_snapshot_ready = False
-        probe_errors["broker_snapshot"] = {
-            "error_type": type(exc).__name__,
-            "upstream_http_status": getattr(exc, "http_status", None),
-            "exness_error_code": getattr(exc, "broker_code", None),
-        }
+        probe_errors["broker_snapshot"] = _safe_probe_error(exc)
     if not broker_snapshot_ready:
         blockers.append("fresh_valid_broker_snapshot_unavailable")
 
@@ -346,11 +377,7 @@ async def automation_diagnostics(
         )
     except Exception as exc:
         instrument_ready = False
-        probe_errors["eurusd_instrument"] = {
-            "error_type": type(exc).__name__,
-            "upstream_http_status": getattr(exc, "http_status", None),
-            "exness_error_code": getattr(exc, "broker_code", None),
-        }
+        probe_errors["eurusd_instrument"] = _safe_probe_error(exc)
     if not instrument_ready:
         blockers.append("eurusd_market_conditions_not_verified")
 
@@ -383,11 +410,7 @@ async def automation_diagnostics(
             signed_tick_timestamp_ms = quote["timestamp_ms"]
     except Exception as exc:
         signed_tick_ready = False
-        probe_errors["signed_market_tick"] = {
-            "error_type": type(exc).__name__,
-            "upstream_http_status": getattr(exc, "http_status", None),
-            "exness_error_code": getattr(exc, "broker_code", None),
-        }
+        probe_errors["signed_market_tick"] = _safe_probe_error(exc)
     finally:
         if tick_stream is not None:
             try:
@@ -454,11 +477,7 @@ async def automation_diagnostics(
                         "reason": trade_plan.get("reason") or strategy_signal.get("reason") or "A complete trade plan is unavailable.",
                     }
         except Exception as exc:
-            probe_errors["strategy_candles"] = {
-                "error_type": type(exc).__name__,
-                "upstream_http_status": getattr(exc, "http_status", None),
-                "exness_error_code": getattr(exc, "broker_code", None),
-            }
+            probe_errors["strategy_candles"] = _safe_probe_error(exc)
             strategy_context = {}
             strategy_context_ready = False
             strategy_signal = {"label": "NO TRADE", "reason": "Signed strategy analysis failed."}
@@ -493,11 +512,7 @@ async def automation_diagnostics(
             )
         except Exception as exc:
             transaction_reconciliation_ready = False
-            probe_errors["transaction_reconciliation"] = {
-                "error_type": type(exc).__name__,
-                "upstream_http_status": getattr(exc, "http_status", None),
-                "exness_error_code": getattr(exc, "broker_code", None),
-            }
+            probe_errors["transaction_reconciliation"] = _safe_probe_error(exc)
         finally:
             if transaction_stream is not None:
                 try:
@@ -525,11 +540,7 @@ async def automation_diagnostics(
             )
         except Exception as exc:
             execution_runtime_ready = False
-            probe_errors["execution_runtime"] = {
-                "error_type": type(exc).__name__,
-                "upstream_http_status": getattr(exc, "http_status", None),
-                "exness_error_code": getattr(exc, "broker_code", None),
-            }
+            probe_errors["execution_runtime"] = _safe_probe_error(exc)
         finally:
             if isinstance(runtime, dict) and runtime.get("stream") is not None:
                 try:
@@ -637,6 +648,11 @@ async def automation_diagnostics(
     return {
         "checked_at_ms": checked_at_ms,
         "account_mode": "DEMO_ONLY",
+        "demo_account_identity_verified": demo_identity_verified,
+        "account_trading_enabled": account_trading_enabled,
+        "broker_account_status": account_status,
+        "broker_trade_mode": account_trade_mode,
+        "broker_execution_mode": account_execution_mode,
         "broker_demo_account_verified": account_verified,
         "broker_snapshot_ready": broker_snapshot_ready,
         "broker_snapshot": broker_snapshot if broker_snapshot_ready else None,
