@@ -326,7 +326,7 @@ private fun SmartAppListItem(app: InstalledApp, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.12f))
         .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).clickable { onClick() }.padding(9.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        AndroidView(Modifier.size(38.dp), factory = { ctx -> ImageView(ctx).apply { setImageDrawable(app.icon); scaleType = ImageView.ScaleType.FIT_CENTER } }, update = { it.setImageDrawable(app.icon) })
+        AndroidView(modifier = Modifier.size(38.dp), factory = { ctx -> ImageView(ctx).apply { setImageDrawable(app.icon); scaleType = ImageView.ScaleType.FIT_CENTER } }, update = { it.setImageDrawable(app.icon) })
         Text(app.label, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("OPEN  ›", color = smartGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
     }
@@ -393,7 +393,7 @@ private fun RectangularAppBelt(
                     .background(Color.White.copy(alpha = 0.09f)).clickable { onLaunchApp(app) }.padding(5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
             ) {
-                AndroidView(Modifier.size(if (compact) 38.dp else 48.dp), factory = { ctx -> ImageView(ctx).apply { setImageDrawable(app.icon); scaleType = ImageView.ScaleType.FIT_CENTER } }, update = { it.setImageDrawable(app.icon) })
+                AndroidView(modifier = Modifier.size(if (compact) 38.dp else 48.dp), factory = { ctx -> ImageView(ctx).apply { setImageDrawable(app.icon); scaleType = ImageView.ScaleType.FIT_CENTER } }, update = { it.setImageDrawable(app.icon) })
                 Text(app.label, color = Color.White, fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
