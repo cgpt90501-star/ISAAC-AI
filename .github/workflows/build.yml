@@ -342,8 +342,9 @@ jobs:
         run: uv run python backend/cloudflare_runtime_smoke.py
       - name: Build isolated Exness diagnostics Worker from repository root without deploying
         run: |
-          # Keep the repository root as the Python project root so worker.py
-          # can import the shared backend/ and exness_api/ packages.
+          # Use the repository-root Wrangler config for this isolated Worker.
+          # That keeps python_modules/ beside the config and root worker.py,
+          # where the shared backend/ and exness_api/ packages are importable.
           uv sync --all-groups
           # Force a fresh Pyodide vendor bundle; do not reuse a stale or empty
           # python_modules directory from an earlier Worker build.
@@ -351,7 +352,7 @@ jobs:
           # pywrangler currently requests an unavailable Wrangler release from
           # npm. Install the known-good Wrangler version locally so npx uses it.
           npm install --no-save --no-package-lock wrangler@4.175.0
-          uv run pywrangler deploy --config cloudflare_diagnostic/wrangler.jsonc --dry-run
+          uv run pywrangler deploy --config cloudflare_diagnostic.wrangler.jsonc --dry-run
 
       - name: Deploy Exness diagnostics Worker to Cloudflare
         if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -369,9 +370,9 @@ jobs:
             echo "ERROR: GitHub Actions secret CLOUDFLARE_ACCOUNT_ID is missing."
             exit 1
           fi
-          echo "Deploying only cloudflare_diagnostic/wrangler.jsonc to the configured Cloudflare account."
-          # Rebuild the Python SDK and application dependencies immediately
-          # before deployment so Wrangler receives the complete Python bundle.
+          echo "Deploying only cloudflare_diagnostic.wrangler.jsonc to the configured Cloudflare account."
+          # Rebuild the Python SDK and application dependencies at the same
+          # repository root as cloudflare_diagnostic.wrangler.jsonc.
           uv run pywrangler sync --force
           npm install --no-save --no-package-lock wrangler@4.175.0
-          uv run pywrangler deploy --config cloudflare_diagnostic/wrangler.jsonc
+          uv run pywrangler deploy --config cloudflare_diagnostic.wrangler.jsonc
