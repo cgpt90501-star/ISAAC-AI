@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import httpx
 from backend import app as backend_module
+from exness_api.read_only_client import ExnessApiError
 
 
 TOKEN = "unit-test-backend-token-with-at-least-32-characters"
@@ -127,6 +128,10 @@ class AutomationDiagnosticsTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         result = response.json()
+        self.assertTrue(result["demo_account_identity_verified"])
+        self.assertTrue(result["account_trading_enabled"])
+        self.assertEqual(result["broker_account_status"], "active")
+        self.assertEqual(result["broker_trade_mode"], "enabled")
         self.assertTrue(result["broker_demo_account_verified"])
         self.assertTrue(result["broker_snapshot_ready"])
         self.assertTrue(result["eurusd_instrument_ready"])
@@ -146,6 +151,88 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("durable_transaction_stream_reconciliation_unavailable", result["blockers"])
         self.assertFalse(result["automation_controller_ready"])
         self.assertIn("persistent_automation_controller_unavailable", result["blockers"])
+        self.assertNotIn(TOKEN, response.text)
+
+
+    def test_demo_identity_is_distinguished_from_disabled_trading_permission(self):
+        config = SimpleNamespace(
+            api_token=TOKEN,
+            exness=SimpleNamespace(account_id="123456789"),
+        )
+
+        class DisabledTradeClient(_ReadClient):
+            async def read_account(self):
+                return {
+                    "account_id": "123456789", "is_demo": True,
+                    "settings": {"account_status": "active", "trade_mode": "trading_disabled"},
+                }
+
+        async def request():
+            transport = httpx.ASGITransport(app=backend_module.app)
+            async with httpx.AsyncClient(transport=transport, base_url="https://isaac.test") as client:
+                return await client.get(
+                    "/v1/automation/diagnostics",
+                    headers={"Authorization": f"Bearer {TOKEN}"},
+                )
+
+        class _Journal:
+            async def monitor_health(self):
+                return {"scheduler_ready": True}
+
+        with (
+            patch.object(backend_module, "_load_config", return_value=config),
+            patch.object(backend_module, "_read_only_client", return_value=DisabledTradeClient()),
+            patch.object(backend_module, "_market_data_client", return_value=_MarketClient()),
+            patch.object(backend_module, "_journal_ready", return_value=True),
+            patch.object(backend_module, "_execution_journal", return_value=_Journal()),
+            patch("exness_api.cloudflare_stream_client.CloudflareExnessStream", _TickStream),
+        ):
+            response = asyncio.run(request())
+
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertTrue(result["demo_account_identity_verified"])
+        self.assertFalse(result["account_trading_enabled"])
+        self.assertFalse(result["broker_demo_account_verified"])
+        self.assertEqual(result["broker_trade_mode"], "trading_disabled")
+
+    def test_probe_errors_include_safe_upstream_status_and_code(self):
+        config = SimpleNamespace(
+            api_token=TOKEN,
+            exness=SimpleNamespace(account_id="123456789"),
+        )
+
+        class FailingReadClient(_ReadClient):
+            async def read_account(self):
+                raise ExnessApiError("Private key must not appear", http_status=401, broker_code=1001)
+
+        async def request():
+            transport = httpx.ASGITransport(app=backend_module.app)
+            async with httpx.AsyncClient(transport=transport, base_url="https://isaac.test") as client:
+                return await client.get(
+                    "/v1/automation/diagnostics",
+                    headers={"Authorization": f"Bearer {TOKEN}"},
+                )
+
+        class _Journal:
+            async def monitor_health(self):
+                return {"scheduler_ready": True}
+
+        with (
+            patch.object(backend_module, "_load_config", return_value=config),
+            patch.object(backend_module, "_read_only_client", return_value=FailingReadClient()),
+            patch.object(backend_module, "_market_data_client", return_value=_MarketClient()),
+            patch.object(backend_module, "_journal_ready", return_value=True),
+            patch.object(backend_module, "_execution_journal", return_value=_Journal()),
+            patch("exness_api.cloudflare_stream_client.CloudflareExnessStream", _TickStream),
+        ):
+            response = asyncio.run(request())
+
+        self.assertEqual(response.status_code, 200)
+        detail = response.json()["probe_errors"]["demo_account"]
+        self.assertEqual(detail["upstream_http_status"], 401)
+        self.assertEqual(detail["exness_error_code"], 1001)
+        self.assertEqual(detail["safe_message"], "Private key must not appear")
         self.assertNotIn(TOKEN, response.text)
 
 
