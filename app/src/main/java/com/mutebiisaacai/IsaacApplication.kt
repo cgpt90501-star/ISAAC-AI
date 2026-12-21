@@ -117,7 +117,9 @@ fun IsaacApp() {
     val advancedWorkspaceSettings = remember { mutableStateMapOf<String, Boolean>() }
     val messageReaderPreferences = remember { context.getSharedPreferences("isaac_message_reader", Context.MODE_PRIVATE) }
     val messageReaderMessages by IsaacMessageReaderStore.messages.collectAsState()
-    val communicationBrain = remember { Brain() }
+    val communicationBrain = remember(context) {
+        Brain(featureInstructionsProvider = { IsaacFeaturePackStore.assistantInstructions(context) })
+    }
     var messageReaderEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_reader_enabled", false)) }
     var messageAnnouncementsEnabled by remember { mutableStateOf(messageReaderPreferences.getBoolean("message_reader_announcements", true)) }
     var notificationAccessGranted by remember { mutableStateOf(false) }
@@ -2306,7 +2308,8 @@ fun IsaacApp() {
                 var plannerProviderFailure: Exception? = null
                 var plannerProviderUnavailable = false
                 val brain = Brain(
-                    BrainPlanner { prompt ->
+                    featureInstructionsProvider = { IsaacFeaturePackStore.assistantInstructions(context) },
+                    planner = BrainPlanner { prompt ->
                         if (plannerProviderUnavailable) {
                             throw plannerProviderFailure
                                 ?: IllegalStateException("The configured AI provider is unavailable for this task.")
