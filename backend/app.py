@@ -256,7 +256,11 @@ async def health(request: Request):
     }
     if config is None:
         payload["configuration_issue"] = _configuration_issue(request)
-    return JSONResponse(status_code=200 if config is not None else 503, content=payload)
+    return JSONResponse(
+        status_code=200 if config is not None else 503,
+        content=payload,
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+    )
 
 
 @app.get("/v1/status", include_in_schema=False)
