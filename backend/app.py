@@ -234,7 +234,11 @@ async def status(
     authorization: str | None = Header(default=None),
 ):
     config = _require_config(request, authorization)
-    journal_ready = await _journal_ready(request)
+    # Reuse the authoritative live probes instead of reporting permanent
+    # hard-coded false values. This endpoint remains read-only with respect to
+    # broker orders; diagnostics may auto-start only the DEMO scan controller
+    # after every infrastructure/readiness gate has passed.
+    diagnostic = await automation_diagnostics(request, authorization)
     env = _request_environment(request) or {}
     custom_calendar_configured = all(env.get(name) for name in _CALENDAR_NAMES)
     calendar_configured = custom_calendar_configured or not any(
@@ -244,20 +248,31 @@ async def status(
         env.get("ECONOMIC_CALENDAR_SOURCE")
         if custom_calendar_configured else PUBLIC_CALENDAR_SOURCE
     )
+    broker_connected = diagnostic.get("broker_demo_account_verified") is True
+    market_data_ready = (
+        diagnostic.get("eurusd_instrument_ready") is True
+        and diagnostic.get("signed_tick_probe_ready") is True
+        and diagnostic.get("strategy_context_ready") is True
+    )
     return {
         "service": "ISAAC-AI",
         "backend_configured": True,
         "demo_account_binding_configured": config.demo_account_verified,
-        "broker_connected": False,
-        "market_data_ready": False,
+        "broker_connected": broker_connected,
+        "market_data_ready": market_data_ready,
         "news_clearance_ready": False,
         "economic_calendar_provider_configured": calendar_configured,
         "economic_calendar_source": calendar_source if calendar_configured else None,
-        "execution_preflight_ready": False,
-        "automated_trading_enabled": False,
-        "durable_journal_ready": journal_ready,
+        "execution_preflight_ready": diagnostic.get("trusted_execution_runtime_ready") is True,
+        "automated_trading_enabled": diagnostic.get("automated_trading_enabled") is True,
+        "durable_journal_ready": diagnostic.get("durable_journal_ready") is True,
         "account_mode": "DEMO_ONLY",
-        "reason": "Broker reachability and all safety gates have not yet been verified.",
+        "reason": (
+            "Live DEMO broker and market checks passed."
+            if broker_connected and market_data_ready
+            else "Live DEMO readiness checks are incomplete; see diagnostic blockers."
+        ),
+        "blockers": diagnostic.get("blockers", []),
     }
 
 
@@ -275,6 +290,7 @@ async def automation_diagnostics(
     instrument_ready = False
     journal_ready = await _journal_ready(request)
     blockers = []
+    probe_errors = {}
     candles = {}
 
     try:
@@ -287,8 +303,13 @@ async def automation_diagnostics(
             and account["settings"].get("account_status") == "active"
             and account["settings"].get("trade_mode") == "enabled"
         )
-    except Exception:
+    except Exception as exc:
         account_verified = False
+        probe_errors["demo_account"] = {
+            "error_type": type(exc).__name__,
+            "upstream_http_status": getattr(exc, "http_status", None),
+            "exness_error_code": getattr(exc, "broker_code", None),
+        }
     if not account_verified:
         blockers.append("broker_demo_account_not_verified")
 
@@ -301,8 +322,13 @@ async def automation_diagnostics(
         })
         broker_snapshot = snapshot
         broker_snapshot_ready = True
-    except Exception:
+    except Exception as exc:
         broker_snapshot_ready = False
+        probe_errors["broker_snapshot"] = {
+            "error_type": type(exc).__name__,
+            "upstream_http_status": getattr(exc, "http_status", None),
+            "exness_error_code": getattr(exc, "broker_code", None),
+        }
     if not broker_snapshot_ready:
         blockers.append("fresh_valid_broker_snapshot_unavailable")
 
@@ -318,8 +344,13 @@ async def automation_diagnostics(
             and conditions.get("trade_mode") == "enabled"
             and conditions.get("exec_mode") == "instant"
         )
-    except Exception:
+    except Exception as exc:
         instrument_ready = False
+        probe_errors["eurusd_instrument"] = {
+            "error_type": type(exc).__name__,
+            "upstream_http_status": getattr(exc, "http_status", None),
+            "exness_error_code": getattr(exc, "broker_code", None),
+        }
     if not instrument_ready:
         blockers.append("eurusd_market_conditions_not_verified")
 
@@ -350,8 +381,13 @@ async def automation_diagnostics(
         )
         if signed_tick_ready:
             signed_tick_timestamp_ms = quote["timestamp_ms"]
-    except Exception:
+    except Exception as exc:
         signed_tick_ready = False
+        probe_errors["signed_market_tick"] = {
+            "error_type": type(exc).__name__,
+            "upstream_http_status": getattr(exc, "http_status", None),
+            "exness_error_code": getattr(exc, "broker_code", None),
+        }
     finally:
         if tick_stream is not None:
             try:
@@ -417,7 +453,12 @@ async def automation_diagnostics(
                         "label": "NO TRADE",
                         "reason": trade_plan.get("reason") or strategy_signal.get("reason") or "A complete trade plan is unavailable.",
                     }
-        except Exception:
+        except Exception as exc:
+            probe_errors["strategy_candles"] = {
+                "error_type": type(exc).__name__,
+                "upstream_http_status": getattr(exc, "http_status", None),
+                "exness_error_code": getattr(exc, "broker_code", None),
+            }
             strategy_context = {}
             strategy_context_ready = False
             strategy_signal = {"label": "NO TRADE", "reason": "Signed strategy analysis failed."}
@@ -450,8 +491,13 @@ async def automation_diagnostics(
                 transaction_stream.ready_for_strategy is True
                 and transaction_stream.reconciliation_required is False
             )
-        except Exception:
+        except Exception as exc:
             transaction_reconciliation_ready = False
+            probe_errors["transaction_reconciliation"] = {
+                "error_type": type(exc).__name__,
+                "upstream_http_status": getattr(exc, "http_status", None),
+                "exness_error_code": getattr(exc, "broker_code", None),
+            }
         finally:
             if transaction_stream is not None:
                 try:
@@ -477,8 +523,13 @@ async def automation_diagnostics(
                 and runtime.get("execution_enabled") is False
                 and getattr(runtime.get("coordinator"), "enabled", None) is False
             )
-        except Exception:
+        except Exception as exc:
             execution_runtime_ready = False
+            probe_errors["execution_runtime"] = {
+                "error_type": type(exc).__name__,
+                "upstream_http_status": getattr(exc, "http_status", None),
+                "exness_error_code": getattr(exc, "broker_code", None),
+            }
         finally:
             if isinstance(runtime, dict) and runtime.get("stream") is not None:
                 try:
@@ -499,8 +550,11 @@ async def automation_diagnostics(
                 callable(run_automation_tick)
                 and callable(getattr(journal, "monitor_health", None))
             )
-        except Exception:
+        except Exception as exc:
             controller_ready = False
+            probe_errors["automation_controller"] = {
+                "error_type": type(exc).__name__,
+            }
     if not controller_ready:
         blockers.append("persistent_automation_controller_unavailable")
 
@@ -513,8 +567,11 @@ async def automation_diagnostics(
                 isinstance(monitor_health, dict)
                 and monitor_health.get("scheduler_ready") is True
             )
-        except Exception:
+        except Exception as exc:
             monitor_scheduler_ready = False
+            probe_errors["position_monitor"] = {
+                "error_type": type(exc).__name__,
+            }
     if not monitor_scheduler_ready:
         blockers.append("durable_position_monitor_scheduler_unavailable")
 
@@ -529,20 +586,53 @@ async def automation_diagnostics(
             controller_state = persisted_control.get("state", "PAUSED")
     except Exception:
         persisted_control = {}
+    readiness_passed = all((
+        account_verified,
+        broker_snapshot_ready,
+        instrument_ready,
+        signed_tick_ready,
+        strategy_context_ready,
+        journal_ready,
+        transaction_reconciliation_ready,
+        controller_ready,
+        execution_runtime_ready,
+        monitor_scheduler_ready,
+    ))
+    # The Worker deployment flag is the operator's DEMO-only authorization.
+    # Once that flag is present, the controller starts itself after a complete
+    # successful readiness pass. No Android-side start click or code edit is
+    # needed after a transient broker outage is repaired.
+    auto_started = False
+    if demo_authorized and readiness_passed and journal is not None:
+        if not (
+            isinstance(persisted_control, dict)
+            and persisted_control.get("state") == "RUNNING"
+            and persisted_control.get("execution_enabled") is True
+            and persisted_control.get("order_submission_enabled") is True
+        ):
+            try:
+                persisted_control = await journal.write_automation_state(
+                    "start", execution_authorized=True,
+                )
+                controller_state = persisted_control.get("state", "PAUSED")
+                auto_started = controller_state == "RUNNING"
+            except Exception as exc:
+                probe_errors["automation_auto_start"] = {
+                    "error_type": type(exc).__name__,
+                }
+                blockers.append("demo_controller_auto_start_persistence_failed")
     controller_active = (
         demo_authorized
+        and readiness_passed
         and isinstance(persisted_control, dict)
         and persisted_control.get("state") == "RUNNING"
         and persisted_control.get("execution_enabled") is True
         and persisted_control.get("order_submission_enabled") is True
-        and journal_ready
-        and transaction_reconciliation_ready
-        and controller_ready
-        and execution_runtime_ready
-        and monitor_scheduler_ready
     )
     if not demo_authorized:
         blockers.append("demo_order_execution_disabled_pending_operator_authorization")
+    elif not readiness_passed:
+        blockers.append("demo_auto_start_waiting_for_all_readiness_checks")
 
     return {
         "checked_at_ms": checked_at_ms,
@@ -574,8 +664,11 @@ async def automation_diagnostics(
         "automation_controller_ready": controller_ready,
         "persistent_position_monitor_scheduler_ready": monitor_scheduler_ready,
         "controller_state": controller_state,
+        "auto_started_after_readiness": auto_started,
+        "readiness_passed": readiness_passed,
         "order_execution_enabled": controller_active,
         "automated_trading_enabled": controller_active,
+        "probe_errors": probe_errors,
         "blockers": blockers,
         "source": "LIVE_READ_ONLY_DIAGNOSTICS",
     }
