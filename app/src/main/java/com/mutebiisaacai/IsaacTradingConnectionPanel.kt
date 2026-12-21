@@ -142,10 +142,18 @@ internal fun IsaacTradingConnectionPanel(
                         probeErrors = errorLines.joinToString(" | ").ifBlank { "No upstream errors reported." }
                         val identityVerified = report.optBoolean("demo_account_identity_verified", false)
                         val accountTradingEnabled = report.optBoolean("account_trading_enabled", false)
-                        accountPermission = "DEMO identity: " + if (identityVerified) "verified" else "not verified" +
-                            " · Broker status: " + report.optString("broker_account_status", "unknown") +
-                            " · Trade mode: " + report.optString("broker_trade_mode", "unknown") +
-                            " · Execution mode: " + report.optString("broker_execution_mode", "unknown")
+                        accountPermission = buildString {
+                            append("DEMO identity: ")
+                            append(if (identityVerified) "verified" else "not verified")
+                            append(" · Broker status: ")
+                            append(report.optString("broker_account_status", "unknown"))
+                            append(" · Trade mode: ")
+                            append(report.optString("broker_trade_mode", "unknown"))
+                            append(" · Execution mode: ")
+                            append(report.optString("broker_execution_mode", "unknown"))
+                            append(" · Trading allowed: ")
+                            append(if (accountTradingEnabled) "yes" else "no")
+                        }
                         val stages = JSONObject().apply {
                             put("demo_account", report.optBoolean("broker_demo_account_verified", false))
                             put("broker_snapshot", report.optBoolean("broker_snapshot_ready", false))
