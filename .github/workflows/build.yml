@@ -396,3 +396,33 @@ jobs:
           uv run pywrangler sync --force
           npm install --no-save --no-package-lock wrangler@4.175.0
           uv run pywrangler deploy --config cloudflare_diagnostic.wrangler.jsonc
+
+          # Confirm the public Worker is serving the expected isolated,
+          # configured, read-only DEMO diagnostics identity after deployment.
+          HEALTH_URL="https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/health"
+          HEALTH_FILE="$RUNNER_TEMP/isaac-exness-health.json"
+          rm -f "$HEALTH_FILE"
+          for attempt in $(seq 1 10); do
+            if curl --silent --show-error --fail --max-time 15 "$HEALTH_URL" -o "$HEALTH_FILE"; then
+              break
+            fi
+            sleep 3
+          done
+          test -s "$HEALTH_FILE"
+          python - "$HEALTH_FILE" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              health = json.load(handle)
+          expected = {
+              "worker": "isaac-exness-diagnostics",
+              "mode": "READ_ONLY_DEMO_DIAGNOSTICS",
+              "production_worker_modified": False,
+              "status": "configured",
+              "journal_ready": True,
+          }
+          for key, value in expected.items():
+              if health.get(key) != value:
+                  raise SystemExit(f"Worker health verification failed for {key}.")
+          print("PASS: live diagnostics Worker identity, configuration and journal are verified.")
+          PY
