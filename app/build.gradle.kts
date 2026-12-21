@@ -12,14 +12,13 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // Separate package ID: installing this diagnostic build cannot replace
-        // the user's existing ISAAC application.
-        applicationId = "com.mutebi.isaacai.diagnostic"
+        // Release the verified ISAAC application under its established package ID.
+        applicationId = "com.mutebi.isaacai"
         minSdk = 24
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 7
-        versionName = "1.4.1-diagnostic"
+        versionCode = 8
+        versionName = "1.4.2"
 
         buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
     }
