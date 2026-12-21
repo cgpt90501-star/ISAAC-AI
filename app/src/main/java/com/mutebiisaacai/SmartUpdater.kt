@@ -180,7 +180,7 @@ private suspend fun downloadAndApplyFeaturePack(
     }
     if (complete.exists() && !complete.delete()) throw IOException("The previous temporary feature pack could not be replaced.")
     if (!partial.renameTo(complete)) throw IOException("The downloaded feature pack could not be finalized.")
-    val applied = IsaacFeaturePackStore.applySignedPack(context, complete)
+    val applied = IsaacFeaturePackStore.applySignedPack(context, complete, expectedVersion = release.version)
     withContext(Dispatchers.Main) { onProgress(100) }
     applied
 }
