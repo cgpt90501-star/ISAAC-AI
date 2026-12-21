@@ -96,6 +96,28 @@ class _TickStream:
 
 
 class AutomationDiagnosticsTests(unittest.TestCase):
+    def test_health_reports_worker_demo_authorization_without_exposing_secrets(self):
+        config = SimpleNamespace(api_token=TOKEN, exness=SimpleNamespace(account_id="123456789"))
+        request = backend_module.Request({
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+            "method": "GET", "scheme": "https", "path": "/health",
+            "raw_path": b"/health", "query_string": b"",
+            "headers": [], "client": ("127.0.0.1", 12345), "server": ("test", 443),
+        })
+        with (
+            patch.object(backend_module, "_load_config", return_value=config),
+            patch.object(backend_module, "_journal_ready", return_value=True),
+            patch.object(backend_module, "_request_environment", return_value={
+                "ISAAC_DEMO_EXECUTION_ENABLED": "true",
+                "ISAAC_DIAGNOSTIC_TOKEN": TOKEN,
+            }),
+        ):
+            response = asyncio.run(backend_module.health(request))
+        self.assertEqual(response.status_code, 200)
+        payload = response.body.decode("utf-8")
+        self.assertIn('"demo_execution_authorized":true', payload)
+        self.assertNotIn(TOKEN, payload)
+
     def test_diagnostics_probes_read_only_dependencies_but_never_enables_execution(self):
         config = SimpleNamespace(
             api_token=TOKEN,
