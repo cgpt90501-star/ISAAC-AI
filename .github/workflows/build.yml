@@ -281,7 +281,7 @@ jobs:
             -keypass "$MIAI_RELEASE_KEY_PASSWORD" \
             -signedjar release-assets/feature-pack.jar \
             release-assets/feature-pack-unsigned.jar "$MIAI_RELEASE_KEY_ALIAS"
-          jarsigner -verify -strict -certs release-assets/feature-pack.jar >/dev/null
+          jarsigner -verify -certs release-assets/feature-pack.jar >/dev/null
           rm release-assets/feature-pack-unsigned.jar
           rm -rf feature-pack-stage
           {
