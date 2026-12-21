@@ -356,6 +356,10 @@ jobs:
       - name: Build Cloudflare Python Worker without deploying
         run: |
           uv sync --all-groups
+          # pywrangler currently resolves an unpublished Wrangler version through npx.
+          # Pin the verified npm release locally so the dry-run uses the same CLI
+          # version as the isolated diagnostics Worker build and deployment below.
+          npm install --no-save --no-package-lock wrangler@4.175.0
           uv run pywrangler deploy --dry-run
 
       - name: Smoke-test local Cloudflare workerd runtime without secrets
