@@ -243,6 +243,8 @@ async def _journal_ready(request: Request) -> bool:
 async def health(request: Request):
     config = _load_config(request)
     journal_ready = await _journal_ready(request)
+    runtime_env = _request_environment(request) or {}
+    demo_execution_authorized = runtime_env.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
     payload = {
         "service": "ISAAC-AI",
         "worker": "isaac-exness-diagnostics",
@@ -250,6 +252,7 @@ async def health(request: Request):
         "production_worker_modified": False,
         "status": "configured" if config else "not_configured",
         "journal_ready": journal_ready,
+        "demo_execution_authorized": demo_execution_authorized,
     }
     if config is None:
         payload["configuration_issue"] = _configuration_issue(request)
@@ -682,6 +685,7 @@ async def automation_diagnostics(
         "automation_controller_ready": controller_ready,
         "persistent_position_monitor_scheduler_ready": monitor_scheduler_ready,
         "controller_state": controller_state,
+        "demo_execution_authorized": demo_authorized,
         "auto_started_after_readiness": auto_started,
         "readiness_passed": readiness_passed,
         "order_execution_enabled": controller_active,
