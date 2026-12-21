@@ -364,7 +364,7 @@ async def automation_diagnostics(
         broker_snapshot_ready = True
     except Exception as exc:
         broker_snapshot_ready = False
-        probe_errors["broker_snapshot"] = _safe_probe_error(exc)
+        probe_errors["broker_snapshot"] = _safe_probe_error(exc, config)
     if not broker_snapshot_ready:
         blockers.append("fresh_valid_broker_snapshot_unavailable")
 
@@ -382,7 +382,7 @@ async def automation_diagnostics(
         )
     except Exception as exc:
         instrument_ready = False
-        probe_errors["eurusd_instrument"] = _safe_probe_error(exc)
+        probe_errors["eurusd_instrument"] = _safe_probe_error(exc, config)
     if not instrument_ready:
         blockers.append("eurusd_market_conditions_not_verified")
 
@@ -415,7 +415,7 @@ async def automation_diagnostics(
             signed_tick_timestamp_ms = quote["timestamp_ms"]
     except Exception as exc:
         signed_tick_ready = False
-        probe_errors["signed_market_tick"] = _safe_probe_error(exc)
+        probe_errors["signed_market_tick"] = _safe_probe_error(exc, config)
     finally:
         if tick_stream is not None:
             try:
@@ -482,7 +482,7 @@ async def automation_diagnostics(
                         "reason": trade_plan.get("reason") or strategy_signal.get("reason") or "A complete trade plan is unavailable.",
                     }
         except Exception as exc:
-            probe_errors["strategy_candles"] = _safe_probe_error(exc)
+            probe_errors["strategy_candles"] = _safe_probe_error(exc, config)
             strategy_context = {}
             strategy_context_ready = False
             strategy_signal = {"label": "NO TRADE", "reason": "Signed strategy analysis failed."}
@@ -517,7 +517,7 @@ async def automation_diagnostics(
             )
         except Exception as exc:
             transaction_reconciliation_ready = False
-            probe_errors["transaction_reconciliation"] = _safe_probe_error(exc)
+            probe_errors["transaction_reconciliation"] = _safe_probe_error(exc, config)
         finally:
             if transaction_stream is not None:
                 try:
@@ -545,7 +545,7 @@ async def automation_diagnostics(
             )
         except Exception as exc:
             execution_runtime_ready = False
-            probe_errors["execution_runtime"] = _safe_probe_error(exc)
+            probe_errors["execution_runtime"] = _safe_probe_error(exc, config)
         finally:
             if isinstance(runtime, dict) and runtime.get("stream") is not None:
                 try:
