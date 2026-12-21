@@ -154,7 +154,7 @@ def _market_data_client(config: BackendConfig) -> AsyncExnessMarketData:
     return AsyncExnessMarketData(_read_only_client(config))
 
 
-def _safe_probe_error(exc: Exception) -> dict:
+def _safe_probe_error(exc: Exception, config: BackendConfig) -> dict:
     """Return actionable but credential-free metadata for one failed read-only probe."""
     from exness_api.cloudflare_stream_client import CloudflareStreamError
 
@@ -167,13 +167,14 @@ def _safe_probe_error(exc: Exception) -> dict:
     # to be safe for display. Never forward arbitrary transport/SDK exception text.
     if isinstance(exc, (ExnessApiError, MarketDataValidationError, CloudflareStreamError, ValueError)):
         message = str(exc)
+        private_material = getattr(config.exness.private_key, "material", "")
         for secret in (
-            os.environ.get("EXN_API_KEY", ""),
-            os.environ.get("EXN_PRIVATE_KEY", ""),
-            os.environ.get("ISAAC_DIAGNOSTIC_TOKEN", ""),
-            os.environ.get("ISAAC_BACKEND_BEARER_TOKEN", ""),
+            config.api_token,
+            config.exness.api_key,
+            config.exness.account_id,
+            private_material,
         ):
-            if secret:
+            if isinstance(secret, str) and secret:
                 message = message.replace(secret, "[redacted]")
         message = message.replace("\\n", " ").replace("\\r", " ")
         result["safe_message"] = message[:180]
@@ -344,7 +345,7 @@ async def automation_diagnostics(
         account_verified = demo_identity_verified and account_trading_enabled
     except Exception as exc:
         account_verified = False
-        probe_errors["demo_account"] = _safe_probe_error(exc)
+        probe_errors["demo_account"] = _safe_probe_error(exc, config)
     if not account_verified:
         blockers.append("broker_demo_account_not_verified")
 
