@@ -419,32 +419,19 @@ jobs:
           HEALTH_URL="https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/health"
           HEALTH_FILE="$RUNNER_TEMP/isaac-exness-health.json"
           rm -f "$HEALTH_FILE"
-          HTTP_STATUS="000"
-          for attempt in $(seq 1 10); do
-            HTTP_STATUS="$(curl --silent --show-error --max-time 15 -o "$HEALTH_FILE" -w '%{http_code}' "$HEALTH_URL" || true)"
-            if [ "$HTTP_STATUS" != "000" ]; then
-              break
-            fi
-            sleep 3
-          done
-          echo "Worker /health HTTP status: $HTTP_STATUS"
-          if [ -s "$HEALTH_FILE" ]; then
-            echo "Worker /health safe response:"
-            cat "$HEALTH_FILE"
-            echo
-          else
-            echo "Worker /health returned no response body."
-            exit 1
-          fi
-          python - "$HEALTH_FILE" "$HTTP_STATUS" <<'PY'
+          HEALTH_OK="false"
+          for attempt in $(seq 1 12); do
+            # Use a unique query and no-cache header so this checks the newly
+            # deployed Worker version rather than an edge-cached prior response.
+            VERIFY_URL="${HEALTH_URL}?verify=${GITHUB_SHA}-${attempt}"
+            HTTP_STATUS="$(curl --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' -o "$HEALTH_FILE" -w '%{http_code}' "$VERIFY_URL" || true)"
+            echo "Worker /health activation attempt $attempt returned HTTP $HTTP_STATUS"
+            if [ "$HTTP_STATUS" = "200" ] && [ -s "$HEALTH_FILE" ]; then
+              if python - "$HEALTH_FILE" <<'PY'
           import json
           import sys
           with open(sys.argv[1], encoding="utf-8") as handle:
               health = json.load(handle)
-          http_status = int(sys.argv[2])
-          if http_status != 200:
-              issue = health.get("configuration_issue", "no_safe_configuration_issue_reported")
-              raise SystemExit(f"Worker /health HTTP {http_status}; configuration diagnostic: {issue}")
           expected = {
               "worker": "isaac-exness-diagnostics",
               "mode": "READ_ONLY_DEMO_DIAGNOSTICS",
@@ -455,6 +442,23 @@ jobs:
           }
           for key, value in expected.items():
               if health.get(key) != value:
-                  raise SystemExit(f"Worker health verification failed for {key}: got {health.get(key)!r}, expected {value!r}.")
-          print("PASS: live diagnostics Worker identity, configuration and journal are verified.")
+                  raise SystemExit(f"not active yet: {key}={health.get(key)!r}; expected {value!r}")
           PY
+              then
+                HEALTH_OK="true"
+                break
+              fi
+            fi
+            sleep 3
+          done
+          echo "Worker /health final HTTP status: $HTTP_STATUS"
+          if [ -s "$HEALTH_FILE" ]; then
+            echo "Worker /health safe response:"
+            cat "$HEALTH_FILE"
+            echo
+          fi
+          if [ "$HEALTH_OK" != "true" ]; then
+            echo "ERROR: newly deployed Worker did not expose the expected DEMO authorization health state."
+            exit 1
+          fi
+          echo "PASS: live diagnostics Worker identity, configuration, journal and DEMO authorization are verified."
