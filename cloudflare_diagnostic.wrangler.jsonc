@@ -8,13 +8,13 @@
     "python_process_pth_files"
   ],
   "workers_dev": true,
-  "keep_vars": true,
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
   },
   "vars": {
-    "EXN_DISCOVERY_BASE_URL": "https://api.exness.com"
+    "EXN_DISCOVERY_BASE_URL": "https://api.exness.com",
+    "ISAAC_DEMO_EXECUTION_ENABLED": "true"
   },
   "durable_objects": {
     "bindings": [
