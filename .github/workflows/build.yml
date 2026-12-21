@@ -442,6 +442,7 @@ jobs:
               "status": "configured",
               "journal_ready": True,
               "demo_execution_authorized": True,
+              "health_schema": "demo-auth-v1",
           }
           for key, value in expected.items():
               if health.get(key) != value:
