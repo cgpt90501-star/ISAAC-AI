@@ -50,6 +50,8 @@ internal fun IsaacTradingConnectionPanel(
     var market by remember { mutableStateOf("Not supplied by diagnostic Worker") }
     var automation by remember { mutableStateOf("Not checked") }
     var blockers by remember { mutableStateOf("Not checked") }
+    var probeErrors by remember { mutableStateOf("No upstream errors reported.") }
+    var accountPermission by remember { mutableStateOf("Not checked") }
     var automationControl by remember { mutableStateOf("READ-ONLY · order execution disabled") }
     var readiness by remember { mutableStateOf("Not checked") }
     var busy by remember { mutableStateOf(false) }
@@ -120,6 +122,30 @@ internal fun IsaacTradingConnectionPanel(
                     } else {
                         val tradingClient = IsaacTrustedBackendClient(bearerToken = savedToken)
                         val report = tradingClient.readConnectionBundle()
+                        val errorObject = report.optJSONObject("probe_errors") ?: JSONObject()
+                        val errorLines = mutableListOf<String>()
+                        val errorKeys = errorObject.keys()
+                        while (errorKeys.hasNext()) {
+                            val key = errorKeys.next()
+                            val detail = errorObject.optJSONObject(key) ?: continue
+                            val parts = mutableListOf<String>()
+                            if (detail.has("upstream_http_status") && !detail.isNull("upstream_http_status")) {
+                                parts += "HTTP " + detail.optInt("upstream_http_status")
+                            }
+                            if (detail.has("exness_error_code") && !detail.isNull("exness_error_code")) {
+                                parts += "Exness " + detail.optInt("exness_error_code")
+                            }
+                            detail.optString("safe_message").takeIf { it.isNotBlank() }?.let(parts::add)
+                            if (parts.isEmpty()) parts += detail.optString("error_type", "Unknown error")
+                            errorLines += "$key: " + parts.joinToString(" · ")
+                        }
+                        probeErrors = errorLines.joinToString(" | ").ifBlank { "No upstream errors reported." }
+                        val identityVerified = report.optBoolean("demo_account_identity_verified", false)
+                        val accountTradingEnabled = report.optBoolean("account_trading_enabled", false)
+                        accountPermission = "DEMO identity: " + if (identityVerified) "verified" else "not verified" +
+                            " · Broker status: " + report.optString("broker_account_status", "unknown") +
+                            " · Trade mode: " + report.optString("broker_trade_mode", "unknown") +
+                            " · Execution mode: " + report.optString("broker_execution_mode", "unknown")
                         val stages = JSONObject().apply {
                             put("demo_account", report.optBoolean("broker_demo_account_verified", false))
                             put("broker_snapshot", report.optBoolean("broker_snapshot_ready", false))
@@ -255,6 +281,8 @@ internal fun IsaacTradingConnectionPanel(
         Text("Automation readiness: $automation", color = ConnectionGold, fontSize = 9.sp)
         Text("Diagnostic stages: $readiness", color = ConnectionMuted, fontSize = 8.sp)
         Text("Outstanding checks: $blockers", color = ConnectionMuted, fontSize = 8.sp)
+        Text("Broker account permission: $accountPermission", color = ConnectionMuted, fontSize = 8.sp)
+        Text("Upstream diagnostic details: $probeErrors", color = ConnectionMuted, fontSize = 8.sp)
         Text("Automation control: $automationControl", color = ConnectionGold, fontSize = 9.sp)
         Text("Order permission", color = ConnectionMuted, fontSize = 9.sp)
         Text("DEMO ONLY · SERVER GATED", color = ConnectionGold, fontSize = 10.sp)
