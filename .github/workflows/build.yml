@@ -276,9 +276,11 @@ jobs:
           mkdir -p feature-pack-stage
           cp feature_updates/feature-pack.json feature-pack-stage/feature-pack.json
           (cd feature-pack-stage && jar --create --file ../release-assets/feature-pack-unsigned.jar feature-pack.json)
-          jarsigner -keystore "$PKCS12_PATH" -storetype PKCS12 \
+          # Use the normalized JKS created above; its private-key password
+          # is deliberately the destination store password for deterministic signing.
+          jarsigner -keystore "$KEYSTORE_PATH" -storetype JKS \
             -storepass "$MIAI_RELEASE_KEYSTORE_PASSWORD" \
-            -keypass "$MIAI_RELEASE_KEY_PASSWORD" \
+            -keypass "$MIAI_RELEASE_KEYSTORE_PASSWORD" \
             -signedjar release-assets/feature-pack.jar \
             release-assets/feature-pack-unsigned.jar "$MIAI_RELEASE_KEY_ALIAS"
           jarsigner -verify -certs release-assets/feature-pack.jar >/dev/null
