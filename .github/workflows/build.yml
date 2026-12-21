@@ -402,18 +402,32 @@ jobs:
           HEALTH_URL="https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/health"
           HEALTH_FILE="$RUNNER_TEMP/isaac-exness-health.json"
           rm -f "$HEALTH_FILE"
+          HTTP_STATUS="000"
           for attempt in $(seq 1 10); do
-            if curl --silent --show-error --fail --max-time 15 "$HEALTH_URL" -o "$HEALTH_FILE"; then
+            HTTP_STATUS="$(curl --silent --show-error --max-time 15 -o "$HEALTH_FILE" -w '%{http_code}' "$HEALTH_URL" || true)"
+            if [ "$HTTP_STATUS" != "000" ]; then
               break
             fi
             sleep 3
           done
-          test -s "$HEALTH_FILE"
-          python - "$HEALTH_FILE" <<'PY'
+          echo "Worker /health HTTP status: $HTTP_STATUS"
+          if [ -s "$HEALTH_FILE" ]; then
+            echo "Worker /health safe response:"
+            cat "$HEALTH_FILE"
+            echo
+          else
+            echo "Worker /health returned no response body."
+            exit 1
+          fi
+          python - "$HEALTH_FILE" "$HTTP_STATUS" <<'PY'
           import json
           import sys
           with open(sys.argv[1], encoding="utf-8") as handle:
               health = json.load(handle)
+          http_status = int(sys.argv[2])
+          if http_status != 200:
+              issue = health.get("configuration_issue", "no_safe_configuration_issue_reported")
+              raise SystemExit(f"Worker /health HTTP {http_status}; configuration diagnostic: {issue}")
           expected = {
               "worker": "isaac-exness-diagnostics",
               "mode": "READ_ONLY_DEMO_DIAGNOSTICS",
@@ -423,6 +437,6 @@ jobs:
           }
           for key, value in expected.items():
               if health.get(key) != value:
-                  raise SystemExit(f"Worker health verification failed for {key}.")
+                  raise SystemExit(f"Worker health verification failed for {key}: got {health.get(key)!r}, expected {value!r}.")
           print("PASS: live diagnostics Worker identity, configuration and journal are verified.")
           PY
