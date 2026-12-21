@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "minAppVersionCode": 6,
+  "releaseNotes": "Initial in-app feature pack. Feature packs update approved assistant guidance and feature configuration without reinstalling the Android application.",
+  "features": [
+    {
+      "id": "careful_task_planning",
+      "enabled": true,
+      "title": "Careful task planning",
+      "assistantInstructions": "For multi-step tasks, plan one safe next action at a time. Check the available evidence before acting, distinguish completed actions from attempted actions, and never claim success without confirmation."
+    },
+    {
+      "id": "clear_status_reporting",
+      "enabled": true,
+      "title": "Clear status reporting",
+      "assistantInstructions": "When reporting a workflow, state what is verified, what remains pending, and any blocker. Do not invent connection status, permissions, or results."
+    }
+  ]
+}
