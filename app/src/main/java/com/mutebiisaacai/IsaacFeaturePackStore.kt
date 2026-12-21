@@ -42,7 +42,7 @@ internal object IsaacFeaturePackStore {
     fun assistantInstructions(context: Context): String =
         currentInfo(context)?.assistantInstructions.orEmpty()
 
-    fun applySignedPack(context: Context, file: File): IsaacFeaturePackInfo {
+    fun applySignedPack(context: Context, file: File, expectedVersion: Int? = null): IsaacFeaturePackInfo {
         require(file.isFile && file.length() in 1..MAX_PACK_BYTES.toLong()) {
             "Feature pack is missing or exceeds the allowed size."
         }
@@ -82,6 +82,9 @@ internal object IsaacFeaturePackStore {
         require(trusted) { "Feature pack was not signed by the installed ISAAC app publisher." }
 
         val pack = parsePack(raw.toString(Charsets.UTF_8), installedVersionCode(context))
+        expectedVersion?.let { expected ->
+            require(pack.version == expected) { "Downloaded feature pack version does not match its release metadata." }
+        }
         val previousVersion = currentVersion(context)
         require(pack.version > previousVersion) {
             if (pack.version == previousVersion) "These feature updates are already installed."
