@@ -364,6 +364,19 @@ jobs:
 
       - name: Smoke-test local Cloudflare workerd runtime without secrets
         run: uv run python backend/cloudflare_runtime_smoke.py
+      - name: Verify the exact deployed diagnostics Worker configuration
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("cloudflare_diagnostic.wrangler.jsonc").read_text())
+          assert config.get("name") == "isaac-exness-diagnostics", "Wrong Worker selected."
+          assert config.get("vars", {}).get("ISAAC_DEMO_EXECUTION_ENABLED") == "true", "DEMO auto-start authorization is not in the deployed config."
+          assert config.get("vars", {}).get("EXN_DISCOVERY_BASE_URL") == "https://api.exness.com", "Unexpected Exness discovery gateway."
+          assert config.get("keep_vars") is not True, "Dashboard vars could override the reviewed deployment config."
+          print("PASS: the exact deployed Worker config targets isaac-exness-diagnostics and enables gated DEMO auto-start.")
+          PY
+
       - name: Build isolated Exness diagnostics Worker from repository root without deploying
         run: |
           # Use the repository-root Wrangler config for this isolated Worker.
