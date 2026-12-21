@@ -274,6 +274,11 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
             Text("Installed feature pack: ${if (installedVersion > 0) "v$installedVersion" else "Default app features"}", color = Color.White)
             if (installedNames.isNotEmpty()) Text("ACTIVE FEATURES: ${installedNames.joinToString(" · ")}", color = Gold)
             Text(message, color = Color.LightGray)
+            Text(
+                "UPDATE installs the signed feature pack inside ISAAC. Android engine, screen and security-code changes arrive through a normal app release.",
+                color = Color.Gray,
+                style = MaterialTheme.typography.bodySmall
+            )
             if (checking) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Gold)
             snapshot?.let { state ->
                 Text("LATEST REPOSITORY CHANGES", color = Gold, style = MaterialTheme.typography.titleMedium)
@@ -314,7 +319,7 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
                                         val result = downloadAndApplyFeaturePack(context, release) { progress = it }
                                         installedVersion = result.version
                                         installedNames = result.featureNames
-                                        message = "Updated successfully. ${result.featureNames.size} feature modules are active now. No APK reinstall or app restart is required."
+                                        message = "Update complete. Signed feature settings and assistant guidance are now installed. No APK reinstall is required for this feature-pack update."
                                     } catch (error: Exception) {
                                         message = error.message ?: "Feature update failed. Your previous features remain active."
                                     } finally {
@@ -323,7 +328,7 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black)
-                        ) { Text(if (applying) "Updating features…" else "UPDATE FEATURES") }
+                        ) { Text(if (applying) "UPDATING…" else "UPDATE") }
                     }
                     if (applying) {
                         LinearProgressIndicator(progress = { progress / 100f }, Modifier.fillMaxWidth(), color = Gold)
@@ -331,11 +336,6 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            Text(
-                "Feature packs contain signed, data-only feature settings and assistant guidance. Native Android engine, permission, security and screen-code changes still require a normal app release.",
-                color = Color.Gray,
-                style = MaterialTheme.typography.bodySmall
-            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = { scope.launch { checkLatest() } }, enabled = !checking && !applying) {
