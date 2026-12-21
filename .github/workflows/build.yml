@@ -394,7 +394,7 @@ jobs:
             echo "ERROR: GitHub Actions secret CLOUDFLARE_ACCOUNT_ID is missing."
             exit 1
           fi
-          echo "Deploying only cloudflare_diagnostic.wrangler.jsonc to the configured Cloudflare account."
+          echo "Deploying the repository-root cloudflare_diagnostic.wrangler.jsonc to the existing isaac-exness-diagnostics Worker."
           # Rebuild the Python SDK and application dependencies at the same
           # repository root as cloudflare_diagnostic.wrangler.jsonc.
           uv run pywrangler sync --force
@@ -438,6 +438,7 @@ jobs:
               "production_worker_modified": False,
               "status": "configured",
               "journal_ready": True,
+              "demo_execution_authorized": True,
           }
           for key, value in expected.items():
               if health.get(key) != value:
