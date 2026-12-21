@@ -268,6 +268,22 @@ jobs:
           test -n "$VERSION_CODE" && test -n "$VERSION_NAME" && test -n "$PACKAGE_NAME"
           SHA256="$(sha256sum release-assets/MIAI.apk | awk '{print $1}')"
           printf '{"packageName":"%s","versionCode":%s,"versionName":"%s","apkFile":"MIAI.apk","sha256":"%s"}\n' "$PACKAGE_NAME" "$VERSION_CODE" "$VERSION_NAME" "$SHA256" > release-assets/update.json
+
+          # Publish a data-only feature pack, signed with the same publisher key
+          # as the APK. The Android app verifies this JAR against its installed
+          # signing certificate before replacing the currently active pack.
+          cp feature_updates/feature-pack.json release-assets/feature-pack.json
+          mkdir -p feature-pack-stage
+          cp feature_updates/feature-pack.json feature-pack-stage/feature-pack.json
+          (cd feature-pack-stage && jar --create --file ../release-assets/feature-pack-unsigned.jar feature-pack.json)
+          jarsigner -keystore "$PKCS12_PATH" -storetype PKCS12 \
+            -storepass "$MIAI_RELEASE_KEYSTORE_PASSWORD" \
+            -keypass "$MIAI_RELEASE_KEY_PASSWORD" \
+            -signedjar release-assets/feature-pack.jar \
+            release-assets/feature-pack-unsigned.jar "$MIAI_RELEASE_KEY_ALIAS"
+          jarsigner -verify -strict -certs release-assets/feature-pack.jar >/dev/null
+          rm release-assets/feature-pack-unsigned.jar
+          rm -rf feature-pack-stage
           {
             echo "# MIAI $VERSION_NAME"
             echo
@@ -291,6 +307,8 @@ jobs:
           files: |
             release-assets/MIAI.apk
             release-assets/update.json
+            release-assets/feature-pack.json
+            release-assets/feature-pack.jar
           make_latest: true
           fail_on_unmatched_files: true
 
