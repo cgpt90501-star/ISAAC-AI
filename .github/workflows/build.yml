@@ -345,6 +345,9 @@ jobs:
           # Keep the repository root as the Python project root so worker.py
           # can import the shared backend/ and exness_api/ packages.
           uv sync --all-groups
+          # Force a fresh Pyodide vendor bundle; do not reuse a stale or empty
+          # python_modules directory from an earlier Worker build.
+          uv run pywrangler sync --force
           uv run pywrangler deploy --config cloudflare_diagnostic/wrangler.jsonc --dry-run
 
       - name: Deploy Exness diagnostics Worker to Cloudflare
@@ -364,4 +367,7 @@ jobs:
             exit 1
           fi
           echo "Deploying only cloudflare_diagnostic/wrangler.jsonc to the configured Cloudflare account."
+          # Rebuild the Python SDK and application dependencies immediately
+          # before deployment so Wrangler receives the complete Python bundle.
+          uv run pywrangler sync --force
           uv run pywrangler deploy --config cloudflare_diagnostic/wrangler.jsonc
