@@ -8,7 +8,6 @@
     "python_process_pth_files"
   ],
   "workers_dev": true,
-  "keep_vars": true,
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
