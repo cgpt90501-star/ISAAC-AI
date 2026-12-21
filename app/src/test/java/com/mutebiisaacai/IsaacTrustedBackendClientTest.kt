@@ -69,6 +69,32 @@ class IsaacTrustedBackendClientTest {
     }
 
     @Test
+    fun automationControllerAcceptsOnlyVerifiedDemoRunningState() {
+        val client = IsaacTrustedBackendClient(bearerToken = "a".repeat(40))
+        val running = JSONObject().apply {
+            put("state", "RUNNING")
+            put("revision", 2)
+            put("execution_enabled", true)
+            put("order_submission_enabled", true)
+            put("account_mode", "DEMO_ONLY")
+            put("source", "ISAAC_PERSISTENT_DEMO_CONTROLLER")
+        }
+        val parsed = client.parseAutomationControlState(running, expectedState = "RUNNING")
+        assertEquals("RUNNING", parsed.state)
+        assertEquals(true, parsed.executionEnabled)
+        assertEquals("DEMO_ONLY", parsed.accountMode)
+
+        val liveMode = JSONObject(running.toString()).put("account_mode", "LIVE")
+        assertThrows(IllegalArgumentException::class.java) {
+            client.parseAutomationControlState(liveMode, expectedState = "RUNNING")
+        }
+        val inconsistent = JSONObject(running.toString()).put("order_submission_enabled", false)
+        assertThrows(IllegalArgumentException::class.java) {
+            client.parseAutomationControlState(inconsistent, expectedState = "RUNNING")
+        }
+    }
+
+    @Test
     fun candleValidationRejectsInvalidPricesAndVolume() {
         val valid = BrokerCandle("2026-12-13T10:00:00Z", 1.1, 1.2, 1.0, 1.15, 10.0)
         assertEquals(true, valid.isValid())
