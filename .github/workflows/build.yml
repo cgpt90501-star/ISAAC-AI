@@ -348,6 +348,9 @@ jobs:
           # Force a fresh Pyodide vendor bundle; do not reuse a stale or empty
           # python_modules directory from an earlier Worker build.
           uv run pywrangler sync --force
+          # pywrangler currently requests an unavailable Wrangler release from
+          # npm. Install the known-good Wrangler version locally so npx uses it.
+          npm install --no-save --no-package-lock wrangler@4.175.0
           uv run pywrangler deploy --config cloudflare_diagnostic/wrangler.jsonc --dry-run
 
       - name: Deploy Exness diagnostics Worker to Cloudflare
@@ -370,4 +373,5 @@ jobs:
           # Rebuild the Python SDK and application dependencies immediately
           # before deployment so Wrangler receives the complete Python bundle.
           uv run pywrangler sync --force
+          npm install --no-save --no-package-lock wrangler@4.175.0
           uv run pywrangler deploy --config cloudflare_diagnostic/wrangler.jsonc
