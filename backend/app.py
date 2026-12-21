@@ -253,6 +253,7 @@ async def health(request: Request):
         "status": "configured" if config else "not_configured",
         "journal_ready": journal_ready,
         "demo_execution_authorized": demo_execution_authorized,
+        "health_schema": "demo-auth-v1",
     }
     if config is None:
         payload["configuration_issue"] = _configuration_issue(request)
