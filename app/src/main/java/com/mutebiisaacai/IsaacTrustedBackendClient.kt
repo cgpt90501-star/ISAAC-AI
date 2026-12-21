@@ -112,31 +112,53 @@ class IsaacTrustedBackendClient(
 
     /** Read persistent operator intent; this never authorizes broker execution. */
     suspend fun readAutomationControl(): AutomationControlState = withContext(Dispatchers.IO) {
-        val json = get("v1/automation/control")
-        AutomationControlState(
-            state = json.optString("state", "PAUSED"),
-            revision = json.optInt("revision", 0),
-            executionEnabled = json.optBoolean("execution_enabled", false),
-            orderSubmissionEnabled = json.optBoolean("order_submission_enabled", false),
-            source = json.optString("source", "UNKNOWN")
+        parseAutomationControlState(get("v1/automation/control"))
+    }
+
+    /** Persist an explicit operator action and verify the exact DEMO-only state returned. */
+    suspend fun setAutomationControl(action: String): AutomationControlState = withContext(Dispatchers.IO) {
+        require(action == "start" || action == "pause" || action == "stop") { "Unsupported automation control action." }
+        val expected = when (action) {
+            "start" -> "RUNNING"
+            "pause" -> "PAUSED"
+            else -> "STOPPED"
+        }
+        parseAutomationControlState(
+            postJson("v1/automation/control", JSONObject().put("action", action)),
+            expectedState = expected
         )
     }
 
-    /** Persist START_REQUESTED, PAUSED or STOPPED. These states never authorize orders. */
-    suspend fun setAutomationControl(action: String): AutomationControlState = withContext(Dispatchers.IO) {
-        require(action == "start" || action == "pause" || action == "stop") { "Unsupported automation control action." }
-        val response = postJson("v1/automation/control", JSONObject().put("action", action))
-        AutomationControlState(
-            state = response.optString("state", "PAUSED"),
-            revision = response.optInt("revision", 0),
-            executionEnabled = response.optBoolean("execution_enabled", false),
-            orderSubmissionEnabled = response.optBoolean("order_submission_enabled", false),
-            source = response.optString("source", "UNKNOWN")
-        ).also {
-            require(!it.executionEnabled && !it.orderSubmissionEnabled) {
-                "Backend returned an unsafe automation control state."
-            }
+    internal fun parseAutomationControlState(
+        json: JSONObject,
+        expectedState: String? = null
+    ): AutomationControlState {
+        val state = json.optString("state", "UNKNOWN")
+        val execution = json.optBoolean("execution_enabled", false)
+        val submissions = json.optBoolean("order_submission_enabled", false)
+        require(json.optString("account_mode") == "DEMO_ONLY") {
+            "Automation controller did not confirm DEMO-only account mode."
         }
+        require(json.optString("source") == "ISAAC_PERSISTENT_DEMO_CONTROLLER") {
+            "Automation controller identity could not be verified."
+        }
+        require(state in setOf("RUNNING", "PAUSED", "STOPPED")) {
+            "Automation controller returned an unknown state."
+        }
+        require(execution == (state == "RUNNING") && submissions == (state == "RUNNING")) {
+            "Automation controller state and execution permissions do not match."
+        }
+        if (expectedState != null) require(state == expectedState) {
+            "Automation controller did not confirm the requested $expectedState state."
+        }
+        return AutomationControlState(
+            state = state,
+            revision = json.optInt("revision", 0),
+            executionEnabled = execution,
+            orderSubmissionEnabled = submissions,
+            source = json.optString("source"),
+            accountMode = json.optString("account_mode")
+        )
     }
 
     /** Explicitly operator-confirmed DEMO request; never called automatically. */
@@ -371,7 +393,8 @@ data class AutomationControlState(
     val revision: Int,
     val executionEnabled: Boolean,
     val orderSubmissionEnabled: Boolean,
-    val source: String
+    val source: String,
+    val accountMode: String
 )
 
 data class AutomationDiagnostics(
