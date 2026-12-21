@@ -52,6 +52,7 @@ internal fun IsaacTradingConnectionPanel(
     var blockers by remember { mutableStateOf("Not checked") }
     var probeErrors by remember { mutableStateOf("No upstream errors reported.") }
     var accountPermission by remember { mutableStateOf("Not checked") }
+    var executionAuthorization by remember { mutableStateOf("Not checked") }
     var automationControl by remember { mutableStateOf("READ-ONLY · order execution disabled") }
     var readiness by remember { mutableStateOf("Not checked") }
     var busy by remember { mutableStateOf(false) }
@@ -142,6 +143,11 @@ internal fun IsaacTradingConnectionPanel(
                         probeErrors = errorLines.joinToString(" | ").ifBlank { "No upstream errors reported." }
                         val identityVerified = report.optBoolean("demo_account_identity_verified", false)
                         val accountTradingEnabled = report.optBoolean("account_trading_enabled", false)
+                        executionAuthorization = if (report.optBoolean("demo_execution_authorized", false)) {
+                            "DEMO execution authorization: enabled in Worker"
+                        } else {
+                            "DEMO execution authorization: not active in Worker"
+                        }
                         accountPermission = buildString {
                             append("DEMO identity: ")
                             append(if (identityVerified) "verified" else "not verified")
@@ -290,6 +296,7 @@ internal fun IsaacTradingConnectionPanel(
         Text("Diagnostic stages: $readiness", color = ConnectionMuted, fontSize = 8.sp)
         Text("Outstanding checks: $blockers", color = ConnectionMuted, fontSize = 8.sp)
         Text("Broker account permission: $accountPermission", color = ConnectionMuted, fontSize = 8.sp)
+        Text(executionAuthorization, color = ConnectionGold, fontSize = 8.sp)
         Text("Upstream diagnostic details: $probeErrors", color = ConnectionMuted, fontSize = 8.sp)
         Text("Automation control: $automationControl", color = ConnectionGold, fontSize = 9.sp)
         Text("Order permission", color = ConnectionMuted, fontSize = 9.sp)
