@@ -8,10 +8,14 @@ import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import java.io.IOException
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 private fun createDiagnosticHttpClient(): OkHttpClient =
     OkHttpClient.Builder()
+        // Ignore a stale Android/global HTTP proxy (e.g. a private 10.x.x.x:8080 host).
+        // These HTTPS clients must connect directly to the configured Cloudflare Worker.
+        .proxy(Proxy.NO_PROXY)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
