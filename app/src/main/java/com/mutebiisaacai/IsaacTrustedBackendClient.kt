@@ -11,6 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 /**
@@ -342,6 +343,9 @@ class IsaacTrustedBackendClient(
         }
 
         private fun defaultHttpClient() = OkHttpClient.Builder()
+        // Ignore a stale Android/global HTTP proxy (e.g. a private 10.x.x.x:8080 host).
+        // These HTTPS clients must connect directly to the configured Cloudflare Worker.
+        .proxy(Proxy.NO_PROXY)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .callTimeout(20, TimeUnit.SECONDS)
