@@ -59,6 +59,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.awaitEachGesture
+import androidx.compose.ui.input.pointer.awaitFirstDown
+import androidx.compose.ui.input.pointer.waitForUpOrCancellation
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -229,6 +233,7 @@ fun IsaacApp() {
 
     // Optional full-screen launcher mode within the existing Working Space.
     var showIphoneLauncher by remember { mutableStateOf(false) }
+    var smartDisplayStyle by remember { mutableStateOf(preferences.getString("isaac_smart_display_style", "SPHERE") ?: "SPHERE") }
     var launcherStyle by remember {
         mutableStateOf(preferences.getString("working_space_launcher_style", "IPHONE") ?: "IPHONE")
     }
@@ -4027,9 +4032,13 @@ fun IsaacApp() {
     // -----------------------------------------------------
 
     if (showIphoneLauncher) {
-        IphoneLauncherExperience(
+        IsaacSmartAppLauncher(
             apps = allLauncherApps,
-            launcherStyle = launcherStyle,
+            selectedStyle = smartDisplayStyle,
+            onStyleSelected = { selected ->
+                smartDisplayStyle = selected
+                preferences.edit().putString("isaac_smart_display_style", selected).apply()
+            },
             wallpaperUri = launcherWallpaperUri,
             wallpaperPreset = launcherWallpaperPreset,
             onWallpaperPresetChange = { preset ->
@@ -4038,19 +4047,6 @@ fun IsaacApp() {
             },
             onPickWallpaper = {
                 launcherWallpaperPickerLauncher.launch(arrayOf("image/*"))
-            },
-            launcherScale = launcherScale,
-            onLauncherScaleChange = { launcherScale = it.coerceIn(0.82f, 1.24f) },
-            columns = launcherColumns,
-            onColumnsChange = { launcherColumns = it.coerceIn(4, 5) },
-            voiceCommandsEnabled = launcherVoiceCommandsEnabled,
-            onVoiceCommandsEnabledChange = { launcherVoiceCommandsEnabled = it },
-            voiceCanOpenApps = launcherVoiceCanOpenApps,
-            onVoiceCanOpenAppsChange = { launcherVoiceCanOpenApps = it },
-            speechOutputEnabled = voiceEnabled,
-            onSpeechOutputEnabledChange = { voiceEnabled = it },
-            onVoiceCommand = {
-                if (launcherVoiceCommandsEnabled) requestIsaacVoiceInput(false)
             },
             onLaunchApp = { openLauncherAppNormally(it) },
             onBackToWorkspace = {
@@ -4163,25 +4159,33 @@ fun IsaacApp() {
                     )
                     .combinedClickable(
                         onClick = {},
-                        onLongClick = {
-                            val copyText = when (workspace) {
-                                "WEB" -> "$workspaceTitle\n$workspaceUrl"
-                                "INFO" -> "$workspaceTitle\n\n$workspaceInfo"
-                                "HOME" -> "MUTEBI ISAAC AI Working Space"
-                                else -> workspaceTitle.ifBlank {
-                                    workspace
+                        onLongClick = if (workspace == "HOME") null else {
+                            {
+                                val copyText = when (workspace) {
+                                    "WEB" -> "$workspaceTitle\\n$workspaceUrl"
+                                    "INFO" -> "$workspaceTitle\\n\\n$workspaceInfo"
+                                    else -> workspaceTitle.ifBlank { workspace }
                                 }
+                                clipboard.setText(AnnotatedString(copyText))
+                                Toast.makeText(context, "Working Space information copied", Toast.LENGTH_SHORT).show()
                             }
-
-                            clipboard.setText(AnnotatedString(copyText))
-
-                            Toast.makeText(
-                                context,
-                                "Working Space information copied",
-                                Toast.LENGTH_SHORT
-                            ).show()
                         }
                     )
+                    .pointerInput(workspace) {
+                        if (workspace == "HOME") {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = true)
+                                val heldForFourSeconds = withTimeoutOrNull(4000L) {
+                                    waitForUpOrCancellation()
+                                    false
+                                } ?: true
+                                if (heldForFourSeconds) {
+                                    showIphoneLauncher = true
+                                    waitForUpOrCancellation()
+                                }
+                            }
+                        }
+                    }
                     .padding(if (advancedWorkspaceSettings["ws_compact_padding"] == true) 4.dp else 10.dp)
             ) {
                 if (workspaceBackgroundUri.isNotBlank()) {
