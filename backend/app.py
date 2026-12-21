@@ -167,11 +167,12 @@ def _safe_probe_error(exc: Exception, config: BackendConfig) -> dict:
     # to be safe for display. Never forward arbitrary transport/SDK exception text.
     if isinstance(exc, (ExnessApiError, MarketDataValidationError, CloudflareStreamError, ValueError)):
         message = str(exc)
-        private_material = getattr(config.exness.private_key, "material", "")
+        private_key = getattr(config.exness, "private_key", None)
+        private_material = getattr(private_key, "material", "")
         for secret in (
-            config.api_token,
-            config.exness.api_key,
-            config.exness.account_id,
+            getattr(config, "api_token", ""),
+            getattr(config.exness, "api_key", ""),
+            getattr(config.exness, "account_id", ""),
             private_material,
         ):
             if isinstance(secret, str) and secret:
