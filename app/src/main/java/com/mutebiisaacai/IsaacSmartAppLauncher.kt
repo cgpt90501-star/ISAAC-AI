@@ -245,19 +245,25 @@ private fun SmartDisplayScene(
     onLaunchApp: (InstalledApp) -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val count = apps.size.coerceAtMost(if (compact) 22 else 30)
+        val count = apps.size
         val radiusX = maxWidth.value * if (compact) 0.34f else 0.36f
         val radiusY = maxHeight.value * if (compact) 0.31f else 0.34f
         val positions = (0 until count).map { i ->
             val n = max(1, count).toFloat()
             val angle = i * 2.3999632f + dragX
             val fraction = (i + 0.5f) / n
-            val latitude = acos((1f - 2f * fraction).coerceIn(-1f, 1f)) + dragY
-            val depth = cos(latitude)
+            val latitude = (acos((1f - 2f * fraction).coerceIn(-1f, 1f)) + dragY).coerceIn(0.02f, Math.PI.toFloat() - 0.02f)
+            var depth = cos(latitude)
             val x: Float
             val y: Float
             when (style) {
-                "SPHERE" -> { x = sin(latitude) * cos(angle) * radiusX; y = sin(latitude) * sin(angle) * radiusY }
+                "SPHERE" -> {
+                    // True spherical projection: X/Y locate the icon on the globe,
+                    // while Z controls perspective size and front/back draw order.
+                    x = sin(latitude) * cos(angle) * radiusX
+                    y = cos(latitude) * radiusY
+                    depth = sin(latitude) * sin(angle)
+                }
                 "HONEYCOMB" -> { val col = i % 5; val row = i / 5; x = (col - 2f) * 66f + if (row % 2 == 0) 0f else 32f; y = (row - 2f) * 62f }
                 "WHEEL" -> { x = cos(angle) * radiusX; y = sin(angle) * radiusY }
                 "CAROUSEL" -> { x = (i - (count - 1) / 2f) * 58f; y = (abs(i - (count - 1) / 2f) * 8f) }
