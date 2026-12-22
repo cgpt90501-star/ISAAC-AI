@@ -160,7 +160,7 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 409)
-        self.assertIn("paused", response.json()["detail"].lower())
+        self.assertIn("stopped", response.json()["detail"].lower())
         self.assertIn("no broker order was sent", response.json()["detail"].lower())
 
     def test_account_verification_requires_broker_confirmed_demo_identity(self):
