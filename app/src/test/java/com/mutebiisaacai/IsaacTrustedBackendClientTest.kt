@@ -18,6 +18,70 @@ class IsaacTrustedBackendClientTest {
     }
 
     @Test
+    fun routesTradingMutationsToTheExistingTrustedBackendWorker() {
+        assertEquals("https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/",
+            IsaacTrustedBackendClient.DEFAULT_EXECUTION_BASE_URL)
+        assertEquals("https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
+            IsaacTrustedBackendClient.DEFAULT_BASE_URL)
+    }
+
+    @Test
+    fun aiControllerAcceptsOnlyVerifiedDemoState() {
+        val client = IsaacTrustedBackendClient(bearerToken = "a".repeat(40))
+        val running = JSONObject().apply {
+            put("state","RUNNING"); put("revision",1)
+            put("execution_enabled",true); put("order_submission_enabled",true)
+            put("demo_execution_authorized",true); put("account_mode","DEMO_ONLY")
+            put("source","ISAAC_PERSISTENT_DEMO_AI_CONTROLLER")
+        }
+        assertEquals("RUNNING",client.parseAiTradingControlState(running,expectedState="RUNNING").state)
+        val wrongSource=JSONObject(running.toString()).put("source","ISAAC_PERSISTENT_DEMO_CONTROLLER")
+        assertThrows(IllegalArgumentException::class.java) { client.parseAiTradingControlState(wrongSource) }
+    }
+
+    @Test
+    fun riskSnapshotParsesLiveRiskAndRequiresDemoReadOnlyIdentity() {
+        val client=IsaacTrustedBackendClient(bearerToken="a".repeat(40))
+        val json=JSONObject().apply {
+            put("source","ISAAC_TRUSTED_DEMO_RISK_SNAPSHOT")
+            put("account_mode","DEMO_ONLY"); put("demo_account_verified",true)
+            put("read_only",true); put("checked_at_ms",123456L)
+            put("balance","10000.00"); put("equity","9900.00"); put("free_margin","9500.00")
+            put("open_eurusd_positions",1); put("max_open_positions",2)
+            put("risk_state",JSONObject().apply {
+                put("allowed",true); put("daily_loss_pct",0.5); put("daily_profit_pct",0.0)
+                put("weekly_loss_pct",0.5); put("drawdown_pct",1.0)
+                put("trades_today",1); put("daily_losses",0); put("consecutive_losses",0)
+                put("open_positions",1); put("risk_pct",1.0); put("reasons",JSONArray())
+            })
+        }
+        val state=client.parseRiskState(json)
+        assertEquals(0.5,state.dailyLossPct)
+        assertEquals(9500.0,state.freeMargin)
+        assertEquals(1,state.openPositions)
+        assertEquals(2,state.maxOpenPositions)
+        assertTrue(state.demoAccountVerified)
+        val live=JSONObject(json.toString()).put("account_mode","LIVE")
+        assertThrows(IllegalArgumentException::class.java) { client.parseRiskState(live) }
+    }
+
+    @Test
+    fun riskPreviewRejectsScientificNotationBeforeNetworkAccess() {
+        val client=IsaacTrustedBackendClient(bearerToken="a".repeat(40))
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { client.readRiskState("1e-2") }
+        }
+    }
+
+    @Test
+    fun manualCloseRejectsUnverifiedPositionIdentityBeforeNetworkAccess() {
+        val client=IsaacTrustedBackendClient(bearerToken="a".repeat(40))
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { client.closeDemoPosition("intent-1","0","idem-1","1.10000") }
+        }
+    }
+
+    @Test
     fun acceptsOnlyHttpsBackendUrls() {
         val url = IsaacTrustedBackendClient.requireSecureBackendUrl(
             "https://example.workers.dev"
@@ -76,6 +140,7 @@ class IsaacTrustedBackendClientTest {
             put("revision", 2)
             put("execution_enabled", true)
             put("order_submission_enabled", true)
+            put("demo_execution_authorized", true)
             put("account_mode", "DEMO_ONLY")
             put("source", "ISAAC_PERSISTENT_DEMO_CONTROLLER")
         }

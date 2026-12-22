@@ -214,9 +214,12 @@ async def run_automation_tick(env, journal, *, clock_ms=None) -> dict:
     account_state = snapshot.get("account_state")
     if not isinstance(positions, list) or not isinstance(account_state, dict):
         return {"state": "NO_TRADE", "reason": "Signed broker position or account state is unavailable."}
-    if any(isinstance(p, dict) and p.get("instrument") == "EURUSD"
-           and p.get("state") == "open" for p in positions):
-        return {"state": "MONITORING", "reason": "An EURUSD position is already open; no new entry will be created."}
+    open_eurusd_positions = sum(
+        1 for p in positions if isinstance(p, dict)
+        and p.get("instrument") == "EURUSD" and p.get("state") == "open"
+    )
+    if open_eurusd_positions >= 2:
+        return {"state": "MONITORING", "reason": "The two-position EURUSD capacity is full; existing positions remain monitored."}
 
     stream = CloudflareExnessStream(client)
     try:
@@ -251,7 +254,16 @@ async def run_automation_tick(env, journal, *, clock_ms=None) -> dict:
         "candles": candles["M15"], "candles_h1": candles["H1"],
         "candles_h4": candles["H4"], "candles_closed": True,
     }
-    context = derive_strategy_context(strategy_snapshot, execution_price_valid=True)
+    from backend.calendar_client import PublicEconomicCalendar, CalendarProviderError
+    try:
+        clearance = await PublicEconomicCalendar().clearance(now_ms=quote_at)
+    except CalendarProviderError:
+        return {"state": "NO_TRADE", "reason": "Economic calendar clearance is unavailable; no-trade required."}
+    context = derive_strategy_context(
+        strategy_snapshot, news_clearance=clearance,
+        expected_news_source=clearance.get("source"),
+        execution_price_valid=True,
+    )
     if not context:
         return {"state": "NO_TRADE", "reason": "Signed closed-candle strategy context is incomplete or stale."}
     strategy_snapshot["strategy_context"] = context

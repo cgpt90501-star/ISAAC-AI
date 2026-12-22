@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -46,7 +47,8 @@ _SECRET_NAMES = (
 _AUTH_TOKEN_NAMES = ("ISAAC_DIAGNOSTIC_TOKEN", "ISAAC_BACKEND_BEARER_TOKEN")
 
 _CALENDAR_NAMES = ("ECONOMIC_CALENDAR_URL", "ECONOMIC_CALENDAR_TOKEN", "ECONOMIC_CALENDAR_SOURCE")
-_RUNTIME_NAMES = ("ISAAC_DEMO_EXECUTION_ENABLED",)
+_RUNTIME_NAMES = ("ISAAC_DEMO_EXECUTION_ENABLED", "ISAAC_WORKER_NAME", "ISAAC_WORKER_MODE")
+_AI_NAMES = ("GROQ_KEY",)
 
 
 def _binding_value(bindings, name):
@@ -78,7 +80,7 @@ def _request_environment(request: Request) -> dict[str, str] | None:
     except (ImportError, AttributeError):
         worker_env = None
 
-    for name in _SECRET_NAMES + _AUTH_TOKEN_NAMES + _CALENDAR_NAMES + _RUNTIME_NAMES:
+    for name in _SECRET_NAMES + _AUTH_TOKEN_NAMES + _CALENDAR_NAMES + _RUNTIME_NAMES + _AI_NAMES:
         value = _binding_value(scope_bindings, name)
         if value is None or value == "":
             value = _binding_value(worker_env, name)
@@ -244,12 +246,16 @@ async def health(request: Request):
     config = _load_config(request)
     journal_ready = await _journal_ready(request)
     runtime_env = _request_environment(request) or {}
-    demo_execution_authorized = runtime_env.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
+    demo_execution_authorized = (
+        config is not None and runtime_env.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
+    )
+    worker_name = runtime_env.get("ISAAC_WORKER_NAME", "isaac-exness-diagnostics")
+    worker_mode = runtime_env.get("ISAAC_WORKER_MODE", "READ_ONLY_DEMO_DIAGNOSTICS")
     payload = {
         "service": "ISAAC-AI",
-        "worker": "isaac-exness-diagnostics",
-        "mode": "READ_ONLY_DEMO_DIAGNOSTICS",
-        "production_worker_modified": False,
+        "worker": worker_name,
+        "mode": worker_mode,
+        "production_worker_modified": worker_mode == "TRUSTED_DEMO_EXECUTION",
         "status": "configured" if config else "not_configured",
         "journal_ready": journal_ready,
         "demo_execution_authorized": demo_execution_authorized,
@@ -468,8 +474,11 @@ async def automation_diagnostics(
             # No order is sent; independent broker/risk preflight remains mandatory.
             if not (account_verified and broker_snapshot_ready and instrument_ready):
                 raise ValueError("DEMO account, broker snapshot and EURUSD conditions must all be verified.")
+            news_clearance = await _calendar_gate(request).clearance(now_ms=stamp)
             strategy_context = derive_strategy_context(
-                strategy_snapshot, execution_price_valid=True,
+                strategy_snapshot, news_clearance=news_clearance,
+                expected_news_source=news_clearance.get("source"),
+                execution_price_valid=True,
             )
             strategy_context_ready = bool(strategy_context)
             if strategy_context_ready:
@@ -619,29 +628,13 @@ async def automation_diagnostics(
         execution_runtime_ready,
         monitor_scheduler_ready,
     ))
-    # The Worker deployment flag is the operator's DEMO-only authorization.
-    # Once that flag is present, the controller starts itself after a complete
-    # successful readiness pass. No Android-side start click or code edit is
-    # needed after a transient broker outage is repaired.
+    # Diagnostics are strictly read-only. Even a configured DEMO deployment
+    # must wait for the operator's explicit Start control; probing readiness
+    # must never mutate persistent controller state.
     auto_started = False
-    if demo_authorized and readiness_passed and journal is not None:
-        if not (
-            isinstance(persisted_control, dict)
-            and persisted_control.get("state") == "RUNNING"
-            and persisted_control.get("execution_enabled") is True
-            and persisted_control.get("order_submission_enabled") is True
-        ):
-            try:
-                persisted_control = await journal.write_automation_state(
-                    "start", execution_authorized=True,
-                )
-                controller_state = persisted_control.get("state", "PAUSED")
-                auto_started = controller_state == "RUNNING"
-            except Exception as exc:
-                probe_errors["automation_auto_start"] = {
-                    "error_type": type(exc).__name__,
-                }
-                blockers.append("demo_controller_auto_start_persistence_failed")
+    if demo_authorized and readiness_passed and controller_state != "RUNNING":
+        blockers.append("explicit_operator_start_required")
+
     controller_active = (
         demo_authorized
         and readiness_passed
@@ -670,7 +663,12 @@ async def automation_diagnostics(
         "eurusd_instrument_ready": instrument_ready,
         "signed_tick_probe_ready": signed_tick_ready,
         "signed_tick_timestamp_ms": signed_tick_timestamp_ms,
+        "signed_bid": signed_quote.get("bid") if signed_tick_ready and isinstance(signed_quote, dict) else None,
+        "signed_ask": signed_quote.get("ask") if signed_tick_ready and isinstance(signed_quote, dict) else None,
         "strategy_context_ready": strategy_context_ready,
+        "news_clearance_ready": (
+            isinstance(strategy_context, dict) and strategy_context.get("news_clear") is True
+        ),
         "strategy_context": ({
             "h1_structure": strategy_context.get("h1_structure"),
             "session_allowed": strategy_context.get("session_allowed"),
@@ -750,43 +748,34 @@ async def open_demo_position(
     request: Request,
     authorization: str | None = Header(default=None),
 ):
-    """Submit one operator-supplied plan through fresh signed DEMO preflight.
-
-    The route is inert unless ISAAC_DEMO_EXECUTION_ENABLED is explicitly set
-    to the exact string "true" in the Cloudflare Worker environment. The
-    strategy plan is re-derived from signed broker candles and quote before
-    the coordinator can submit any mutation.
-    """
+    """Submit a manual or rule-based plan through the same trusted DEMO broker path."""
     config = _require_config(request, authorization)
     env = _request_environment(request) or {}
     if env.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
-        raise HTTPException(
-            status_code=403,
-            detail="DEMO execution is disabled; no broker order was sent.",
-        )
+        raise HTTPException(status_code=403, detail="DEMO execution is disabled; no broker order was sent.")
     journal = _execution_journal(request)
     if journal is None or not await _journal_ready(request):
         raise HTTPException(status_code=503, detail="Persistent DEMO execution journal is unavailable.")
-    # Missing, malformed or paused persistent control must block every new order,
-    # even if the deployment execution flag is accidentally enabled.
-    try:
-        control_state = await journal.read_automation_state()
-    except Exception:
-        raise HTTPException(
-            status_code=503,
-            detail="Persistent automation control could not be verified; no broker order was sent.",
-        ) from None
-    if (control_state.get("state") != "RUNNING" or control_state.get("execution_enabled") is not True or control_state.get("order_submission_enabled") is not True):
-        raise HTTPException(
-            status_code=409,
-            detail="Automation is paused; no broker order was sent.",
-        )
     try:
         payload = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="A valid JSON execution request is required.") from None
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Execution request must be an object.")
+    execution_mode = payload.get("execution_mode", "automated")
+    if execution_mode not in {"automated", "manual"}:
+        raise HTTPException(status_code=400, detail="Only manual or rule-based execution may be submitted by the app.")
+    if execution_mode == "automated":
+        try:
+            control_state = await journal.read_automation_state()
+        except Exception:
+            raise HTTPException(status_code=503, detail="Persistent rule-based automation state is unavailable.") from None
+        if (control_state.get("state") != "RUNNING"
+                or control_state.get("execution_enabled") is not True
+                or control_state.get("order_submission_enabled") is not True):
+            raise HTTPException(status_code=409, detail="Rule-based automation is stopped; no order was sent.")
+    elif payload.get("operator_confirmed_demo") is not True:
+        raise HTTPException(status_code=403, detail="Explicit manual DEMO order confirmation is required.")
     required = ("intent_id", "idempotency_key", "plan",
                 "requested_volume", "entry_price", "deviation")
     if any(name not in payload for name in required):
@@ -799,18 +788,17 @@ async def open_demo_position(
     try:
         from backend.demo_runtime import create_demo_execution_coordinator
         runtime = await create_demo_execution_coordinator(
-            config=config, journal=journal, enabled=True,
-            operator_authorized=True,
+            config=config, journal=journal, enabled=True, operator_authorized=True,
         )
-        result = await runtime["coordinator"].open_position(
+        return await runtime["coordinator"].open_position(
             intent_id=payload["intent_id"],
             idempotency_key=payload["idempotency_key"],
             plan=payload["plan"],
             requested_volume=payload["requested_volume"],
             entry_price=payload["entry_price"],
             deviation=payload["deviation"],
+            execution_mode=execution_mode,
         )
-        return result
     except HTTPException:
         raise
     except Exception:
@@ -818,6 +806,158 @@ async def open_demo_position(
             status_code=409,
             detail="DEMO execution was blocked or requires broker reconciliation; inspect trusted diagnostics.",
         ) from None
+    finally:
+        if isinstance(runtime, dict) and runtime.get("stream") is not None:
+            try:
+                await runtime["stream"].close()
+            except Exception:
+                pass
+
+
+@app.get("/v1/risk/state", include_in_schema=False)
+async def read_demo_risk_state(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """Refresh and return DEMO risk telemetry; reads broker state and writes only the local risk snapshot."""
+    config = _require_config(request, authorization)
+    env = _request_environment(request) or {}
+    if env.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+        raise HTTPException(status_code=403, detail="Trusted DEMO risk telemetry is not authorized on this Worker.")
+    journal = _execution_journal(request)
+    if journal is None or not await _journal_ready(request):
+        raise HTTPException(status_code=503, detail="Trusted DEMO risk journal is unavailable.")
+    try:
+        account = await _read_only_client(config).read_account()
+        if (not isinstance(account, dict)
+                or str(account.get("account_id", "")) != str(config.exness.account_id)
+                or account.get("is_demo") is not True):
+            raise HTTPException(status_code=403, detail="Risk telemetry is restricted to the verified Exness DEMO account.")
+        snapshot = await _read_only_client(config).read_trading_snapshot()
+        payload = snapshot.get("snapshot") if isinstance(snapshot, dict) else None
+        if not isinstance(payload, dict):
+            raise ValueError("Broker snapshot payload is unavailable.")
+        from exness_api.stream_validation import validate_trading_state_snapshot
+        validate_trading_state_snapshot({
+            "event_type": "trading_state_snapshot", "payload": payload,
+        })
+        account_state = payload.get("account_state")
+        positions = payload.get("positions", [])
+        if not isinstance(account_state, dict) or not isinstance(positions, list):
+            raise ValueError("Broker account or positions snapshot is malformed.")
+        balance = account_state.get("balance")
+        equity = account_state.get("equity")
+        free_margin = account_state.get("free_margin")
+        stamp = time.time_ns() // 1_000_000
+        await journal.record_account_snapshot(
+            "risk-" + str(stamp), stamp, balance, equity,
+        )
+        open_eurusd = sum(
+            1 for position in positions if isinstance(position, dict)
+            and position.get("instrument") == "EURUSD"
+            and position.get("state") == "open"
+        )
+        proposed_volume = request.query_params.get("proposed_volume", "0.01")
+        from decimal import Decimal, InvalidOperation
+        try:
+            proposed = Decimal(proposed_volume)
+        except (InvalidOperation, TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Proposed lot size is invalid.") from None
+        if (not proposed.is_finite() or proposed <= 0 or len(proposed_volume) > 16
+                or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", proposed_volume)):
+            raise HTTPException(status_code=400, detail="Proposed lot size must be a positive plain decimal.")
+        risk_state = await journal.get_risk_state(
+            now_ms=stamp, open_positions=open_eurusd,
+            martingale_detected=False, proposed_volume=proposed_volume,
+            risk_percent=1.0,
+        )
+        return {
+            "account_mode": "DEMO_ONLY",
+            "demo_account_verified": True,
+            "read_only": True,
+            "checked_at_ms": stamp,
+            "balance": balance,
+            "equity": equity,
+            "free_margin": free_margin,
+            "open_eurusd_positions": open_eurusd,
+            "max_open_positions": 2,
+            "risk_state": risk_state,
+            "source": "ISAAC_TRUSTED_DEMO_RISK_SNAPSHOT",
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Fresh trusted DEMO risk telemetry is unavailable.",
+        ) from None
+
+
+@app.get("/v1/demo/positions/managed", include_in_schema=False)
+async def read_managed_demo_positions(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    _require_config(request, authorization)
+    journal = _execution_journal(request)
+    if journal is None or not await _journal_ready(request):
+        raise HTTPException(status_code=503, detail="Persistent DEMO position journal is unavailable.")
+    try:
+        result = await journal.list_managed_positions()
+        if (not isinstance(result, dict)
+                or result.get("source") != "ISAAC_DURABLE_DEMO_POSITION_JOURNAL"
+                or result.get("account_mode") != "DEMO_ONLY"
+                or not isinstance(result.get("positions"), list)):
+            raise ValueError("Managed position journal response is invalid.")
+        return result
+    except Exception:
+        raise HTTPException(status_code=503, detail="Managed DEMO positions could not be verified.") from None
+
+
+@app.post("/v1/demo/positions/close", include_in_schema=False)
+async def close_managed_demo_position(
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    config = _require_config(request, authorization)
+    env = _request_environment(request) or {}
+    if env.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+        raise HTTPException(status_code=403, detail="DEMO execution is disabled; no close request was sent.")
+    journal = _execution_journal(request)
+    if journal is None or not await _journal_ready(request):
+        raise HTTPException(status_code=503, detail="Persistent DEMO execution journal is unavailable.")
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="A valid JSON close request is required.") from None
+    required = ("intent_id", "position_id", "idempotency_key", "close_price", "deviation")
+    if (not isinstance(payload, dict)
+            or any(not isinstance(payload.get(name), str) for name in required)):
+        raise HTTPException(status_code=400, detail="Close request fields are missing or invalid.")
+    record = await journal.get_intent(payload["intent_id"])
+    if not isinstance(record, dict) or record.get("state") != "POSITION_MONITORING":
+        raise HTTPException(status_code=409, detail="Only a journal-confirmed open DEMO position can be closed.")
+    fills = [event.get("payload", {}) for event in record.get("events", [])
+             if isinstance(event, dict) and event.get("event_type") == "BROKER_FILL"]
+    if not any(fill.get("confirmed") is True
+               and str(fill.get("position_id")) == payload["position_id"] for fill in fills):
+        raise HTTPException(status_code=403, detail="Position ownership could not be verified.")
+    runtime = None
+    try:
+        from backend.demo_runtime import create_demo_execution_coordinator
+        runtime = await create_demo_execution_coordinator(
+            config=config, journal=journal, enabled=True, operator_authorized=True,
+        )
+        return await runtime["coordinator"].close_position(
+            intent_id=payload["intent_id"], position_id=payload["position_id"],
+            idempotency_key=payload["idempotency_key"],
+            close_price=payload["close_price"], deviation=payload["deviation"],
+            execution_mode="manual",
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=409, detail="DEMO close was blocked or requires broker reconciliation.") from None
     finally:
         if isinstance(runtime, dict) and runtime.get("stream") is not None:
             try:
@@ -1072,6 +1212,11 @@ async def read_candles(
 
 # Register these endpoints directly so the existing API-boundary tests can
 # inspect each route and ensure the backend exposes no unintended mutations.
-from backend.automation_control import get_automation_control, set_automation_control
+from backend.automation_control import (
+    get_automation_control, set_automation_control,
+    get_ai_trading_control, set_ai_trading_control,
+)
 app.add_api_route("/v1/automation/control", get_automation_control, methods=["GET"], include_in_schema=False)
 app.add_api_route("/v1/automation/control", set_automation_control, methods=["POST"], include_in_schema=False)
+app.add_api_route("/v1/ai/control", get_ai_trading_control, methods=["GET"], include_in_schema=False)
+app.add_api_route("/v1/ai/control", set_ai_trading_control, methods=["POST"], include_in_schema=False)

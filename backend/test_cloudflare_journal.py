@@ -1,6 +1,7 @@
 """Local safety tests for the Cloudflare Durable Object execution journal."""
 import sqlite3
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,7 +19,7 @@ if "workers" not in sys.modules:
     workers_stub.DurableObject = _DurableObject
     sys.modules["workers"] = workers_stub
 
-from backend.cloudflare_journal import IsaacExecutionJournal, _verified_monitor_protection
+from backend.cloudflare_journal import IsaacExecutionJournal, _verified_monitor_protection, _CLOSE_GATES
 
 
 class _Rows:
@@ -103,6 +104,15 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
                 closed_at_ms INTEGER, net_profit TEXT, opened_volume TEXT
             )
         """)
+        self.journal.sql.exec("""
+            CREATE TABLE execution_reservations (
+                intent_id TEXT PRIMARY KEY,
+                state TEXT NOT NULL CHECK(state IN ('RESERVED', 'RECONCILIATION_REQUIRED')),
+                broker_open_positions INTEGER NOT NULL CHECK(broker_open_positions >= 0),
+                reservation_nonce TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL
+            )
+        """)
         await self.journal.create_intent(
             "intent-001", "EURUSD", "DEMO", "idem-00001", {"strategy": "EURUSD"}
         )
@@ -125,9 +135,91 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
             "market_data_fresh", "strategy_signal_valid", "session_allowed",
             "spread_within_limit", "price_within_slippage", "risk_limits_passed", "no_martingale",
             "volume_matches_broker_step", "margin_sufficient", "stop_loss_valid",
-            "take_profit_valid", "no_conflicting_open_position", "broker_state_reconciled",
+            "take_profit_valid", "news_clearance_passed",
+            "no_conflicting_open_position", "broker_state_reconciled",
         }
         return {"gates": {name: True for name in gates}}
+
+    async def test_atomic_position_reservations_enforce_two_position_limit(self):
+        first = await self.journal.reserve_open_slot("reserve-0001", 0, 2)
+        second = await self.journal.reserve_open_slot("reserve-0002", 0, 2)
+        third = await self.journal.reserve_open_slot("reserve-0003", 0, 2)
+        self.assertTrue(first["reserved"])
+        self.assertTrue(second["reserved"])
+        self.assertFalse(third["reserved"])
+        duplicate = await self.journal.reserve_open_slot("reserve-0001", 0, 2)
+        self.assertFalse(duplicate["reserved"])
+        await self.journal.release_open_slot("reserve-0001")
+        retry = await self.journal.reserve_open_slot("reserve-0003", 0, 2)
+        self.assertTrue(retry["reserved"])
+        await self.journal.mark_open_slot_uncertain("reserve-0002")
+        blocked = await self.journal.reserve_open_slot("reserve-0004", 0, 2)
+        self.assertFalse(blocked["reserved"])
+
+    async def test_broker_and_ledger_position_counts_are_combined_conservatively(self):
+        stamp = time.time_ns() // 1_000_000
+        await self.journal.record_account_snapshot("snapshot-reserve", stamp, "100", "100")
+        await self.journal.record_trade_open("position-reserve", stamp, "0.01")
+        first = await self.journal.reserve_open_slot("reserve-0005", 0, 2)
+        second = await self.journal.reserve_open_slot("reserve-0006", 0, 2)
+        self.assertTrue(first["reserved"])
+        self.assertFalse(second["reserved"])
+
+    async def test_managed_position_list_preserves_internal_execution_mode(self):
+        self.journal.sql.exec("""
+            CREATE TABLE IF NOT EXISTS position_monitor_tasks (
+                intent_id TEXT PRIMARY KEY, position_id TEXT NOT NULL,
+                state TEXT NOT NULL, next_check_ms INTEGER NOT NULL,
+                last_check_ms INTEGER, last_error TEXT
+            )
+        """)
+        self.journal.sql.exec(
+            "UPDATE execution_intents SET state = 'POSITION_MONITORING', metadata_json = ? WHERE intent_id = ?",
+            '{"execution_mode":"ai"}', "intent-001",
+        )
+        await self.journal.append_event(
+            "event-fill-ai", "intent-001", "BROKER_FILL",
+            {"confirmed": True, "position_id": "20001"},
+        )
+        self.journal.sql.exec(
+            """INSERT INTO position_monitor_tasks
+               (intent_id, position_id, state, next_check_ms)
+               VALUES (?, ?, 'ACTIVE', ?)""",
+            "intent-001", "20001", time.time_ns() // 1_000_000,
+        )
+        result = await self.journal.list_managed_positions()
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["positions"][0]["execution_mode"], "ai")
+        self.assertEqual(result["positions"][0]["position_id"], "20001")
+
+    async def test_close_pending_transition_locks_out_duplicate_close_requests(self):
+        self.journal.sql.exec(
+            "UPDATE execution_intents SET state = 'POSITION_MONITORING' WHERE intent_id = ?",
+            "intent-001",
+        )
+        await self.journal.append_event(
+            "event-fill-close", "intent-001", "BROKER_FILL",
+            {"confirmed": True, "position_id": "20001", "filled_volume": "0.01",
+             "operation_id": "12345", "client_request_id": "idem-00001"},
+        )
+        await self.journal.append_event(
+            "event-protection-close", "intent-001", "PROTECTION_CONFIRMED",
+            {"position_id": "20001", "stop_loss": True, "take_profit": True,
+             "stop_loss_order_id": "30001", "take_profit_order_id": "30002",
+             "stop_loss_price": "1.0835", "take_profit_price": "1.0910"},
+        )
+        await self.journal.append_event(
+            "event-close-preflight", "intent-001", "PREFLIGHT_RESULT",
+            {"action": "close", "passed": True,
+             "gates": {name: True for name in _CLOSE_GATES}},
+        )
+        await self.journal.transition_intent(
+            "intent-001", "CLOSE_PENDING", {"position_id": "20001"},
+        )
+        with self.assertRaises(ValueError):
+            await self.journal.transition_intent(
+                "intent-001", "CLOSE_PENDING", {"position_id": "20001"},
+            )
 
     async def test_only_eurusd_demo_intents_are_created(self):
         with self.assertRaises(ValueError):

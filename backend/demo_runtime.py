@@ -99,7 +99,8 @@ class SignedExnessPreflightEvidence:
     """
 
     def __init__(self, *, read_client, journal, expected_account_id,
-                 market_client=None, stream_factory=None, clock_ms=None):
+                 market_client=None, stream_factory=None, clock_ms=None,
+                 calendar_provider=None):
         if not callable(getattr(read_client, "read_account", None)) or not callable(
             getattr(read_client, "read_trading_snapshot", None)
         ):
@@ -115,6 +116,8 @@ class SignedExnessPreflightEvidence:
         self.journal = journal
         self.expected_account_id = expected_account_id
         self.stream_factory = stream_factory or (lambda: CloudflareExnessStream(read_client))
+        from backend.calendar_client import PublicEconomicCalendar
+        self.calendar_provider = calendar_provider or PublicEconomicCalendar()
         self.clock_ms = clock_ms or (lambda: time.time_ns() // 1_000_000)
 
     async def _fresh_quote(self):
@@ -157,7 +160,12 @@ class SignedExnessPreflightEvidence:
             "candles": candles["M15"], "candles_h1": candles["H1"],
             "candles_h4": candles["H4"], "candles_closed": True,
         }
-        context = derive_strategy_context(snapshot, execution_price_valid=True)
+        clearance = await self.calendar_provider.clearance(now_ms=stamp)
+        context = derive_strategy_context(
+            snapshot, news_clearance=clearance,
+            expected_news_source=clearance.get("source") if isinstance(clearance, dict) else None,
+            execution_price_valid=True,
+        )
         if not context:
             raise ValueError("Signed closed-candle strategy context is unavailable.")
         snapshot["strategy_context"] = context
@@ -167,15 +175,37 @@ class SignedExnessPreflightEvidence:
         if not isinstance(intent, dict):
             raise ValueError("A structured execution intent is required.")
         action = intent.get("action")
-        if action not in {"close_position", "partial_close_position"}:
+        execution_mode = intent.get("execution_mode", "automated")
+        if execution_mode not in {"automated", "manual", "ai"}:
+            raise ValueError("Execution mode is invalid.")
+        if action in {"close_position", "partial_close_position"}:
+            if action == "close_position" and execution_mode == "ai":
+                read_ai = getattr(self.journal, "read_ai_state", None)
+                if not callable(read_ai):
+                    raise ValueError("Persistent AI trading state is unavailable at close.")
+                control = await read_ai()
+                if (not isinstance(control, dict) or control.get("state") != "RUNNING"
+                        or control.get("execution_enabled") is not True
+                        or control.get("order_submission_enabled") is not True):
+                    raise ValueError("Independent AI trading stopped; no new AI close is authorized.")
+        elif execution_mode == "automated":
             read_control = getattr(self.journal, "read_automation_state", None)
             if not callable(read_control):
-                raise ValueError("Persistent automation control cannot be re-verified at the broker mutation boundary.")
+                raise ValueError("Persistent rule-based automation state is unavailable.")
             control = await read_control()
             if (not isinstance(control, dict) or control.get("state") != "RUNNING"
                     or control.get("execution_enabled") is not True
                     or control.get("order_submission_enabled") is not True):
-                raise ValueError("Automation is not RUNNING; no new DEMO order is authorized.")
+                raise ValueError("Rule-based automation is not RUNNING; no new DEMO order is authorized.")
+        elif execution_mode == "ai":
+            read_ai = getattr(self.journal, "read_ai_state", None)
+            if not callable(read_ai):
+                raise ValueError("Persistent AI trading state is unavailable.")
+            control = await read_ai()
+            if (not isinstance(control, dict) or control.get("state") != "RUNNING"
+                    or control.get("execution_enabled") is not True
+                    or control.get("order_submission_enabled") is not True):
+                raise ValueError("Independent AI trading is not RUNNING; no new DEMO order is authorized.")
         now = self.clock_ms()
         account = await self.read_client.read_account()
         account_at = self.clock_ms()
@@ -219,30 +249,31 @@ class SignedExnessPreflightEvidence:
             raise ValueError("Unsupported execution action.")
 
         strategy_snapshot, context = await self._candles_and_context(quote)
-        plan = build_trade_plan(
-            strategy_snapshot, quote, now_ms=self.clock_ms(),
-        )
         evidence["strategy_context"] = context
+        if execution_mode == "automated":
+            plan = build_trade_plan(
+                strategy_snapshot, quote, now_ms=self.clock_ms(),
+            )
+            if plan.get("allowed") is True:
+                from decimal import Decimal, InvalidOperation
+                try:
+                    same = (
+                        plan.get("side") == intent.get("side")
+                        and Decimal(str(plan.get("stop_loss"))) == Decimal(str(intent.get("stop_loss_price")))
+                        and Decimal(str(plan.get("take_profit_1")))==Decimal(str(intent.get("take_profit_1")))
+                        and Decimal(str(plan.get("take_profit_2")))==Decimal(str(intent.get("take_profit_price")))
+                    )
+                except (InvalidOperation, TypeError, ValueError):
+                    same = False
+                if not same:
+                    plan = {"allowed": False, "reason": "Submitted levels do not match the current rule-based strategy plan."}
+        else:
+            plan = intent.get("execution_plan")
+            if (not isinstance(plan, dict) or plan.get("allowed") is not True
+                    or plan.get("symbol") != "EURUSD" or plan.get("account_mode") != "DEMO"
+                    or plan.get("side") != intent.get("side")):
+                plan = {"allowed": False, "reason": "Independent execution plan is missing or invalid."}
         evidence["strategy_plan"] = plan
-
-        # The generated plan must exactly match the caller's submitted levels.
-        # A stale or altered plan cannot be used to pass preflight.
-        if plan.get("allowed") is True:
-            from decimal import Decimal, InvalidOperation
-            try:
-                same = (
-                    plan.get("side") == intent.get("side")
-                    and Decimal(str(plan.get("stop_loss"))) == Decimal(str(intent.get("stop_loss_price")))
-                    and Decimal(str(plan.get("take_profit_1"))) == Decimal(str(intent.get("take_profit_1")))
-                    and Decimal(str(plan.get("take_profit_2"))) == Decimal(str(intent.get("take_profit_price")))
-                )
-            except (InvalidOperation, TypeError, ValueError):
-                same = False
-            if not same:
-                evidence["strategy_plan"] = {
-                    "allowed": False,
-                    "reason": "Submitted order levels do not match the freshly generated strategy plan.",
-                }
 
         balance = snapshot.get("account_state", {}).get("balance")
         equity = snapshot.get("account_state", {}).get("equity")
@@ -279,7 +310,8 @@ class SignedExnessPreflightEvidence:
 
 
 async def create_demo_execution_coordinator(*, config, journal, enabled=False,
-                                            operator_authorized=False, clock_ms=None):
+                                            operator_authorized=False, clock_ms=None,
+                                            calendar_provider=None):
     """Build the production coordinator against the existing account DO.
 
     Stream startup must reconcile its initial signed snapshot with REST and
@@ -303,7 +335,7 @@ async def create_demo_execution_coordinator(*, config, journal, enabled=False,
         SignedExnessPreflightEvidence(
             read_client=read_client, market_client=market, journal=journal,
             expected_account_id=config.exness.account_id,
-            clock_ms=clock_ms,
+            clock_ms=clock_ms, calendar_provider=calendar_provider,
         ),
         expected_account_id=config.exness.account_id,
         risk_ledger=journal, clock_ms=clock_ms,

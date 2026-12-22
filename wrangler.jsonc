@@ -10,7 +10,10 @@
   "workers_dev": true,
   "keep_vars": true,
   "vars": {
-    "EXN_DISCOVERY_BASE_URL": "https://api.exness.com"
+    "EXN_DISCOVERY_BASE_URL": "https://api.exness.com",
+    "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
+    "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+    "ISAAC_DEMO_EXECUTION_ENABLED": "true"
   },
   "observability": {
     "enabled": true,

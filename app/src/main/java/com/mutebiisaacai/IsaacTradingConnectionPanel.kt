@@ -28,7 +28,8 @@ private val ConnectionMuted = Color(0xFFB7C9DF)
 @Composable
 internal fun IsaacTradingConnectionPanel(
     timeframe: String = "M15",
-    onReadOnlyVerified: (String, List<BrokerCandle>, JSONObject) -> Unit = { _, _, _ -> }
+    onReadOnlyVerified: (String, List<BrokerCandle>, JSONObject) -> Unit = { _, _, _ -> },
+    onTrustedBackendVerified: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -113,6 +114,7 @@ internal fun IsaacTradingConnectionPanel(
                     val client = IsaacDiagnosticWorkerClient(bearerToken = savedToken)
                     val health = client.checkHealth()
                     if (!health.identityVerified) {
+                        onTrustedBackendVerified(false)
                         account = "NOT VERIFIED · LOCKED"
                         market = "Not supplied by diagnostic Worker"
                         automation = "DIAGNOSTIC WORKER IDENTITY NOT VERIFIED"
@@ -123,6 +125,18 @@ internal fun IsaacTradingConnectionPanel(
                     } else {
                         val tradingClient = IsaacTrustedBackendClient(bearerToken = savedToken)
                         val report = tradingClient.readConnectionBundle()
+                        val trustedControl = tradingClient.readAutomationControl()
+                        val aiControl = tradingClient.readAiTradingControl()
+                        val managedPositions = tradingClient.readManagedDemoPositions()
+                        val managedArray = managedPositions.optJSONArray("positions")
+                            ?: throw IllegalStateException("Trusted backend position journal is unavailable.")
+                        check(managedPositions.optInt("count", -1) == managedArray.length()) {
+                            "Trusted backend position journal count did not reconcile."
+                        }
+                        val riskSnapshot = tradingClient.readRiskState()
+                        val riskStateReady = riskSnapshot.demoAccountVerified &&
+                            riskSnapshot.accountMode == "DEMO_ONLY" &&
+                            riskSnapshot.maxOpenPositions == 2
                         val errorObject = report.optJSONObject("probe_errors") ?: JSONObject()
                         val errorLines = mutableListOf<String>()
                         val errorKeys = errorObject.keys()
@@ -143,10 +157,10 @@ internal fun IsaacTradingConnectionPanel(
                         probeErrors = errorLines.joinToString(" | ").ifBlank { "No upstream errors reported." }
                         val identityVerified = report.optBoolean("demo_account_identity_verified", false)
                         val accountTradingEnabled = report.optBoolean("account_trading_enabled", false)
-                        executionAuthorization = if (report.optBoolean("demo_execution_authorized", false)) {
-                            "DEMO execution authorization: enabled in Worker"
+                        executionAuthorization = if (trustedControl.demoExecutionAuthorized) {
+                            "Trusted backend DEMO execution authorization: ENABLED"
                         } else {
-                            "DEMO execution authorization: not active in Worker"
+                            "Trusted backend DEMO execution authorization: NOT ACTIVE"
                         }
                         accountPermission = buildString {
                             append("DEMO identity: ")
@@ -166,6 +180,7 @@ internal fun IsaacTradingConnectionPanel(
                             put("eurusd_instrument", report.optBoolean("eurusd_instrument_ready", false))
                             put("signed_market_tick", report.optBoolean("signed_tick_probe_ready", false))
                             put("strategy_candles", report.optBoolean("strategy_context_ready", false))
+                            put("news_clearance", report.optBoolean("news_clearance_ready", false))
                             put("durable_journal", report.optBoolean("durable_journal_ready", false))
                             put("transaction_reconciliation", report.optBoolean("transaction_stream_reconciliation_ready", false))
                             put("execution_runtime", report.optBoolean("trusted_execution_runtime_ready", false))
@@ -184,6 +199,7 @@ internal fun IsaacTradingConnectionPanel(
                             "eurusd_instrument_ready",
                             "signed_tick_probe_ready",
                             "strategy_context_ready",
+                            "news_clearance_ready",
                             "durable_journal_ready",
                             "transaction_stream_reconciliation_ready",
                             "trusted_execution_runtime_ready",
@@ -191,7 +207,9 @@ internal fun IsaacTradingConnectionPanel(
                             "persistent_position_monitor_scheduler_ready"
                         )
                         val missing = requiredChecks.filter { !report.optBoolean(it, false) }
-                        val verified = report.optString("account_mode") == "DEMO_ONLY" && missing.isEmpty()
+                        val verified = report.optString("account_mode") == "DEMO_ONLY" && missing.isEmpty() && riskStateReady
+                        onTrustedBackendVerified(trustedControl.demoExecutionAuthorized && verified)
+                        stageLines += "trusted_risk_state: $riskStateReady"
                         readiness = stageLines.joinToString(" · ").ifBlank { "No diagnostic stages returned." }
                         blockers = report.optJSONArray("blockers")?.toString()
                             ?: if (verified) "No failed read-only checks reported" else "Required live checks are incomplete."
@@ -242,34 +260,33 @@ internal fun IsaacTradingConnectionPanel(
                                 val controller = tradingClient.parseAutomationDiagnostics(connection)
                                 onReadOnlyVerified(timeframe, candles, snapshot)
                                 market = "Verified " + candles.size + " signed EURUSD " + timeframe + " candles"
-                                val authorizationPending = controller.blockers.contains(
-                                    "demo_order_execution_disabled_pending_operator_authorization"
-                                )
+                                val ruleRunning = trustedControl.state == "RUNNING"
+                                val authorizationPending = !trustedControl.demoExecutionAuthorized
                                 automation = when {
-                                    controller.automatedTradingEnabled -> "DEMO AUTOMATED TRADING · RUNNING"
-                                    authorizationPending -> "CONNECTION VERIFIED · DEMO START AUTHORIZATION PENDING"
-                                    else -> "CONNECTION VERIFIED · DEMO ONLY"
+                                    ruleRunning -> "DEMO AUTOMATIC · RUNNING"
+                                    authorizationPending -> "CONNECTED · DEMO EXECUTION LOCKED"
+                                    else -> "CONNECTED · READY FOR DEMO START"
                                 }
-                                automationControl = when {
-                                    controller.automatedTradingEnabled -> "DEMO controller RUNNING"
-                                    authorizationPending -> "WORKER DEMO START AUTHORIZATION REQUIRED"
-                                    else -> "READY · WAITING FOR START"
-                                }
-                                blockers = controller.blockers.joinToString(" · ").ifBlank { "No connection blockers reported" }
-                                readiness = "Signed account, candles, stream, controller and persistent journal verified"
+                                automationControl = "TRUSTED WORKER · DEMO AUTH ${trustedControl.demoExecutionAuthorized} · RULE ${trustedControl.state} · AI ${aiControl.state} · POSITIONS ${managedArray.length()}"
+                                blockers = controller.blockers
+                                    .filterNot { it == "demo_order_execution_disabled_pending_operator_authorization" }
+                                    .joinToString(" · ").ifBlank { "Both Workers and all required dependencies verified" }
+                                readiness = "Diagnostics Worker, trusted execution Worker, DEMO account, signed candles, independent controllers and durable journal verified"
                                 when {
-                                    controller.automatedTradingEnabled ->
-                                        "System connected. DEMO automated trading is already running."
+                                    ruleRunning ->
+                                        "Everything connected. Rule-based DEMO automation is already running."
                                     authorizationPending ->
-                                        "Connection verified. Enable ISAAC_DEMO_EXECUTION_ENABLED=true in Worker settings before pressing START."
+                                        "Read-only connections verified, but the trusted Worker has not authorized DEMO execution."
                                     else ->
-                                        "System connected and verified. Automated trading is waiting for the separate START action."
+                                        "Everything connected. DEMO trading is authorized and waiting for the separate Start Automatic action."
                                 }
                             } catch (marketError: Exception) {
+                                onTrustedBackendVerified(false)
                                 market = "NOT CONNECTED - " + (marketError.message?.take(100) ?: "signed market API unavailable")
                                 "DEMO diagnostics passed; dashboard market connection is still unavailable. No trading enabled."
                             }
                         } else {
+                            onTrustedBackendVerified(false)
                             "Diagnostics completed but DEMO verification did not pass. Trading remains locked."
                         }
                     }
@@ -279,14 +296,15 @@ internal fun IsaacTradingConnectionPanel(
                     automation = "DIAGNOSTICS FAILED · SAFE"
                     readiness = "Connection failed; no verified report is available."
                     blockers = error.message?.take(180) ?: "Diagnostic request failed."
-                    automationControl = "READ-ONLY · order execution disabled"
+                    automationControl = "TRUSTED BACKEND NOT VERIFIED · TRADING LOCKED"
+                    onTrustedBackendVerified(false)
                     status = error.message?.take(180) ?: "ISAAC Exness Diagnostics failed. No order was sent."
                 } finally {
                     busy = false
                 }
             }
         }) {
-            Text(if (busy) "RUNNING DIAGNOSTICS…" else "CONNECT SYSTEM", fontSize = 9.sp)
+            Text(if (busy) "CONNECTING EVERYTHING…" else "CONNECT EVERYTHING", fontSize = 9.sp)
         }
 
         Text("Backend: $status", color = ConnectionMuted, fontSize = 9.sp)

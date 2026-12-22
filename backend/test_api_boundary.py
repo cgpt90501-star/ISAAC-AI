@@ -1,4 +1,4 @@
-"""Backend API boundary tests; one explicitly gated DEMO open route only."""
+"""Backend API boundary tests for read-only data and explicitly gated DEMO mutations."""
 import asyncio
 import unittest
 from types import SimpleNamespace
@@ -30,10 +30,14 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertIn("/v1/market-data/instruments/{instrument}/conditions", routes)
         self.assertIn("/v1/market-data/candles", routes)
         self.assertIn("/v1/automation/control", routes)
+        self.assertIn("/v1/ai/control", routes)
+        self.assertIn("/v1/demo/positions/managed", routes)
+        self.assertIn("/v1/demo/positions/close", routes)
+        self.assertIn("/v1/risk/state", routes)
         for path, route in routes.items():
-            if path == "/v1/demo/positions/open":
+            if path in {"/v1/demo/positions/open", "/v1/demo/positions/close"}:
                 self.assertEqual(route, {"POST"}, path)
-            elif path == "/v1/automation/control":
+            elif path in {"/v1/automation/control", "/v1/ai/control"}:
                 self.assertEqual(route, {"GET", "POST"}, path)
             elif path.startswith("/v1/"):
                 self.assertEqual(route, {"GET"}, path)
@@ -43,7 +47,8 @@ class BackendApiBoundaryTests(unittest.TestCase):
         ]
         self.assertEqual(
             set(mutation_routes),
-            {"/v1/demo/positions/open", "/v1/automation/control"},
+            {"/v1/demo/positions/open", "/v1/demo/positions/close",
+             "/v1/automation/control", "/v1/ai/control"},
         )
 
     def test_cloudflare_request_environment_copies_only_known_binding_names(self):
@@ -57,6 +62,7 @@ class BackendApiBoundaryTests(unittest.TestCase):
             ECONOMIC_CALENDAR_URL="https://calendar.example/feed",
             ECONOMIC_CALENDAR_TOKEN="calendar-secret",
             ECONOMIC_CALENDAR_SOURCE="trusted-calendar",
+            GROQ_KEY="server-side-ai-provider-secret",
             UNRELATED_SECRET="must-not-be-copied",
         )
         request = Request({
@@ -74,6 +80,7 @@ class BackendApiBoundaryTests(unittest.TestCase):
         values = _request_environment(request)
         self.assertEqual(values["EXN_ACCOUNT_ID"], "123456")
         self.assertEqual(values["ECONOMIC_CALENDAR_SOURCE"], "trusted-calendar")
+        self.assertEqual(values["GROQ_KEY"], "server-side-ai-provider-secret")
         self.assertNotIn("UNRELATED_SECRET", values)
 
     def test_free_calendar_is_default_without_paid_secrets(self):

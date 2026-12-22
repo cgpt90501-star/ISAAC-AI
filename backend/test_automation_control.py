@@ -1,7 +1,10 @@
 """Unit tests for persistent DEMO controller start/pause/stop state."""
 import unittest
 
-from backend.automation_control import read_automation_state, write_automation_state
+from backend.automation_control import (
+    read_automation_state, write_automation_state,
+    read_ai_state, write_ai_state,
+)
 
 
 class MemoryStorage:
@@ -70,6 +73,19 @@ class AutomationControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recovered, stopped)
         self.assertFalse(recovered["execution_enabled"])
         self.assertFalse(recovered["order_submission_enabled"])
+
+    async def test_ai_control_is_independent_from_rule_based_control(self):
+        storage = MemoryStorage()
+        journal = Journal(storage)
+        self.assertEqual((await read_automation_state(journal))["state"], "PAUSED")
+        self.assertEqual((await read_ai_state(journal))["state"], "STOPPED")
+        await write_automation_state(journal, "start", execution_authorized=True)
+        await write_ai_state(journal, "start", execution_authorized=True)
+        self.assertEqual((await read_automation_state(journal))["state"], "RUNNING")
+        self.assertEqual((await read_ai_state(journal))["state"], "RUNNING")
+        await write_ai_state(journal, "stop")
+        self.assertEqual((await read_ai_state(journal))["state"], "STOPPED")
+        self.assertEqual((await read_automation_state(journal))["state"], "RUNNING")
 
     async def test_legacy_start_requested_is_recovered_paused(self):
         storage = MemoryStorage({"isaac_automation_control_v1": {

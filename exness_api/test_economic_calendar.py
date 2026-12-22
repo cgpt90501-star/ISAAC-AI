@@ -36,6 +36,12 @@ class EconomicCalendarTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result["status"], "clear")
         self.assertEqual(result["blocking_events"], [])
+        self.assertEqual(result["fetched_at_ms"], self.NOW - 30_000)
+        self.assertEqual(result["events"], self.payload([self.event(impact="low")])["events"])
+        revalidated = validate_calendar_clearance(
+            result, now_ms=self.NOW, expected_source="trusted-calendar",
+        )
+        self.assertEqual(revalidated["status"], "clear")
 
     def test_high_and_medium_impact_events_apply_distinct_blackouts(self):
         high = validate_calendar_clearance(

@@ -17,7 +17,7 @@ _REQUIRED_GATES = (
     "market_data_fresh", "strategy_signal_valid", "session_allowed",
     "spread_within_limit", "price_within_slippage", "risk_limits_passed", "no_martingale",
     "volume_matches_broker_step", "margin_sufficient", "stop_loss_valid",
-    "take_profit_valid", "no_conflicting_open_position", "broker_state_reconciled",
+    "take_profit_valid", "news_clearance_passed", "no_conflicting_open_position", "broker_state_reconciled",
 )
 
 
@@ -228,6 +228,9 @@ def build_demo_preflight(evidence, *, expected_account_id,
         gates["session_allowed"] = (
             isinstance(context, dict) and context.get("session_allowed") is True
         )
+        gates["news_clearance_passed"] = (
+            isinstance(context, dict) and context.get("news_clear") is True
+        )
 
         if quote_ok and gates["symbol_verified"]:
             spread_pips = (ask - bid) / Decimal("0.0001")
@@ -325,13 +328,13 @@ def build_demo_preflight(evidence, *, expected_account_id,
             and margin.get("margin_buffer_pct") == "25"
         )
         positions = payload.get("positions", []) if isinstance(payload, dict) else []
+        open_eurusd_positions = (
+            sum(1 for item in positions if isinstance(item, dict)
+                and item.get("instrument") == "EURUSD" and item.get("state") == "open")
+            if isinstance(positions, list) else None
+        )
         gates["no_conflicting_open_position"] = (
-            isinstance(positions, list)
-            and not any(
-                isinstance(item, dict) and item.get("instrument") == "EURUSD"
-                and item.get("state") == "open"
-                for item in positions
-            )
+            isinstance(open_eurusd_positions, int) and open_eurusd_positions < 2
         )
     except (InvalidOperation, TypeError, ValueError, KeyError, ArithmeticError):
         # Any malformed numeric, missing field or unexpected shape keeps gates false.
@@ -343,6 +346,8 @@ def build_demo_preflight(evidence, *, expected_account_id,
         "checked_at_ms": now,
         "passed": passed,
         "gates": gates,
+        "open_eurusd_positions": open_eurusd_positions if "open_eurusd_positions" in locals() else None,
+        "max_open_eurusd_positions": 2,
         "reason": "all_required_gates_passed" if passed else "one_or_more_safety_gates_failed",
     }
 

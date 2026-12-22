@@ -16,6 +16,7 @@ class FakeJournal:
         self.metadata = {}
         self.risk_opened = []
         self.risk_closed = []
+        self.reserved = None
 
     async def create_intent(self, intent_id, symbol, account_mode, idempotency_key, metadata):
         if self.created:
@@ -36,6 +37,25 @@ class FakeJournal:
     async def record_trade_open(self, trade_id, opened_at_ms, volume):
         self.risk_opened.append((trade_id, opened_at_ms, volume))
         return {"recorded": True}
+
+    async def read_automation_state(self):
+        return {"state": "RUNNING", "execution_enabled": True, "order_submission_enabled": True}
+
+    async def read_ai_state(self):
+        return {"state": "RUNNING", "execution_enabled": True, "order_submission_enabled": True}
+
+    async def reserve_open_slot(self, intent_id, broker_open_positions, max_positions=2):
+        if broker_open_positions + (1 if self.reserved else 0) >= max_positions:
+            return {"reserved": False}
+        self.reserved = intent_id
+        return {"reserved": True}
+
+    async def release_open_slot(self, intent_id):
+        self.reserved = None
+        return {"released": True}
+
+    async def mark_open_slot_uncertain(self, intent_id):
+        return {"marked": True}
 
     async def schedule_position_monitoring(self, intent_id, position_id):
         return {"scheduled": True, "intent_id": intent_id, "position_id": position_id}
@@ -82,6 +102,7 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         async def preflight(_intent):
             return {"passed": True, "source": "ISAAC_TRUSTED_PREFLIGHT",
                     "checked_at_ms": time.time_ns() // 1_000_000,
+                    "open_eurusd_positions": 0,
                     "gates": {name: True for name in (*_REQUIRED_GATES, "position_verified", "partial_target_reached", "partial_volume_valid", "runner_protection_verified")}}
 
         async def wait_for_transaction(ack):
@@ -151,6 +172,26 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.trader.calls[0]["take_profit_price"], "1.091")
         self.assertEqual(self.journal.metadata["plan"]["take_profit_1"], 1.08800)
         self.assertEqual(len(self.journal.risk_opened), 1)
+
+    async def test_manual_mode_uses_same_broker_payload_without_rule_controller(self):
+        result = await self.coordinator.open_position(
+            intent_id="intent-manual-01", idempotency_key="idem-manual-01",
+            plan=self.plan, requested_volume="0.01",
+            entry_price="1.08500", deviation="0", execution_mode="manual",
+        )
+        self.assertEqual(result["execution_mode"], "manual")
+        self.assertEqual(self.journal.metadata["execution_mode"], "manual")
+        self.assertNotIn("execution_mode", self.trader.calls[0])
+
+    async def test_ai_mode_uses_same_broker_payload_and_internal_mode_metadata(self):
+        result = await self.coordinator.open_position(
+            intent_id="intent-ai-0001", idempotency_key="idem-ai-0001",
+            plan=self.plan, requested_volume="0.01",
+            entry_price="1.08500", deviation="0", execution_mode="ai",
+        )
+        self.assertEqual(result["execution_mode"], "ai")
+        self.assertEqual(self.journal.metadata["execution_mode"], "ai")
+        self.assertNotIn("execution_mode", self.trader.calls[0])
 
     async def test_missing_preflight_gate_blocks_before_journal_or_broker(self):
         async def fail_preflight(_intent):

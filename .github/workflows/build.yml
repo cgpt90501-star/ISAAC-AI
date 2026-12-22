@@ -57,6 +57,18 @@ jobs:
           fi
           echo "Groq API key is configured."
 
+      - name: Verify AI provider secret is not embedded in the Android app
+        run: |
+          if grep -q "GROQ_KEY" app/build.gradle.kts; then
+            echo "ERROR: Groq secret must remain server-side, not in Android BuildConfig."
+            exit 1
+          fi
+          if grep -R "BuildConfig.GROQ_KEY" app/src; then
+            echo "ERROR: Android source references a server-side Groq secret."
+            exit 1
+          fi
+          echo "PASS: Android package has no Groq API key injection."
+
       - name: Diagnose Android signing secrets safely
         if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09'
         env:
@@ -193,9 +205,99 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim
           script: gradle connectedDebugAndroidTest --stacktrace
 
-      - name: Build APK with automatic retries
+      - name: Set up trusted Worker deployment runtime
+        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Set up Node.js for trusted Worker deployment
+        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up uv for trusted Worker deployment
+        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install trusted Worker deployment dependencies
+        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          uv sync --all-groups
+          uv run pywrangler sync --force
+          npm install --no-save --no-package-lock wrangler@4.175.0
+
+      - name: Provision server-side Groq API secret on trusted backend only
+        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "Cloudflare API token is missing."; exit 1; }
+          test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || { echo "Cloudflare account ID is missing."; exit 1; }
+          test -n "${GROQ_KEY:-}" || { echo "Server-side Groq API key is missing."; exit 1; }
+          printf '%s' "$GROQ_KEY" | npx wrangler secret put GROQ_KEY --config wrangler.jsonc
+
+      - name: Deploy the existing trusted backend Worker
+        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Deploying only the existing isaac-ai-trusted-backend Worker."
+          uv run pywrangler deploy --config wrangler.jsonc
+
+      - name: Verify trusted backend identity, DEMO authorization and durable journal
+        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        run: |
+          set -euo pipefail
+          HEALTH_URL="https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/health"
+          HEALTH_FILE="$RUNNER_TEMP/isaac-trusted-backend-health.json"
+          HEALTH_OK="false"
+          for attempt in $(seq 1 12); do
+            HTTP_STATUS="$(curl --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' -o "$HEALTH_FILE" -w '%{http_code}' "${HEALTH_URL}?verify=${GITHUB_SHA}-${attempt}" || true)"
+            echo "Trusted backend /health attempt $attempt returned HTTP $HTTP_STATUS"
+            if [ "$HTTP_STATUS" = "200" ] && [ -s "$HEALTH_FILE" ]; then
+              if python - "$HEALTH_FILE" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              health = json.load(handle)
+          expected = {
+              "worker": "isaac-ai-trusted-backend",
+              "mode": "TRUSTED_DEMO_EXECUTION",
+              "production_worker_modified": True,
+              "status": "configured",
+              "journal_ready": True,
+              "demo_execution_authorized": True,
+              "health_schema": "demo-auth-v1",
+          }
+          for key, value in expected.items():
+              if health.get(key) != value:
+                  raise SystemExit(f"not active yet: {key}={health.get(key)!r}; expected {value!r}")
+          PY
+              then
+                HEALTH_OK="true"
+                break
+              fi
+            fi
+            sleep 3
+          done
+          if [ "$HEALTH_OK" != "true" ]; then
+            echo "ERROR: trusted backend identity, DEMO-only authorization or durable journal verification failed."
+            if [ -s "$HEALTH_FILE" ]; then cat "$HEALTH_FILE"; fi
+            exit 1
+          fi
+          echo "PASS: trusted backend deployed separately; DEMO authorization and durable journal verified."
+
+      - name: Build APK with automatic retries
         run: |
           set -e
 
@@ -203,9 +305,7 @@ jobs:
             echo "Build attempt $attempt of 4"
 
             set +e
-            gradle assembleDebug \
-              -PGROQ_KEY="$GROQ_KEY" \
-              --stacktrace --info 2>&1 | tee build.log
+            gradle assembleDebug --stacktrace --info 2>&1 | tee build.log
 
             build_status=${PIPESTATUS[0]}
             set -e
@@ -234,7 +334,6 @@ jobs:
       - name: Build signed updater release and generate verified update manifest
         id: signed_release
         env:
-          GROQ_KEY: ${{ secrets.GROQ_KEY }}
           MIAI_RELEASE_KEYSTORE_BASE64: ${{ secrets.MIAI_RELEASE_KEYSTORE_BASE64 }}
           MIAI_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.MIAI_RELEASE_KEYSTORE_PASSWORD }}
           MIAI_RELEASE_KEY_ALIAS: ${{ secrets.MIAI_RELEASE_KEY_ALIAS }}
@@ -376,7 +475,9 @@ jobs:
           assert config.get("name") == "isaac-exness-diagnostics", "Wrong Worker selected."
           assert config.get("vars", {}).get("ISAAC_DEMO_EXECUTION_ENABLED") != "true", "DEMO order execution must remain disabled during diagnostics deployment."
           assert config.get("vars", {}).get("EXN_DISCOVERY_BASE_URL") == "https://api.exness.com", "Unexpected Exness discovery gateway."
-          assert config.get("keep_vars") is not True, "Dashboard vars could override the reviewed deployment config."
+          assert config.get("vars", {}).get("ISAAC_WORKER_NAME") == "isaac-exness-diagnostics", "Diagnostics Worker identity is missing."
+          assert config.get("vars", {}).get("ISAAC_WORKER_MODE") == "READ_ONLY_DEMO_DIAGNOSTICS", "Diagnostics Worker mode is not read-only."
+          assert config.get("keep_vars") is not True, "Dashboard vars could override the reviewed diagnostics config."
           print("PASS: the exact deployed Worker config targets isaac-exness-diagnostics with DEMO order execution disabled.")
           PY
 

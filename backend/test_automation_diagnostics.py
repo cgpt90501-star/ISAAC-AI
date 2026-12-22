@@ -95,6 +95,14 @@ class _TickStream:
         self.closed = True
 
 
+class _Calendar:
+    async def clearance(self, *, now_ms):
+        return {"status":"clear","source":"test-calendar","checked_at_ms":now_ms,
+                "fetched_at_ms":now_ms,"coverage_start_ms":now_ms-3_600_000,
+                "coverage_end_ms":now_ms+86_400_000,"relevant_event_count":0,
+                "blocking_events":[],"events":[]}
+
+
 class AutomationDiagnosticsTests(unittest.TestCase):
     def test_health_reports_worker_demo_authorization_without_exposing_secrets(self):
         config = SimpleNamespace(api_token=TOKEN, exness=SimpleNamespace(account_id="123456789"))
@@ -144,8 +152,8 @@ class AutomationDiagnosticsTests(unittest.TestCase):
             patch.object(backend_module, "_market_data_client", return_value=_MarketClient()),
             patch.object(backend_module, "_journal_ready", return_value=True),
             patch.object(backend_module, "_execution_journal", return_value=_Journal()),
-            patch("exness_api.cloudflare_stream_client.CloudflareExnessStream", _TickStream),
-        ):
+            patch.object(backend_module, "_calendar_gate", return_value=_Calendar()),
+            patch("exness_api.cloudflare_stream_client.CloudflareExnessStream", _TickStream),        ):
             response = asyncio.run(request())
 
         self.assertEqual(response.status_code, 200)
@@ -159,7 +167,10 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertTrue(result["eurusd_instrument_ready"])
         self.assertTrue(result["signed_tick_probe_ready"])
         self.assertIsInstance(result["signed_tick_timestamp_ms"], int)
+        self.assertEqual(result["signed_bid"], 1.08000)
+        self.assertEqual(result["signed_ask"], 1.08010)
         self.assertTrue(result["strategy_context_ready"])
+        self.assertTrue(result["news_clearance_ready"])
         self.assertEqual(result["strategy_context"]["data_quality_ok"], True)
         self.assertTrue(result["strategy_context"]["execution_price_valid"])
         self.assertEqual(result["strategy_signal"]["label"], "NO TRADE")
@@ -175,6 +186,48 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertIn("persistent_automation_controller_unavailable", result["blockers"])
         self.assertNotIn(TOKEN, response.text)
 
+
+    def test_diagnostics_never_auto_starts_even_when_all_readiness_checks_pass(self):
+        config = SimpleNamespace(api_token=TOKEN, exness=SimpleNamespace(account_id="123456789"))
+        class _Journal:
+            def __init__(self): self.write_calls = 0
+            async def create_intent(self, *args): return {"created": True}
+            async def append_event(self, event_id, *args): return {"recorded": True, "event_id": event_id}
+            async def monitor_health(self): return {"scheduler_ready": True}
+            async def read_automation_state(self):
+                return {"state":"STOPPED","execution_enabled":False,"order_submission_enabled":False}
+            async def write_automation_state(self, *args, **kwargs):
+                self.write_calls += 1
+                raise AssertionError("Diagnostics must never start trading.")
+        journal = _Journal()
+        async def request():
+            transport = httpx.ASGITransport(app=backend_module.app)
+            async with httpx.AsyncClient(transport=transport, base_url="https://isaac.test") as client:
+                return await client.get("/v1/automation/diagnostics",
+                    headers={"Authorization":f"Bearer {TOKEN}"})
+        async def runtime_factory(**kwargs):
+            return {"source":"ISAAC_TRUSTED_DEMO_RUNTIME","execution_enabled":False,
+                    "coordinator":SimpleNamespace(enabled=False),"stream":None}
+        with (
+            patch.object(backend_module,"_load_config",return_value=config),
+            patch.object(backend_module,"_read_only_client",return_value=_ReadClient()),
+            patch.object(backend_module,"_market_data_client",return_value=_MarketClient()),
+            patch.object(backend_module,"_journal_ready",return_value=True),
+            patch.object(backend_module,"_execution_journal",return_value=journal),
+            patch.object(backend_module,"_calendar_gate",return_value=_Calendar()),
+            patch.object(backend_module,"_request_environment",return_value={
+                "ISAAC_DEMO_EXECUTION_ENABLED":"true","ISAAC_DIAGNOSTIC_TOKEN":TOKEN}),
+            patch("exness_api.cloudflare_stream_client.CloudflareExnessStream",_TickStream),
+            patch("backend.demo_runtime.create_demo_execution_coordinator",runtime_factory),
+        ):
+            response = asyncio.run(request())
+        self.assertEqual(response.status_code,200)
+        result=response.json()
+        self.assertTrue(result["readiness_passed"])
+        self.assertFalse(result["auto_started_after_readiness"])
+        self.assertEqual(result["controller_state"],"STOPPED")
+        self.assertFalse(result["automated_trading_enabled"])
+        self.assertEqual(journal.write_calls,0)
 
     def test_demo_identity_is_distinguished_from_disabled_trading_permission(self):
         config = SimpleNamespace(

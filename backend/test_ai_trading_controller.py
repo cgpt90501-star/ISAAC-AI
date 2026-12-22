@@ -1,0 +1,40 @@
+"""Validation tests for the independent server-side DEMO AI trader."""
+import unittest
+from decimal import Decimal
+from types import SimpleNamespace
+from backend.ai_trading_controller import _validated_ai_decision, run_ai_trading_tick
+
+class AiDecisionValidationTests(unittest.IsolatedAsyncioTestCase):
+    def test_buy_decision_requires_plain_lot_and_approved_stop_distance(self):
+        result = _validated_ai_decision({"decision":"BUY","confidence":82,"lot_size":"0.02","stop_loss_pips":15,"reason":"Evidence is aligned."})
+        self.assertEqual(result["decision"], "BUY")
+        self.assertEqual(result["lot_size"], "0.02")
+        self.assertEqual(result["stop_loss_pips"], Decimal("15"))
+
+    def test_sell_decision_accepts_boundary_stop_distances(self):
+        for stop in (12,18):
+            self.assertEqual(_validated_ai_decision({"decision":"SELL","confidence":70,"lot_size":"0.01","stop_loss_pips":stop,"reason":"Evidence supports a short."})["decision"],"SELL")
+
+    def test_no_trade_does_not_require_a_lot(self):
+        result = _validated_ai_decision({"decision":"NO_TRADE","confidence":95,"reason":"Evidence incomplete."})
+        self.assertEqual(result["decision"],"NO_TRADE")
+        self.assertNotIn("lot_size",result)
+
+    def test_invalid_or_non_decimal_lots_fail_closed(self):
+        for lot in ("1e-2","+0.01"," 0.01","NaN","Infinity","0","-0.01"):
+            with self.subTest(lot=lot), self.assertRaises(ValueError):
+                _validated_ai_decision({"decision":"BUY","confidence":80,"lot_size":lot,"stop_loss_pips":15,"reason":"Proposed setup."})
+
+    def test_confidence_and_stop_distance_are_bounded(self):
+        for confidence,stop in ((True,15),(101,15),(70,11),(70,19)):
+            with self.subTest(confidence=confidence,stop=stop), self.assertRaises(ValueError):
+                _validated_ai_decision({"decision":"BUY","confidence":confidence,"lot_size":"0.01","stop_loss_pips":stop,"reason":"Proposed setup."})
+
+    async def test_ai_tick_is_locked_without_explicit_demo_authorization(self):
+        self.assertEqual((await run_ai_trading_tick({},SimpleNamespace()))["state"],"LOCKED")
+
+    async def test_ai_tick_is_locked_without_server_side_provider_key(self):
+        self.assertEqual((await run_ai_trading_tick({"ISAAC_DEMO_EXECUTION_ENABLED":"true"},SimpleNamespace()))["state"],"LOCKED")
+
+if __name__ == "__main__":
+    unittest.main()

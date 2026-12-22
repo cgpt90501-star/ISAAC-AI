@@ -20,7 +20,7 @@ _REQUIRED_GATES = (
     "market_data_fresh", "strategy_signal_valid", "session_allowed",
     "spread_within_limit", "price_within_slippage", "risk_limits_passed", "no_martingale",
     "volume_matches_broker_step", "margin_sufficient", "stop_loss_valid",
-    "take_profit_valid", "no_conflicting_open_position", "broker_state_reconciled",
+    "take_profit_valid", "news_clearance_passed", "no_conflicting_open_position", "broker_state_reconciled",
 )
 _REQUIRED_CLOSE_GATES = (
     "demo_account_verified", "account_permission_verified", "symbol_verified",
@@ -72,7 +72,8 @@ class DemoExecutionCoordinator:
             if not isinstance(record, dict):
                 return
             state = record.get("state")
-            if state in {"ORDER_PENDING", "BROKER_CONFIRMED", "POSITION_MONITORING"}:
+            if state in {"ORDER_PENDING", "BROKER_CONFIRMED", "POSITION_MONITORING",
+                          "CLOSE_PENDING", "PARTIAL_CLOSE_PENDING"}:
                 await self.journal.transition_intent(
                     intent_id, "RECONCILIATION_REQUIRED",
                     {"reason": "execution_outcome_requires_broker_reconciliation"},
@@ -87,10 +88,13 @@ class DemoExecutionCoordinator:
             return
 
     async def close_position(self, *, intent_id, position_id,
-                            idempotency_key, close_price, deviation):
+                            idempotency_key, close_price, deviation,
+                            execution_mode="manual"):
         """Close the full confirmed DEMO position and verify its absence in a fresh snapshot."""
         if self.enabled is not True:
             raise DemoExecutionBlocked("DEMO execution is disabled; no broker request was sent.")
+        if execution_mode not in {"manual", "automated", "ai"}:
+            raise ValueError("Close execution mode is invalid.")
         if (not isinstance(intent_id, str) or not _ID.fullmatch(intent_id)
                 or not isinstance(position_id, str)
                 or not re.fullmatch(r"[1-9][0-9]{0,19}", position_id)
@@ -104,6 +108,7 @@ class DemoExecutionCoordinator:
             raise DemoExecutionBlocked("Close preflight, transaction waiter and broker snapshot verifier are required.")
 
         submitted = False
+        state_reserved = False
         try:
             record = await self.journal.get_intent(intent_id)
             if not isinstance(record, dict) or record.get("state") != "POSITION_MONITORING":
@@ -122,7 +127,7 @@ class DemoExecutionCoordinator:
             close_intent = {
                 "action": "close_position", "instrument": "EURUSD",
                 "position_id": position_id, "price": price_text,
-                "deviation": deviation_text,
+                "deviation": deviation_text, "execution_mode": execution_mode,
             }
             evidence = await _resolve(self.preflight(dict(close_intent)))
             now_ms = time.time_ns() // 1_000_000
@@ -139,6 +144,24 @@ class DemoExecutionCoordinator:
                 uuid.uuid4().hex, intent_id, "PREFLIGHT_RESULT",
                 {"action": "close", "passed": True, "gates": evidence["gates"]},
             )
+            await self.journal.transition_intent(
+                intent_id, "CLOSE_PENDING",
+                {"action": "close", "position_id": position_id},
+            )
+            state_reserved = True
+            if execution_mode in {"automated", "ai"}:
+                control_reader = getattr(
+                    self.journal,
+                    "read_automation_state" if execution_mode == "automated" else "read_ai_state",
+                    None,
+                )
+                if not callable(control_reader):
+                    raise DemoExecutionBlocked("Persistent controller state cannot be rechecked before close submission.")
+                control_state = await _resolve(control_reader())
+                if (not isinstance(control_state, dict) or control_state.get("state") != "RUNNING"
+                        or control_state.get("execution_enabled") is not True
+                        or control_state.get("order_submission_enabled") is not True):
+                    raise DemoExecutionBlocked("The selected automatic controller stopped before close submission.")
             submitted = True
             ack = await self.trading_client.close_position(
                 position_id=position_id,
@@ -189,6 +212,7 @@ class DemoExecutionCoordinator:
                 raise DemoExecutionBlocked("Final broker snapshot lacks verified realized P&L for persistent risk recovery.")
             await self.journal.record_trade_outcome(position_id, closed_at_ms, realized_profit)
             await self.journal.transition_intent(intent_id, "CLOSED")
+            state_reserved = False
             return {
                 "intent_id": intent_id, "state": "CLOSED",
                 "position_id": position_id, "account_mode": "DEMO",
@@ -200,6 +224,14 @@ class DemoExecutionCoordinator:
                 raise DemoExecutionBlocked(
                     "Position close outcome is incomplete or uncertain; reconcile broker state before retrying."
                 ) from None
+            if state_reserved:
+                try:
+                    await self.journal.transition_intent(
+                        intent_id, "POSITION_MONITORING",
+                        {"reason": "close_failed_before_broker_submission"},
+                    )
+                except Exception:
+                    await self._mark_uncertain(intent_id)
             raise
 
 
@@ -223,6 +255,7 @@ class DemoExecutionCoordinator:
                 or not callable(getattr(self.trading_client, "close_position", None))):
             raise DemoExecutionBlocked("Partial-close preflight, transaction waiter and remaining-position verifier are required.")
         submitted = False
+        state_reserved = False
         try:
             record = await self.journal.get_intent(intent_id)
             if not isinstance(record, dict) or record.get("state") != "POSITION_MONITORING":
@@ -283,6 +316,11 @@ class DemoExecutionCoordinator:
                 uuid.uuid4().hex, intent_id, "PREFLIGHT_RESULT",
                 {"action": "partial_close", "passed": True, "gates": evidence["gates"]},
             )
+            await self.journal.transition_intent(
+                intent_id, "PARTIAL_CLOSE_PENDING",
+                {"action": "partial_close", "position_id": position_id},
+            )
+            state_reserved = True
             submitted = True
             ack = await self.trading_client.close_position(
                 position_id=position_id, volume=volume_text,
@@ -328,6 +366,11 @@ class DemoExecutionCoordinator:
                  "runner_target_2": _decimal_text(plan["take_profit_2"]),
                  "stop_loss_preserved": True, "runner_target_preserved": True},
             )
+            await self.journal.transition_intent(
+                intent_id, "POSITION_MONITORING",
+                {"reason": "partial_close_confirmed", "position_id": position_id},
+            )
+            state_reserved = False
             return {"intent_id": intent_id, "state": "POSITION_MONITORING",
                     "position_id": position_id, "closed_volume": volume_text,
                     "remaining_volume": format(remaining_volume, "f"),
@@ -339,18 +382,29 @@ class DemoExecutionCoordinator:
                 raise DemoExecutionBlocked(
                     "Partial-close outcome is uncertain; broker reconciliation is required before any retry."
                 ) from None
+            if state_reserved:
+                try:
+                    await self.journal.transition_intent(
+                        intent_id, "POSITION_MONITORING",
+                        {"reason": "partial_close_failed_before_broker_submission"},
+                    )
+                except Exception:
+                    await self._mark_uncertain(intent_id)
             raise
 
     async def open_position(self, *, intent_id, idempotency_key, plan,
-                            requested_volume, entry_price, deviation):
+                            requested_volume, entry_price, deviation,
+                            execution_mode="automated"):
         if self.enabled is not True:
             raise DemoExecutionBlocked("DEMO execution is disabled; no broker request was sent.")
         if not isinstance(intent_id, str) or not _ID.fullmatch(intent_id):
             raise ValueError("Execution intent ID is invalid.")
         if not isinstance(idempotency_key, str) or not _ID.fullmatch(idempotency_key):
             raise ValueError("Execution idempotency key is invalid.")
+        if execution_mode not in {"automated", "manual", "ai"}:
+            raise DemoExecutionBlocked("Execution mode is not supported.")
         if not isinstance(plan, dict) or plan.get("allowed") is not True:
-            raise DemoExecutionBlocked("A fully approved strategy plan is required.")
+            raise DemoExecutionBlocked("A fully approved execution plan is required.")
         if plan.get("symbol") != "EURUSD" or plan.get("account_mode") != "DEMO":
             raise DemoExecutionBlocked("Only EURUSD DEMO plans are permitted.")
         if "take_profit_1" not in plan or "take_profit_2" not in plan:
@@ -396,9 +450,13 @@ class DemoExecutionCoordinator:
             "stop_loss_price": stop_text,
             "take_profit_price": target_text,
             "take_profit_1": target_1_text,
+            "execution_mode": execution_mode,
         }
+        if execution_mode != "automated":
+            intent["execution_plan"] = dict(plan)
         submitted = False
         journal_created = False
+        reservation_created = False
         try:
             evidence = await _resolve(self.preflight(dict(intent)))
             now_ms = time.time_ns() // 1_000_000
@@ -413,9 +471,36 @@ class DemoExecutionCoordinator:
                     "Independent preflight is missing, stale, untrusted or failed a required gate."
                 )
 
+            reserve_slot = getattr(self.journal, "reserve_open_slot", None)
+            release_slot = getattr(self.journal, "release_open_slot", None)
+            if not callable(reserve_slot) or not callable(release_slot):
+                raise DemoExecutionBlocked("Atomic Durable Object position reservation is unavailable.")
+            open_count = evidence.get("open_eurusd_positions")
+            if not isinstance(open_count, int) or isinstance(open_count, bool) or open_count < 0:
+                raise DemoExecutionBlocked("Fresh broker open-position count is missing.")
+            reservation = await _resolve(reserve_slot(intent_id, open_count, 2))
+            if not isinstance(reservation, dict) or reservation.get("reserved") is not True:
+                raise DemoExecutionBlocked("The maximum of two open EURUSD DEMO positions is already reserved or occupied.")
+            reservation_created = True
+
+            if execution_mode in {"automated", "ai"}:
+                control_reader = getattr(
+                    self.journal,
+                    "read_automation_state" if execution_mode == "automated" else "read_ai_state",
+                    None,
+                )
+                if not callable(control_reader):
+                    raise DemoExecutionBlocked("Persistent controller state cannot be rechecked before broker submission.")
+                control_state = await _resolve(control_reader())
+                if (not isinstance(control_state, dict) or control_state.get("state") != "RUNNING"
+                        or control_state.get("execution_enabled") is not True
+                        or control_state.get("order_submission_enabled") is not True):
+                    raise DemoExecutionBlocked("The selected automatic controller stopped before broker submission.")
+
             created = await self.journal.create_intent(
                 intent_id, "EURUSD", "DEMO", idempotency_key,
-                {"intent": intent, "plan": plan, "strategy": plan.get("strategy", "approved-plan")},
+                {"intent": intent, "plan": plan, "strategy": plan.get("strategy", "approved-plan"),
+                 "execution_mode": execution_mode},
             )
             if (not isinstance(created, dict) or created.get("intent_id") != intent_id
                     or created.get("created") is not True):
@@ -461,6 +546,8 @@ class DemoExecutionCoordinator:
                 fill["position_id"], time.time_ns() // 1_000_000,
                 fill["filled_volume"],
             )
+            await _resolve(self.journal.release_open_slot(intent_id))
+            reservation_created = False
             await self.journal.transition_intent(
                 intent_id, "BROKER_CONFIRMED",
                 {
@@ -515,12 +602,26 @@ class DemoExecutionCoordinator:
                 "position_id": fill["position_id"], "filled_volume": fill["filled_volume"],
                 "broker_operation_id": fill["operation_id"],
                 "account_mode": "DEMO", "live_trading": False,
+                "execution_mode": execution_mode,
             }
         except Exception:
-            if journal_created:
-                await self._mark_uncertain(intent_id)
             if submitted:
+                mark_uncertain = getattr(self.journal, "mark_open_slot_uncertain", None)
+                if reservation_created and callable(mark_uncertain):
+                    try:
+                        await _resolve(mark_uncertain(intent_id))
+                    except Exception:
+                        pass
+                if journal_created:
+                    await self._mark_uncertain(intent_id)
                 raise DemoExecutionBlocked(
                     "DEMO order outcome is uncertain or incomplete; broker reconciliation is required before any retry."
                 ) from None
+            if reservation_created:
+                try:
+                    await _resolve(self.journal.release_open_slot(intent_id))
+                except Exception:
+                    pass
+            if journal_created:
+                await self._mark_uncertain(intent_id)
             raise

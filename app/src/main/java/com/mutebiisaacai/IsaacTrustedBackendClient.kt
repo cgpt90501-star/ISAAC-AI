@@ -27,9 +27,11 @@ import java.util.concurrent.TimeUnit
 class IsaacTrustedBackendClient(
     baseUrl: String = DEFAULT_BASE_URL,
     private val bearerToken: String,
+    executionBaseUrl: String = DEFAULT_EXECUTION_BASE_URL,
     private val http: OkHttpClient = defaultHttpClient()
 ) {
     private val root: HttpUrl = requireSecureBackendUrl(baseUrl)
+    private val executionRoot: HttpUrl = requireSecureBackendUrl(executionBaseUrl)
 
     init {
         require(bearerToken.length in 32..512 && bearerToken.none(Char::isWhitespace)) {
@@ -83,6 +85,9 @@ class IsaacTrustedBackendClient(
             eurusdInstrumentReady = json.optBoolean("eurusd_instrument_ready", false),
             signedTickReady = json.optBoolean("signed_tick_probe_ready", false),
             strategyContextReady = json.optBoolean("strategy_context_ready", false),
+            newsClearanceReady = json.optBoolean("news_clearance_ready", false),
+            currentBid = json.optDouble("signed_bid", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
+            currentAsk = json.optDouble("signed_ask", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
             h1Structure = context?.optString("h1_structure")?.takeIf { it.isNotBlank() },
             rsi14M15 = rsi,
             macdHistogramM15 = macd,
@@ -113,7 +118,7 @@ class IsaacTrustedBackendClient(
 
     /** Read persistent operator intent; this never authorizes broker execution. */
     suspend fun readAutomationControl(): AutomationControlState = withContext(Dispatchers.IO) {
-        parseAutomationControlState(get("v1/automation/control"))
+        parseAutomationControlState(getExecution("v1/automation/control"))
     }
 
     /** Persist an explicit operator action and verify the exact DEMO-only state returned. */
@@ -137,6 +142,7 @@ class IsaacTrustedBackendClient(
         val state = json.optString("state", "UNKNOWN")
         val execution = json.optBoolean("execution_enabled", false)
         val submissions = json.optBoolean("order_submission_enabled", false)
+        val demoAuthorized = json.optBoolean("demo_execution_authorized", false)
         require(json.optString("account_mode") == "DEMO_ONLY") {
             "Automation controller did not confirm DEMO-only account mode."
         }
@@ -149,6 +155,9 @@ class IsaacTrustedBackendClient(
         require(execution == (state == "RUNNING") && submissions == (state == "RUNNING")) {
             "Automation controller state and execution permissions do not match."
         }
+        require(state != "RUNNING" || demoAuthorized) {
+            "Trusted backend has not confirmed DEMO execution authorization."
+        }
         if (expectedState != null) require(state == expectedState) {
             "Automation controller did not confirm the requested $expectedState state."
         }
@@ -158,7 +167,61 @@ class IsaacTrustedBackendClient(
             executionEnabled = execution,
             orderSubmissionEnabled = submissions,
             source = json.optString("source"),
-            accountMode = json.optString("account_mode")
+            accountMode = json.optString("account_mode"),
+            demoExecutionAuthorized = demoAuthorized
+        )
+    }
+
+    suspend fun readAiTradingControl(): AutomationControlState = withContext(Dispatchers.IO) {
+        parseAiTradingControlState(getExecution("v1/ai/control"))
+    }
+
+    suspend fun setAiTradingControl(action: String): AutomationControlState = withContext(Dispatchers.IO) {
+        require(action == "start" || action == "pause" || action == "stop") {
+            "Unsupported AI trading control action."
+        }
+        val expected = when (action) {
+            "start" -> "RUNNING"
+            "pause" -> "PAUSED"
+            else -> "STOPPED"
+        }
+        parseAiTradingControlState(
+            postJson("v1/ai/control", JSONObject().put("action", action)),
+            expectedState = expected
+        )
+    }
+
+    internal fun parseAiTradingControlState(
+        json: JSONObject,
+        expectedState: String? = null
+    ): AutomationControlState {
+        val state = json.optString("state", "UNKNOWN")
+        val execution = json.optBoolean("execution_enabled", false)
+        val submissions = json.optBoolean("order_submission_enabled", false)
+        val demoAuthorized = json.optBoolean("demo_execution_authorized", false)
+        require(json.optString("account_mode") == "DEMO_ONLY") {
+            "AI controller did not confirm DEMO-only account mode."
+        }
+        require(json.optString("source") == "ISAAC_PERSISTENT_DEMO_AI_CONTROLLER") {
+            "AI controller identity could not be verified."
+        }
+        require(state in setOf("RUNNING", "PAUSED", "STOPPED")) {
+            "AI controller returned an unknown state."
+        }
+        require(execution == (state == "RUNNING") && submissions == (state == "RUNNING")) {
+            "AI controller state and execution permissions do not match."
+        }
+        require(state != "RUNNING" || demoAuthorized) {
+            "Trusted backend has not confirmed DEMO execution authorization for AI."
+        }
+        if (expectedState != null) require(state == expectedState) {
+            "AI controller did not confirm the requested $expectedState state."
+        }
+        return AutomationControlState(
+            state = state, revision = json.optInt("revision", 0),
+            executionEnabled = execution, orderSubmissionEnabled = submissions,
+            source = json.optString("source"), accountMode = json.optString("account_mode"),
+            demoExecutionAuthorized = demoAuthorized
         )
     }
 
@@ -187,8 +250,91 @@ class IsaacTrustedBackendClient(
             put("requested_volume", request.requestedVolume)
             put("entry_price", request.entryPrice)
             put("deviation", request.deviation)
+            put("execution_mode", request.executionMode)
+            put("operator_confirmed_demo", operatorConfirmedDemo)
         }
         postJson("v1/demo/positions/open", payload)
+    }
+
+    suspend fun readRiskState(proposedVolume: String = "0.01"): DemoRiskSnapshot = withContext(Dispatchers.IO) {
+        require(Regex("""(?:0|[1-9][0-9]*)(?:\.[0-9]+)?""").matches(proposedVolume) &&
+            proposedVolume.length <= 16 && proposedVolume.toDoubleOrNull()?.let { it > 0.0 } == true) {
+            "Risk preview lot size is invalid."
+        }
+        parseRiskState(getExecution("v1/risk/state?proposed_volume=$proposedVolume"))
+    }
+
+    fun parseRiskState(json: JSONObject): DemoRiskSnapshot {
+        val risk = json.optJSONObject("risk_state")
+            ?: throw IllegalStateException("Trusted DEMO risk state is missing.")
+        require(json.optString("source") == "ISAAC_TRUSTED_DEMO_RISK_SNAPSHOT" &&
+            json.optString("account_mode") == "DEMO_ONLY" &&
+            json.optBoolean("demo_account_verified") &&
+            json.optBoolean("read_only")) {
+            "Trusted DEMO risk snapshot could not be verified."
+        }
+        val reasons = buildList {
+            val array = risk.optJSONArray("reasons")
+            if (array != null) for (index in 0 until array.length()) {
+                array.optString(index).takeIf { it.isNotBlank() }?.let(::add)
+            }
+            risk.optString("reason").takeIf { it.isNotBlank() && it != "null" }?.let(::add)
+        }
+        return DemoRiskSnapshot(
+            accountMode = json.optString("account_mode"),
+            demoAccountVerified = json.optBoolean("demo_account_verified"),
+            balance = json.optString("balance").toDoubleOrNull(),
+            equity = json.optString("equity").toDoubleOrNull(),
+            freeMargin = json.optString("free_margin").toDoubleOrNull(),
+            dailyLossPct = risk.optDouble("daily_loss_pct", Double.NaN).takeIf { it.isFinite() },
+            dailyProfitPct = risk.optDouble("daily_profit_pct", Double.NaN).takeIf { it.isFinite() },
+            weeklyLossPct = risk.optDouble("weekly_loss_pct", Double.NaN).takeIf { it.isFinite() },
+            drawdownPct = risk.optDouble("drawdown_pct", Double.NaN).takeIf { it.isFinite() },
+            tradesToday = risk.optInt("trades_today", 0),
+            dailyLosses = risk.optInt("daily_losses", 0),
+            consecutiveLosses = risk.optInt("consecutive_losses", 0),
+            openPositions = risk.optInt("open_positions", json.optInt("open_eurusd_positions", 0)),
+            maxOpenPositions = json.optInt("max_open_positions", 2),
+            riskPercent = risk.optDouble("risk_pct", 1.0),
+            baselineOrderAllowed = risk.optBoolean("allowed", false),
+            blockers = reasons,
+            checkedAtMs = json.optLong("checked_at_ms", 0L)
+        )
+    }
+
+    suspend fun readManagedDemoPositions(): JSONObject = withContext(Dispatchers.IO) {
+        val json = getExecution("v1/demo/positions/managed")
+        require(json.optString("source") == "ISAAC_DURABLE_DEMO_POSITION_JOURNAL" &&
+            json.optString("account_mode") == "DEMO_ONLY" &&
+            !json.optBoolean("order_execution_enabled", true) &&
+            json.optJSONArray("positions") != null) {
+            "Managed DEMO position ownership could not be verified."
+        }
+        json
+    }
+
+    suspend fun closeDemoPosition(
+        intentId: String,
+        positionId: String,
+        idempotencyKey: String,
+        closePrice: String,
+        deviation: String = "20"
+    ): JSONObject = withContext(Dispatchers.IO) {
+        require(intentId.isNotBlank() && positionId.matches(Regex("[1-9][0-9]{0,19}")) &&
+            idempotencyKey.isNotBlank()) { "Managed DEMO close identity is invalid." }
+        require(closePrice.toBigDecimalOrNull()?.let { it > java.math.BigDecimal.ZERO } == true) {
+            "Close price is invalid."
+        }
+        require(deviation.toIntOrNull()?.let { it in 0..1000 } == true) {
+            "Close deviation is invalid."
+        }
+        postJson("v1/demo/positions/close", JSONObject().apply {
+            put("intent_id", intentId)
+            put("position_id", positionId)
+            put("idempotency_key", idempotencyKey)
+            put("close_price", closePrice)
+            put("deviation", deviation)
+        })
     }
 
     /** Read the broker's bounded signed seven-day EURUSD deal history. */
@@ -277,7 +423,7 @@ class IsaacTrustedBackendClient(
 
 
     private fun postJson(path: String, payload: JSONObject): JSONObject {
-        val url = root.newBuilder().addPathSegments(path).build()
+        val url = executionRoot.newBuilder().addPathSegments(path).build()
         val request = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $bearerToken")
@@ -298,8 +444,14 @@ class IsaacTrustedBackendClient(
         }
     }
 
-    private fun get(path: String, query: Map<String, String> = emptyMap()): JSONObject {
-        val builder = root.newBuilder()
+    private fun get(path: String, query: Map<String, String> = emptyMap()): JSONObject =
+        getFrom(root, path, query)
+
+    private fun getExecution(path: String): JSONObject =
+        getFrom(executionRoot, path, emptyMap())
+
+    private fun getFrom(base: HttpUrl, path: String, query: Map<String, String>): JSONObject {
+        val builder = base.newBuilder()
             .addPathSegments(path)
         query.forEach { (key, value) -> builder.addQueryParameter(key, value) }
         val request = Request.Builder()
@@ -326,6 +478,9 @@ class IsaacTrustedBackendClient(
 
     companion object {
         const val DEFAULT_BASE_URL = "https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/"
+        // Order submission and persistent automation controls stay on the original
+        // trusted backend. The diagnostics Worker remains read-only and separate.
+        const val DEFAULT_EXECUTION_BASE_URL = "https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/"
         val ALLOWED_TIMEFRAMES = setOf("M5", "M15", "H1", "H4")
 
         internal fun requireSecureBackendUrl(value: String): HttpUrl {
@@ -389,7 +544,8 @@ data class DemoPositionRequest(
     val plan: JSONObject,
     val requestedVolume: String,
     val entryPrice: String,
-    val deviation: String
+    val deviation: String,
+    val executionMode: String = "manual"
 )
 
 data class AutomationControlState(
@@ -398,7 +554,8 @@ data class AutomationControlState(
     val executionEnabled: Boolean,
     val orderSubmissionEnabled: Boolean,
     val source: String,
-    val accountMode: String
+    val accountMode: String,
+    val demoExecutionAuthorized: Boolean
 )
 
 data class AutomationDiagnostics(
@@ -408,6 +565,9 @@ data class AutomationDiagnostics(
     val eurusdInstrumentReady: Boolean,
     val signedTickReady: Boolean,
     val strategyContextReady: Boolean,
+    val newsClearanceReady: Boolean,
+    val currentBid: Double?,
+    val currentAsk: Double?,
     val h1Structure: String?,
     val rsi14M15: Double?,
     val macdHistogramM15: Double?,
@@ -433,6 +593,27 @@ data class AutomationDiagnostics(
     val automatedTradingEnabled: Boolean,
     val blockers: List<String>,
     val source: String
+)
+
+data class DemoRiskSnapshot(
+    val accountMode: String,
+    val demoAccountVerified: Boolean,
+    val balance: Double?,
+    val equity: Double?,
+    val freeMargin: Double?,
+    val dailyLossPct: Double?,
+    val dailyProfitPct: Double?,
+    val weeklyLossPct: Double?,
+    val drawdownPct: Double?,
+    val tradesToday: Int,
+    val dailyLosses: Int,
+    val consecutiveLosses: Int,
+    val openPositions: Int,
+    val maxOpenPositions: Int,
+    val riskPercent: Double,
+    val baselineOrderAllowed: Boolean,
+    val blockers: List<String>,
+    val checkedAtMs: Long
 )
 
 data class BackendStatus(

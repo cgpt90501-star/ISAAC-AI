@@ -15,6 +15,10 @@ _POSITIVE_DECIMAL = re.compile(r"^[+]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$")
 _CLOSE_GATES = ("demo_account_verified", "account_permission_verified", "symbol_verified",
                 "market_data_fresh", "price_within_slippage", "broker_state_reconciled",
                 "position_verified")
+_PARTIAL_CLOSE_GATES = (
+    *_CLOSE_GATES, "partial_target_reached", "partial_volume_valid",
+    "runner_protection_verified",
+)
 _EVENT_TYPES = {
     "ORDER_INTENT", "PREFLIGHT_RESULT", "BROKER_ACK", "BROKER_FILL",
     "PROTECTION_CONFIRMED", "POSITION_SNAPSHOT", "CLOSE_CONFIRMED", "PARTIAL_CLOSE_CONFIRMED",
@@ -151,6 +155,65 @@ class IsaacExecutionJournal(DurableObject):
                 last_error TEXT
             )
         """)
+        self.sql.exec("""
+            CREATE TABLE IF NOT EXISTS execution_reservations (
+                intent_id TEXT PRIMARY KEY,
+                state TEXT NOT NULL CHECK(state IN ('RESERVED', 'RECONCILIATION_REQUIRED')),
+                broker_open_positions INTEGER NOT NULL CHECK(broker_open_positions >= 0),
+                reservation_nonce TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL
+            )
+        """)
+    async def reserve_open_slot(self, intent_id: str, broker_open_positions: int,
+                                max_positions: int = 2):
+        """Atomically reserve one of the two permitted EURUSD open-position slots."""
+        if not isinstance(intent_id, str) or not _IDENTIFIER.fullmatch(intent_id):
+            raise ValueError("Execution reservation intent ID is invalid.")
+        if (not isinstance(broker_open_positions, int) or isinstance(broker_open_positions, bool)
+                or broker_open_positions < 0 or not isinstance(max_positions, int)
+                or isinstance(max_positions, bool) or max_positions != 2):
+            raise ValueError("Only the fixed two-position EURUSD capacity is supported.")
+        now = time.time_ns() // 1_000_000
+        nonce = uuid.uuid4().hex
+        self.sql.exec(
+            """INSERT INTO execution_reservations
+               (intent_id, state, broker_open_positions, reservation_nonce, created_at_ms)
+               SELECT ?, 'RESERVED', ?, ?, ?
+               WHERE MAX(?, (SELECT COUNT(*) FROM risk_trade_ledger WHERE status = 'OPEN'))
+                     + (SELECT COUNT(*) FROM execution_reservations
+                        WHERE state IN ('RESERVED', 'RECONCILIATION_REQUIRED')) < ?
+               ON CONFLICT(intent_id) DO NOTHING""",
+            intent_id, broker_open_positions, nonce, now, broker_open_positions, max_positions,
+        )
+        rows = self.sql.exec(
+            "SELECT state, reservation_nonce FROM execution_reservations WHERE intent_id = ?", intent_id,
+        ).toArray()
+        if not rows or rows[0].state != "RESERVED" or rows[0].reservation_nonce != nonce:
+            return {"reserved": False, "reason": "open_position_capacity_or_duplicate_reservation"}
+        return {"reserved": True, "intent_id": intent_id, "reserved_at_ms": now,
+                "broker_open_positions": broker_open_positions, "max_positions": max_positions}
+
+    async def release_open_slot(self, intent_id: str):
+        """Release a reservation after a known pre-submit failure or confirmed fill."""
+        if not isinstance(intent_id, str) or not _IDENTIFIER.fullmatch(intent_id):
+            raise ValueError("Execution reservation intent ID is invalid.")
+        result = self.sql.exec(
+            "DELETE FROM execution_reservations WHERE intent_id = ? AND state = 'RESERVED'",
+            intent_id,
+        )
+        return {"released": result.rowsWritten == 1, "intent_id": intent_id}
+
+    async def mark_open_slot_uncertain(self, intent_id: str):
+        """Keep an uncertain submitted order occupying capacity until reconciliation."""
+        if not isinstance(intent_id, str) or not _IDENTIFIER.fullmatch(intent_id):
+            raise ValueError("Execution reservation intent ID is invalid.")
+        result = self.sql.exec(
+            """UPDATE execution_reservations SET state = 'RECONCILIATION_REQUIRED'
+               WHERE intent_id = ? AND state = 'RESERVED'""",
+            intent_id,
+        )
+        return {"marked": result.rowsWritten == 1, "intent_id": intent_id}
+
     async def schedule_position_monitoring(self, intent_id: str, position_id: str,
                                            interval_ms: int = 5000):
         """Persist a position watch and ensure a Durable Object alarm survives restarts."""
@@ -235,21 +298,30 @@ class IsaacExecutionJournal(DurableObject):
                WHERE state = 'ACTIVE' AND next_check_ms <= ? ORDER BY next_check_ms""",
             now,
         ).toArray()
-        if not tasks and not controller_running:
+        try:
+            from backend.automation_control import read_ai_state
+            ai_state = await read_ai_state(self)
+            ai_running = ai_state.get("state") == "RUNNING"
+        except Exception:
+            ai_running = False
+        if not tasks and not controller_running and not ai_running:
             upcoming = self.sql.exec(
                 "SELECT MIN(next_check_ms) AS next_ms FROM position_monitor_tasks WHERE state = 'ACTIVE'"
             ).one()
             if upcoming.next_ms is not None:
                 self.ctx.storage.setAlarm(upcoming.next_ms)
             return
-        if not tasks and controller_running:
-            await self._run_automation_controller_tick(now)
+        if not tasks and (controller_running or ai_running):
+            if controller_running:
+                await self._run_automation_controller_tick(now)
+            if ai_running:
+                await self._run_ai_controller_tick(now)
             self.ctx.storage.setAlarm(now + 30_000)
             return
         try:
             names = ("ISAAC_DIAGNOSTIC_TOKEN", "ISAAC_BACKEND_BEARER_TOKEN", "EXN_API_KEY", "EXN_PRIVATE_KEY",
                      "EXN_ACCOUNT_ID", "EXN_DEMO_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL",
-                     "ISAAC_DEMO_EXECUTION_ENABLED")
+                     "ISAAC_DEMO_EXECUTION_ENABLED", "GROQ_KEY")
             values = {}
             for name in names:
                 value = getattr(self._isaac_env, name, None)
@@ -287,6 +359,13 @@ class IsaacExecutionJournal(DurableObject):
             execution_authorized = values.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
             for task in tasks:
                 intent_record = await self.get_intent(task.intent_id)
+                if isinstance(intent_record, dict) and intent_record.get("state") in {"CLOSE_PENDING", "PARTIAL_CLOSE_PENDING"}:
+                    self.sql.exec(
+                        "UPDATE position_monitor_tasks SET next_check_ms = ?, last_check_ms = ? WHERE intent_id = ?",
+                        now + 30_000, now, task.intent_id,
+                    )
+                    next_alarm = now + 30_000 if next_alarm is None else min(next_alarm, now + 30_000)
+                    continue
                 if not isinstance(intent_record, dict) or intent_record.get("state") != "POSITION_MONITORING":
                     task_state = "STOPPED" if isinstance(intent_record, dict) and intent_record.get("state") == "CLOSED" else "RECONCILIATION_REQUIRED"
                     self.sql.exec(
@@ -490,11 +569,13 @@ class IsaacExecutionJournal(DurableObject):
             )
         if controller_running:
             await self._run_automation_controller_tick(now)
+        if ai_running:
+            await self._run_ai_controller_tick(now)
         upcoming = self.sql.exec(
             "SELECT MIN(next_check_ms) AS next_ms FROM position_monitor_tasks WHERE state = 'ACTIVE'"
         ).one()
         next_alarm = upcoming.next_ms
-        if controller_running:
+        if controller_running or ai_running:
             scan_due = now + 30_000
             next_alarm = scan_due if next_alarm is None else min(next_alarm, scan_due)
         if next_alarm is not None:
@@ -534,6 +615,43 @@ class IsaacExecutionJournal(DurableObject):
             }
         await self.ctx.storage.put("isaac_automation_heartbeat_v1", heartbeat)
 
+    async def _run_ai_controller_tick(self, now_ms: int):
+        """Run one independent AI decision cycle and persist a non-secret heartbeat."""
+        try:
+            from backend.automation_control import read_ai_state, write_ai_state
+            from backend.ai_trading_controller import run_ai_trading_tick
+            state = await read_ai_state(self)
+            if state.get("state") != "RUNNING":
+                return
+            previous = await self.ctx.storage.get("isaac_ai_heartbeat_v1")
+            previous_at = previous.get("checked_at_ms") if isinstance(previous, dict) else None
+            if (isinstance(previous_at, int) and not isinstance(previous_at, bool)
+                    and 0 <= now_ms - previous_at < 30_000):
+                return
+            env_flag = getattr(self._isaac_env, "ISAAC_DEMO_EXECUTION_ENABLED", None)
+            if env_flag is None and isinstance(self._isaac_env, dict):
+                env_flag = self._isaac_env.get("ISAAC_DEMO_EXECUTION_ENABLED")
+            api_key = getattr(self._isaac_env, "GROQ_KEY", None)
+            if api_key is None and isinstance(self._isaac_env, dict):
+                api_key = self._isaac_env.get("GROQ_KEY")
+            if str(env_flag) != "true" or not isinstance(api_key, str) or len(api_key) < 20:
+                await write_ai_state(self, "pause", execution_authorized=False)
+                result = {"state": "LOCKED", "reason": "DEMO authorization or server-side AI provider is unavailable."}
+            else:
+                result = await run_ai_trading_tick(self._isaac_env, self)
+            heartbeat = {
+                "checked_at_ms": now_ms,
+                "state": result.get("state", "UNKNOWN") if isinstance(result, dict) else "UNKNOWN",
+                "reason": result.get("reason", "")[:240] if isinstance(result, dict) else "",
+            }
+        except Exception as error:
+            heartbeat = {
+                "checked_at_ms": now_ms,
+                "state": "ERROR",
+                "reason": type(error).__name__,
+            }
+        await self.ctx.storage.put("isaac_ai_heartbeat_v1", heartbeat)
+
     async def health(self):
         row = self.sql.exec("SELECT 1 AS ready").one()
         return {"ready": row.ready == 1, "storage": "SQLITE", "mode": "DEMO_ONLY"}
@@ -552,6 +670,18 @@ class IsaacExecutionJournal(DurableObject):
 
     async def read_automation_heartbeat(self):
         value = await self.ctx.storage.get("isaac_automation_heartbeat_v1")
+        return value if isinstance(value, dict) else None
+
+    async def read_ai_state(self):
+        from backend.automation_control import read_ai_state
+        return await read_ai_state(self)
+
+    async def write_ai_state(self, action: str, *, execution_authorized=False):
+        from backend.automation_control import write_ai_state
+        return await write_ai_state(self, action, execution_authorized=execution_authorized)
+
+    async def read_ai_heartbeat(self):
+        value = await self.ctx.storage.get("isaac_ai_heartbeat_v1")
         return value if isinstance(value, dict) else None
 
     async def create_intent(self, intent_id: str, symbol: str, account_mode: str,
@@ -600,7 +730,9 @@ class IsaacExecutionJournal(DurableObject):
             "PREFLIGHT": {"ORDER_PENDING", "OBSERVING", "SAFE_PAUSE"},
             "ORDER_PENDING": {"BROKER_CONFIRMED", "RECONCILIATION_REQUIRED", "SAFE_PAUSE"},
             "BROKER_CONFIRMED": {"POSITION_MONITORING", "RECONCILIATION_REQUIRED", "SAFE_PAUSE"},
-            "POSITION_MONITORING": {"CLOSED", "RECONCILIATION_REQUIRED", "SAFE_PAUSE"},
+            "POSITION_MONITORING": {"CLOSE_PENDING", "PARTIAL_CLOSE_PENDING", "CLOSED", "RECONCILIATION_REQUIRED", "SAFE_PAUSE"},
+            "CLOSE_PENDING": {"CLOSED", "RECONCILIATION_REQUIRED", "POSITION_MONITORING"},
+            "PARTIAL_CLOSE_PENDING": {"POSITION_MONITORING", "RECONCILIATION_REQUIRED"},
             "RECONCILIATION_REQUIRED": {"SAFE_PAUSE", "DISABLED"},
             "SAFE_PAUSE": {"DISABLED", "RECONCILIATION_REQUIRED"},
             "CLOSED": {"OBSERVING", "DISABLED"},
@@ -626,6 +758,29 @@ class IsaacExecutionJournal(DurableObject):
         for event in events:
             recorded.setdefault(event.event_type, []).append(json.loads(event.payload_json))
 
+        if target_state in {"CLOSE_PENDING", "PARTIAL_CLOSE_PENDING"}:
+            action = "close" if target_state == "CLOSE_PENDING" else "partial_close"
+            position_id = proof.get("position_id")
+            fills = recorded.get("BROKER_FILL", [])
+            matching_fill = any(
+                item.get("confirmed") is True and item.get("position_id") == position_id
+                for item in fills
+            )
+            if action == "close":
+                required_close_gates = _CLOSE_GATES
+            else:
+                required_close_gates = _PARTIAL_CLOSE_GATES
+            close_preflight = any(
+                item.get("action") == action and item.get("passed") is True
+                and isinstance(item.get("gates"), dict)
+                and all(item["gates"].get(name) is True for name in required_close_gates)
+                for item in recorded.get("PREFLIGHT_RESULT", [])
+            )
+            if (not isinstance(position_id, str) or not _IDENTIFIER.fullmatch(position_id)
+                    or not matching_fill or not close_preflight):
+                raise ValueError("A matching confirmed position and passing close preflight are required before close submission.")
+            if target_state == "PARTIAL_CLOSE_PENDING" and recorded.get("PARTIAL_CLOSE_CONFIRMED"):
+                raise ValueError("The single permitted 1:2 partial close has already been completed.")
         if target_state == "ORDER_PENDING":
             gates = proof.get("gates")
             required = (
@@ -633,7 +788,8 @@ class IsaacExecutionJournal(DurableObject):
                 "market_data_fresh", "strategy_signal_valid", "session_allowed",
                 "spread_within_limit", "price_within_slippage", "risk_limits_passed", "no_martingale",
                 "volume_matches_broker_step", "margin_sufficient", "stop_loss_valid",
-                "take_profit_valid", "no_conflicting_open_position", "broker_state_reconciled",
+                "take_profit_valid", "news_clearance_passed",
+                "no_conflicting_open_position", "broker_state_reconciled",
             )
             if (not isinstance(gates, dict)
                     or any(gates.get(name) is not True for name in required)
@@ -696,6 +852,16 @@ class IsaacExecutionJournal(DurableObject):
                 raise ValueError(
                     "Broker-confirmed SL and TP must match the filled position and include order IDs and prices."
                 )
+            if current == "PARTIAL_CLOSE_PENDING":
+                partials = recorded.get("PARTIAL_CLOSE_CONFIRMED", [])
+                if not any(item.get("position_id") in fill_position_ids
+                           and item.get("stop_loss_preserved") is True
+                           and item.get("runner_target_preserved") is True
+                           for item in partials):
+                    raise ValueError("A broker-confirmed partial close and preserved runner are required before resuming monitoring.")
+            if current == "CLOSE_PENDING":
+                if any(item.get("action") == "close" for item in recorded.get("BROKER_ACK", [])):
+                    raise ValueError("A submitted close cannot return to monitoring without broker reconciliation.")
         if target_state == "CLOSED":
             close_preflight = any(
                 item.get("action") == "close" and item.get("passed") is True
@@ -1051,6 +1217,35 @@ class IsaacExecutionJournal(DurableObject):
             "open_positions": open_positions, "reasons": reasons,
             "balance": row.balance, "equity": row.equity,
         }
+
+    async def list_managed_positions(self):
+        """Return only broker-confirmed monitored positions with their internal mode labels."""
+        rows = self.sql.exec(
+            """SELECT intent_id, position_id FROM position_monitor_tasks
+               WHERE state = 'ACTIVE' ORDER BY next_check_ms"""
+        ).toArray()
+        managed = []
+        for row in rows:
+            record = await self.get_intent(row.intent_id)
+            if not isinstance(record, dict) or record.get("state") != "POSITION_MONITORING":
+                continue
+            metadata = record.get("metadata") if isinstance(record.get("metadata"), dict) else {}
+            fills = [
+                event.get("payload", {}) for event in record.get("events", [])
+                if isinstance(event, dict) and event.get("event_type") == "BROKER_FILL"
+            ]
+            if not any(fill.get("confirmed") is True and str(fill.get("position_id")) == str(row.position_id)
+                       for fill in fills):
+                continue
+            managed.append({
+                "intent_id": row.intent_id, "position_id": row.position_id,
+                "symbol": "EURUSD", "account_mode": "DEMO_ONLY",
+                "execution_mode": metadata.get("execution_mode", "automated"),
+                "state": "POSITION_MONITORING",
+            })
+        return {"positions": managed, "count": len(managed),
+                "source": "ISAAC_DURABLE_DEMO_POSITION_JOURNAL",
+                "account_mode": "DEMO_ONLY", "order_execution_enabled": False}
 
     async def get_intent(self, intent_id: str):
         rows = self.sql.exec(

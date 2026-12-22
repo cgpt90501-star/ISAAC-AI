@@ -49,15 +49,17 @@ class TradingDisplayInteractionTest {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-monitor-start").performClick()
         composeRule.onNodeWithTag("isaac-robot-status").performScrollTo()
-        composeRule.onNodeWithText("Connect and verify the DEMO system first").assertIsDisplayed()
+        composeRule.onNodeWithText("Connect Everything and verify trusted DEMO authorization first").assertIsDisplayed()
     }
 
     @Test
     fun mainTradingControlsAreConnectAndOneStartStopButton() {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-monitor-start").assertIsDisplayed()
+        composeRule.onNodeWithText("START AUTOMATIC", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("AI: OFF").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
-        composeRule.onNodeWithText("CONNECT SYSTEM").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("CONNECT EVERYTHING").performScrollTo().assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("START REQUEST").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("PAUSE").fetchSemanticsNodes().isEmpty())
     }

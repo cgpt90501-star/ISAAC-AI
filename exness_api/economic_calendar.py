@@ -105,12 +105,14 @@ def validate_calendar_clearance(payload, *, now_ms, expected_source,
             "checked_at_ms": fetched, "coverage_start_ms": coverage_start,
             "coverage_end_ms": coverage_end, "relevant_event_count": relevant,
             "blocking_events": blocked,
+            "fetched_at_ms": fetched, "events": events,
         }
     return {
         "status": "clear", "source": expected_source,
         "checked_at_ms": fetched, "coverage_start_ms": coverage_start,
         "coverage_end_ms": coverage_end, "relevant_event_count": relevant,
         "blocking_events": [],
+        "fetched_at_ms": fetched, "events": events,
     }
 
 

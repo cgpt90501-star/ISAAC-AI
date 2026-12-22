@@ -4,7 +4,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val groqKey = System.getenv("GROQ_KEY") ?: ""
 val releaseKeystorePath = System.getenv("MIAI_RELEASE_KEYSTORE_PATH")
 
 android {
@@ -20,7 +19,6 @@ android {
         versionCode = 9
         versionName = "1.4.3-diagnostic"
 
-        buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
     }
 
     signingConfigs {

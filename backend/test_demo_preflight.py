@@ -48,6 +48,7 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
             "strategy_context": {
                 "session_allowed": True, "source": "EXNESS_SIGNED_READ_ONLY",
                 "quote_source": "EXNESS_SIGNED_TICKS", "timestamp_ms": self.NOW - 1000,
+                "news_clear": True,
             },
             "risk": {
                 "allowed": True, "checked_at_ms": self.NOW,
@@ -152,13 +153,23 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(patch=patch):
                 self.assertFalse(self.evaluate(evidence)["passed"])
 
-    def test_conflicting_position_spread_or_slippage_blocks(self):
+    def test_missing_news_clearance_blocks_new_entries(self):
+        evidence = self.evidence()
+        evidence["strategy_context"].pop("news_clear")
+        self.assertFalse(self.evaluate(evidence)["passed"])
+
+    def test_one_existing_position_allows_second_but_two_block_third(self):
         evidence = self.evidence()
         evidence["snapshot"]["snapshot"]["positions"] = [{
             "position_id": "20001", "instrument": "EURUSD", "state": "open",
         }]
+        self.assertTrue(self.evaluate(evidence)["passed"])
+        evidence["snapshot"]["snapshot"]["positions"].append({
+            "position_id": "20002", "instrument": "EURUSD", "state": "open",
+        })
         self.assertFalse(self.evaluate(evidence)["passed"])
 
+    def test_conflicting_position_spread_or_slippage_blocks(self):
         evidence = self.evidence()
         evidence["quote"]["ask"] = 1.08550
         self.assertFalse(self.evaluate(evidence)["passed"])
