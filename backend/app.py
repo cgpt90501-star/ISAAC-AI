@@ -773,7 +773,7 @@ async def open_demo_position(
         if (control_state.get("state") != "RUNNING"
                 or control_state.get("execution_enabled") is not True
                 or control_state.get("order_submission_enabled") is not True):
-            raise HTTPException(status_code=409, detail="Rule-based automation is stopped; no order was sent.")
+            raise HTTPException(status_code=409, detail="Rule-based automation is stopped; no broker order was sent.")
     elif payload.get("operator_confirmed_demo") is not True:
         raise HTTPException(status_code=403, detail="Explicit manual DEMO order confirmation is required.")
     required = ("intent_id", "idempotency_key", "plan",
