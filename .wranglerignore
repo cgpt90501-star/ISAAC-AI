@@ -1,8 +1,19 @@
-# Wrangler CLI dependencies are build-time only; never upload them with the Python Worker.
-node_modules/**
-**/node_modules/**
+# Build and package the Python Worker without repository-wide development assets.
+node_modules
+**/node_modules
+.gradle
+**/.gradle
+app
+app/**
+**/build
+**/build/**
+.git
+.git/**
+release-assets
+feature-pack-stage
 
-# Local validation artifacts are not runtime modules.
+# Python test and local cache artifacts are not runtime modules.
+**/__pycache__
 **/__pycache__/**
 **/*.pyc
 **/test_*.py
