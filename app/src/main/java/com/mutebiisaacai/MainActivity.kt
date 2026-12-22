@@ -102,8 +102,6 @@ internal val Black = Color(0xFF050505)
 internal val DarkBox = Color(0xFF111111)
 internal val GoldDark = Color(0xFF332A13)
 
-internal const val GROQ_MODEL = "openai/gpt-oss-20b"
-internal const val GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 data class Msg(val text: String, val isMe: Boolean)
 

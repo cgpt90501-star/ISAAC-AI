@@ -14,7 +14,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from backend.config import BackendConfig
@@ -812,6 +812,101 @@ async def open_demo_position(
                 await runtime["stream"].close()
             except Exception:
                 pass
+
+
+@app.post("/v1/assistant/chat", include_in_schema=False)
+async def trusted_assistant_chat(
+    request: Request,
+    payload: dict = Body(...),
+    authorization: str | None = Header(default=None),
+):
+    """Proxy app assistant requests through the trusted Worker; provider keys never reach Android."""
+    _require_config(request, authorization)
+    env = _request_environment(request) or {}
+    if env.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+        raise HTTPException(status_code=403, detail="Trusted assistant service is unavailable on this read-only Worker.")
+    api_key = env.get("GROQ_KEY", "")
+    if not isinstance(api_key, str) or len(api_key.strip()) < 20:
+        raise HTTPException(status_code=503, detail="Trusted assistant provider is not configured.")
+    messages = payload.get("messages")
+    max_tokens = payload.get("max_tokens", 2048)
+    if (not isinstance(messages, list) or not 1 <= len(messages) <= 80
+            or isinstance(max_tokens, bool) or not isinstance(max_tokens, int)
+            or not 1 <= max_tokens <= 4096):
+        raise HTTPException(status_code=400, detail="Assistant request is outside the accepted limits.")
+    allowed_roles = {"system", "user", "assistant", "tool"}
+    normalized_messages = []
+    total_chars = 0
+    for item in messages:
+        if not isinstance(item, dict) or item.get("role") not in allowed_roles:
+            raise HTTPException(status_code=400, detail="Assistant message role is invalid.")
+        role = item["role"]
+        content = item.get("content")
+        tool_calls = item.get("tool_calls")
+        if content is None and role == "assistant" and isinstance(tool_calls, list):
+            content = ""
+        if not isinstance(content, str) or len(content) > 24_000:
+            raise HTTPException(status_code=400, detail="Assistant message content is invalid or too long.")
+        total_chars += len(content)
+        normalized = {"role": role, "content": content}
+        if role == "tool":
+            call_id = item.get("tool_call_id")
+            if not isinstance(call_id, str) or not call_id or len(call_id) > 128:
+                raise HTTPException(status_code=400, detail="Assistant tool response identity is invalid.")
+            normalized["tool_call_id"] = call_id
+        if role == "assistant" and isinstance(tool_calls, list):
+            if len(tool_calls) > 4:
+                raise HTTPException(status_code=400, detail="Assistant tool history exceeds the accepted limit.")
+            safe_calls = []
+            for call in tool_calls:
+                function = call.get("function") if isinstance(call, dict) else None
+                if not isinstance(function, dict):
+                    raise HTTPException(status_code=400, detail="Assistant tool history is malformed.")
+                name = function.get("name")
+                arguments = function.get("arguments", "")
+                if (not isinstance(name, str) or not name or len(name) > 80
+                        or not isinstance(arguments, str) or len(arguments) > 6000):
+                    raise HTTPException(status_code=400, detail="Assistant tool history is malformed.")
+                safe_calls.append({
+                    "id": str(call.get("id", ""))[:128],
+                    "type": "function",
+                    "function": {"name": name, "arguments": arguments},
+                })
+            normalized["tool_calls"] = safe_calls
+        if isinstance(item.get("name"), str) and len(item["name"]) <= 80:
+            normalized["name"] = item["name"]
+        total_chars += len(str(normalized.get("tool_calls", "")))
+        if total_chars > 80_000:
+            raise HTTPException(status_code=400, detail="Assistant conversation exceeds the safe request limit.")
+        normalized_messages.append(normalized)
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0)) as client:
+            response = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": "Bearer " + api_key.strip(),
+                         "Content-Type": "application/json"},
+                json={"model": "openai/gpt-oss-20b", "messages": normalized_messages,
+                      "tool_choice": "none", "temperature": 0.2, "max_tokens": max_tokens},
+            )
+        if response.status_code >= 400:
+            raise HTTPException(status_code=502, detail="Trusted assistant provider request failed.")
+        result = response.json()
+        choices = result.get("choices") if isinstance(result, dict) else None
+        message = choices[0].get("message") if isinstance(choices, list) and choices else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str) or not content.strip():
+            calls = message.get("tool_calls") if isinstance(message, dict) else None
+            function = calls[0].get("function") if isinstance(calls, list) and calls and isinstance(calls[0], dict) else None
+            arguments = function.get("arguments") if isinstance(function, dict) else None
+            content = arguments if isinstance(arguments, str) else ""
+        if not content.strip():
+            raise HTTPException(status_code=502, detail="Trusted assistant returned no usable content.")
+        return {"content": content.strip(), "source": "ISAAC_TRUSTED_GROQ_PROXY"}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="Trusted assistant service is temporarily unavailable.") from None
 
 
 @app.get("/v1/risk/state", include_in_schema=False)

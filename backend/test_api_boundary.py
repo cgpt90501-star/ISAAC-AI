@@ -34,8 +34,9 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertIn("/v1/demo/positions/managed", routes)
         self.assertIn("/v1/demo/positions/close", routes)
         self.assertIn("/v1/risk/state", routes)
+        self.assertIn("/v1/assistant/chat", routes)
         for path, route in routes.items():
-            if path in {"/v1/demo/positions/open", "/v1/demo/positions/close"}:
+            if path in {"/v1/demo/positions/open", "/v1/demo/positions/close", "/v1/assistant/chat"}:
                 self.assertEqual(route, {"POST"}, path)
             elif path in {"/v1/automation/control", "/v1/ai/control"}:
                 self.assertEqual(route, {"GET", "POST"}, path)
@@ -48,7 +49,7 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertEqual(
             set(mutation_routes),
             {"/v1/demo/positions/open", "/v1/demo/positions/close",
-             "/v1/automation/control", "/v1/ai/control"},
+             "/v1/automation/control", "/v1/ai/control", "/v1/assistant/chat"},
         )
 
     def test_cloudflare_request_environment_copies_only_known_binding_names(self):

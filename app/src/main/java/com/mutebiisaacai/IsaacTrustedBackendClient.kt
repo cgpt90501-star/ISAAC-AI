@@ -29,6 +29,12 @@ class IsaacTrustedBackendClient(
     private val bearerToken: String,
     executionBaseUrl: String = DEFAULT_EXECUTION_BASE_URL,
     private val http: OkHttpClient = defaultHttpClient()
+    private val assistantHttp: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(100, TimeUnit.SECONDS)
+        .build()
 ) {
     private val root: HttpUrl = requireSecureBackendUrl(baseUrl)
     private val executionRoot: HttpUrl = requireSecureBackendUrl(executionBaseUrl)
@@ -302,6 +308,25 @@ class IsaacTrustedBackendClient(
         )
     }
 
+    suspend fun requestAssistantResponse(
+        messages: JSONArray,
+        maxTokens: Int = 2048
+    ): String = withContext(Dispatchers.IO) {
+        require(messages.length() in 1..80) { "Assistant conversation is empty or too long." }
+        require(messages.toString().length <= 80_000) { "Assistant conversation exceeds the safe request limit." }
+        require(maxTokens in 1..4096) { "Assistant response token limit is invalid." }
+        val response = postJson(
+            "v1/assistant/chat",
+            JSONObject().put("messages", messages).put("max_tokens", maxTokens),
+            httpClient = assistantHttp
+        )
+        require(response.optString("source") == "ISAAC_TRUSTED_GROQ_PROXY") {
+            "Trusted assistant response could not be verified."
+        }
+        response.optString("content").trim().takeIf { it.isNotBlank() }
+            ?: throw IOException("Trusted assistant returned an empty response.")
+    }
+
     suspend fun readManagedDemoPositions(): JSONObject = withContext(Dispatchers.IO) {
         val json = getExecution("v1/demo/positions/managed")
         require(json.optString("source") == "ISAAC_DURABLE_DEMO_POSITION_JOURNAL" &&
@@ -422,7 +447,7 @@ class IsaacTrustedBackendClient(
     }
 
 
-    private fun postJson(path: String, payload: JSONObject): JSONObject {
+    private fun postJson(path: String, payload: JSONObject, httpClient: OkHttpClient = http): JSONObject {
         val url = executionRoot.newBuilder().addPathSegments(path).build()
         val request = Request.Builder()
             .url(url)
@@ -430,7 +455,7 @@ class IsaacTrustedBackendClient(
             .header("Accept", "application/json")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
-        http.newCall(request).execute().use { response ->
+        httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException("ISAAC DEMO request was blocked (HTTP ${response.code}); no success is assumed.")
             }

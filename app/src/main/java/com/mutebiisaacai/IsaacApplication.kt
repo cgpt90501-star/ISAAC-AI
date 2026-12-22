@@ -90,10 +90,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -101,7 +97,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Calendar
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -370,14 +365,6 @@ fun IsaacApp() {
             "Normal" -> FontWeight.Normal
             else -> FontWeight.Normal
         }
-    }
-
-    val groqClient = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .build()
     }
 
     var input by remember { mutableStateOf("") }
@@ -693,92 +680,21 @@ fun IsaacApp() {
     }
 
     // -----------------------------------------------------
-    // GROQ CONNECTION
-    // -----------------------------------------------------
-
+    // Trusted assistant requests are proxied by the existing DEMO Worker.
+    // Provider credentials are never stored in or sent from the Android app.
     suspend fun requestGroqResponse(
         conversation: JSONArray,
         maxTokens: Int = 2048
     ): String {
-        val apiKey = BuildConfig.GROQ_KEY.trim()
-        if (apiKey.isBlank()) {
-            throw IllegalStateException(
-                "GROQ_KEY is missing. Add GROQ_KEY to your GitHub repository secrets and rebuild the APK."
+        val bearerToken = IsaacBackendTokenVault(context).read()
+            ?: throw IllegalStateException(
+                "Connect Everything to the trusted ISAAC backend before using the assistant."
             )
-        }
-
-        val payload = JSONObject()
-            .put("model", GROQ_MODEL)
-            .put("messages", conversation)
-            // This endpoint is used for plain-text/JSON planning, not remote
-            // function execution. Explicitly disable provider tool dispatch.
-            .put("tool_choice", "none")
-            .put("temperature", 0.2)
-            .put("max_tokens", maxTokens)
-            .toString()
-
-        val request = Request.Builder()
-            .url(GROQ_URL)
-            .addHeader("Authorization", "Bearer " + apiKey)
-            .addHeader("Content-Type", "application/json")
-            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-
+        val trustedClient = IsaacTrustedBackendClient(bearerToken = bearerToken)
         var lastError: Exception? = null
         for (attempt in 1..3) {
             try {
-                return withContext(Dispatchers.IO) {
-                    groqClient.newCall(request).execute().use { response ->
-                        val responseBody = response.body?.string().orEmpty()
-                        val root = try {
-                            JSONObject(responseBody)
-                        } catch (_: Exception) {
-                            JSONObject()
-                        }
-
-                        if (!response.isSuccessful) {
-                            val providerMessage = root.optJSONObject("error")
-                                ?.optString("message")
-                                ?.takeIf { it.isNotBlank() }
-                            throw IllegalStateException(
-                                providerMessage ?: ("Groq returned HTTP " + response.code + ".")
-                            )
-                        }
-
-                        val choices = root.optJSONArray("choices")
-                        if (choices == null || choices.length() == 0) {
-                            val providerMessage = root.optJSONObject("error")
-                                ?.optString("message")
-                                ?.takeIf { it.isNotBlank() }
-                            throw IllegalStateException(
-                                providerMessage ?: "Groq returned no response choices. Check the selected model and provider response."
-                            )
-                        }
-
-                        val message = choices.optJSONObject(0)?.optJSONObject("message") ?: JSONObject()
-                        val content = message.optString("content").trim()
-                        if (content.isNotBlank() && content != "null") {
-                            content
-                        } else {
-                            // Some compatible providers return structured tool arguments
-                            // instead of message.content. Treat the arguments as planner
-                            // data only; MainActivity still validates every Android action.
-                            val calls = message.optJSONArray("tool_calls")
-                            val arguments = calls?.optJSONObject(0)
-                                ?.optJSONObject("function")
-                                ?.optString("arguments")
-                                ?.trim()
-                                .orEmpty()
-                            if (arguments.isNotBlank()) {
-                                arguments
-                            } else {
-                                throw IllegalStateException(
-                                    "Groq returned an empty message and no usable tool arguments."
-                                )
-                            }
-                        }
-                    }
-                }
+                return trustedClient.requestAssistantResponse(conversation, maxTokens)
             } catch (error: Exception) {
                 lastError = error
                 val detail = error.message.orEmpty()
@@ -791,7 +707,7 @@ fun IsaacApp() {
                 delay(700L * attempt)
             }
         }
-        throw lastError ?: IllegalStateException("Groq request failed without an error detail.")
+        throw lastError ?: IllegalStateException("Trusted assistant request failed without an error detail.")
     }
 
     fun openNotificationListenerSettings() {
@@ -1026,7 +942,7 @@ fun IsaacApp() {
             message.contains("401") ||
                 message.contains("invalid_api_key", true) ||
                 message.contains("authentication", true) ->
-                "Groq rejected the API key. Please check the GROQ_KEY secret in GitHub and rebuild the APK."
+                "The trusted assistant service rejected its provider credential. Check the trusted Worker configuration."
 
             message.contains("429") ||
                 message.contains("rate_limit", true) ->
@@ -1045,7 +961,7 @@ fun IsaacApp() {
             message.contains("timeout", true) ->
                 "The connection to Groq timed out. Please try again."
 
-            message.contains("GROQ_KEY is missing", true) ->
+            message.contains("Connect Everything to the trusted ISAAC backend", true) ->
                 message
 
             else ->

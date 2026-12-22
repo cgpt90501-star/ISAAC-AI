@@ -25,13 +25,9 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.runBlocking
 
 /**
  * User-enabled, persistent hands-free listener for the Message Reader.
@@ -64,7 +60,6 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
     private var lastSpokenResponse: String = ""
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private val networkExecutor = Executors.newSingleThreadExecutor()
-    private val groqClient = OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS).build()
 
     private val taskStatusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
@@ -151,36 +146,11 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun requestGroq(messages: JSONArray, maxTokens: Int): String {
-        val key = BuildConfig.GROQ_KEY.trim()
-        if (key.isBlank()) throw IllegalStateException("The AI service key is unavailable.")
-        val payload = JSONObject()
-            .put("model", GROQ_MODEL)
-            .put("messages", messages)
-            .put("tool_choice", "none")
-            .put("temperature", 0.2)
-            .put("max_tokens", maxTokens)
-            .toString()
-        val request = Request.Builder()
-            .url(GROQ_URL)
-            .addHeader("Authorization", "Bearer " + key)
-            .addHeader("Content-Type", "application/json")
-            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        return groqClient.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            val root = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
-            if (!response.isSuccessful) {
-                val detail = root.optJSONObject("error")?.optString("message").orEmpty()
-                throw IllegalStateException(detail.ifBlank { "AI service returned HTTP " + response.code + "." })
-            }
-            val answer = root.optJSONArray("choices")
-                ?.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?.optString("content")
-                ?.trim()
-                .orEmpty()
-            if (answer.isBlank()) throw IllegalStateException("AI service returned an empty answer.")
-            answer
+        val bearerToken = IsaacBackendTokenVault(this).read()
+            ?: throw IllegalStateException("Connect Everything to the trusted ISAAC backend before using the assistant.")
+        return runBlocking {
+            IsaacTrustedBackendClient(bearerToken = bearerToken)
+                .requestAssistantResponse(messages, maxTokens)
         }
     }
 
