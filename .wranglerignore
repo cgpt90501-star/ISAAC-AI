@@ -1,0 +1,9 @@
+# Wrangler CLI dependencies are build-time only; never upload them with the Python Worker.
+node_modules/**
+**/node_modules/**
+
+# Local validation artifacts are not runtime modules.
+**/__pycache__/**
+**/*.pyc
+**/test_*.py
+**/*_test.py
