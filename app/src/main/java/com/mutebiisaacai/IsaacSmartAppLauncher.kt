@@ -95,6 +95,15 @@ internal fun IsaacSmartAppLauncher(
         }
     }
 
+    LaunchedEffect(selectedStyle) {
+        if (selectedStyle == "SPHERE") {
+            while (true) {
+                dragX += 0.0035f
+                delay(50L)
+            }
+        }
+    }
+
     val backgroundBrush = when (wallpaperPreset.lowercase(Locale.ROOT)) {
         "midnight" -> Brush.linearGradient(listOf(Color(0xFF050816), Color(0xFF1B2448), Color(0xFF080C1D)))
         "ocean glass" -> Brush.linearGradient(listOf(Color(0xFF041B2A), Color(0xFF07566A), Color(0xFF071326)))
