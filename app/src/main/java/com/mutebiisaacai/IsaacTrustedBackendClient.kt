@@ -28,7 +28,7 @@ class IsaacTrustedBackendClient(
     baseUrl: String = DEFAULT_BASE_URL,
     private val bearerToken: String,
     executionBaseUrl: String = DEFAULT_EXECUTION_BASE_URL,
-    private val http: OkHttpClient = defaultHttpClient()
+    private val http: OkHttpClient = defaultHttpClient(),
     private val assistantHttp: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
