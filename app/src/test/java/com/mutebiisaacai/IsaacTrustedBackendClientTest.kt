@@ -1,6 +1,7 @@
 package com.mutebi.isaacai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
