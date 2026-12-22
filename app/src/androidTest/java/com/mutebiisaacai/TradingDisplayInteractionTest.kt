@@ -139,7 +139,7 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithText("ACCOUNT PROTECTION POLICY").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("1% maximum").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("DEMO ONLY · SERVER GATED").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("CONNECT SYSTEM").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("CONNECT EVERYTHING").performScrollTo().assertIsDisplayed()
     }
 
 }
