@@ -1,0 +1,12 @@
+# Local build and package dependencies must not enter the Cloudflare Worker bundle.
+node_modules/
+**/node_modules/
+.gradle/
+**/.gradle/
+app/build/
+**/build/
+release-assets/
+feature-pack-stage/
+__pycache__/
+**/__pycache__/
+*.pyc
