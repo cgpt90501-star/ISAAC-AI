@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import android.text.format.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -78,7 +80,7 @@ internal fun IsaacSmartAppLauncher(
     var search by remember { mutableStateOf("") }
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
-    var currentTime by remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())) }
+    var currentTime by remember { mutableStateOf(DateFormat.getTimeFormat(context).format(Date())) }
     var currentDate by remember { mutableStateOf(SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())) }
     val visibleApps = remember(apps, search) {
         if (search.isBlank()) apps else apps.filter { it.label.contains(search.trim(), ignoreCase = true) }
@@ -87,7 +89,7 @@ internal fun IsaacSmartAppLauncher(
     LaunchedEffect(Unit) {
         while (true) {
             val now = Date()
-            currentTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
+            currentTime = DateFormat.getTimeFormat(context).format(now)
             currentDate = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(now)
             delay(1000L)
         }
@@ -138,15 +140,23 @@ internal fun IsaacSmartAppLauncher(
                 Text("HOLD 4 SEC • CHANGE STYLE / BACKGROUND", color = smartGold.copy(alpha = 0.9f), fontSize = 7.sp, textAlign = TextAlign.End)
             }
             if (selectedStyle == "LIST") {
-                OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(),
-                    singleLine = true, label = { Text("Find an application") })
-                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(visibleApps, key = { it.packageName + it.componentName.className }) { app ->
-                        SmartAppListItem(app) { onLaunchApp(app) }
+                Column(Modifier.weight(1f).fillMaxWidth().onFourSecondHold {
+                    chooser = if (nextLongPress == "STYLE") "STYLES" else "BACKGROUNDS"
+                }) {
+                    OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(),
+                        singleLine = true, label = { Text("Find an application") })
+                    androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(visibleApps, key = { it.packageName + it.componentName.className }) { app ->
+                            SmartAppListItem(app) { onLaunchApp(app) }
+                        }
                     }
                 }
             } else if (selectedStyle == "BELTS") {
-                DualRectangularClockBelts(visibleApps, currentTime, currentDate, compact, onLaunchApp)
+                Box(Modifier.weight(1f).fillMaxWidth().onFourSecondHold {
+                    chooser = if (nextLongPress == "STYLE") "STYLES" else "BACKGROUNDS"
+                }) {
+                    DualRectangularClockBelts(visibleApps, currentTime, currentDate, compact, onLaunchApp)
+                }
             } else {
                 Box(
                     Modifier.weight(1f).fillMaxWidth()
@@ -159,18 +169,8 @@ internal fun IsaacSmartAppLauncher(
                                 }
                             )
                         }
-                        .pointerInput(nextLongPress) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = true)
-                                val completed = withTimeoutOrNull(4000L) {
-                                    waitForUpOrCancellation()
-                                    false
-                                } ?: true
-                                if (completed) {
-                                    chooser = if (nextLongPress == "STYLE") "STYLES" else "BACKGROUNDS"
-                                    waitForUpOrCancellation()
-                                }
-                            }
+                        .onFourSecondHold {
+                            chooser = if (nextLongPress == "STYLE") "STYLES" else "BACKGROUNDS"
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -349,6 +349,22 @@ private fun DualRectangularClockBelts(
             lowerState.scrollToItem(apps.size)
         }
     }
+    LaunchedEffect(duplicated.size) {
+        if (duplicated.isNotEmpty()) while (true) {
+            delay(1450L)
+            val next = upperState.firstVisibleItemIndex + 1
+            if (next < duplicated.size - 1) upperState.animateScrollToItem(next)
+            else upperState.scrollToItem(apps.size.coerceAtMost(duplicated.lastIndex))
+        }
+    }
+    LaunchedEffect(duplicated.size) {
+        if (duplicated.isNotEmpty()) while (true) {
+            delay(1750L)
+            val next = lowerState.firstVisibleItemIndex + 1
+            if (next < duplicated.size - 1) lowerState.animateScrollToItem(next)
+            else lowerState.scrollToItem(apps.size.coerceAtMost(duplicated.lastIndex))
+        }
+    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
         RectangularAppBelt(duplicated, upperState, compact, onLaunchApp, reverse = false)
         Column(
@@ -457,5 +473,25 @@ private fun SmartWallpaperRow(name: String, selected: Boolean, onClick: () -> Un
         Box(Modifier.size(52.dp, 36.dp).clip(RoundedCornerShape(8.dp)).background(brush))
         Text(name, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 10.dp))
         if (selected) Text("SELECTED", color = smartGold, fontSize = 8.sp)
+    }
+}
+
+private fun Modifier.onFourSecondHold(onHeld: () -> Unit): Modifier = pointerInput(onHeld) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        val completed = withTimeoutOrNull(4000L) {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.none { it.pressed }) return@withTimeoutOrNull false
+            }
+            false
+        } ?: true
+        if (completed) {
+            onHeld()
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+        }
     }
 }
