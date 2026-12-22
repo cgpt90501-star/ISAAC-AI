@@ -15,6 +15,24 @@
     "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
     "ISAAC_DEMO_EXECUTION_ENABLED": "true"
   },
+  "python_modules": {
+    "exclude": [
+      "**/*.pyc",
+      "**/__pycache__",
+      "**/node_modules/**",
+      "node_modules/**",
+      "**/.gradle/**",
+      ".gradle/**",
+      "app/**",
+      "**/build/**",
+      "release-assets/**",
+      "feature-pack-stage/**",
+      "**/*.apk",
+      "**/*.aab",
+      "**/*.class",
+      "**/*.jar"
+    ]
+  },
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
