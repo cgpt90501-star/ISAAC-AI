@@ -374,10 +374,10 @@ jobs:
           from pathlib import Path
           config = json.loads(Path("cloudflare_diagnostic.wrangler.jsonc").read_text())
           assert config.get("name") == "isaac-exness-diagnostics", "Wrong Worker selected."
-          assert config.get("vars", {}).get("ISAAC_DEMO_EXECUTION_ENABLED") == "true", "DEMO auto-start authorization is not in the deployed config."
+          assert config.get("vars", {}).get("ISAAC_DEMO_EXECUTION_ENABLED") != "true", "DEMO order execution must remain disabled during diagnostics deployment."
           assert config.get("vars", {}).get("EXN_DISCOVERY_BASE_URL") == "https://api.exness.com", "Unexpected Exness discovery gateway."
           assert config.get("keep_vars") is not True, "Dashboard vars could override the reviewed deployment config."
-          print("PASS: the exact deployed Worker config targets isaac-exness-diagnostics and enables gated DEMO auto-start.")
+          print("PASS: the exact deployed Worker config targets isaac-exness-diagnostics with DEMO order execution disabled.")
           PY
 
       - name: Build isolated Exness diagnostics Worker from repository root without deploying
@@ -410,7 +410,7 @@ jobs:
             echo "ERROR: GitHub Actions secret CLOUDFLARE_ACCOUNT_ID is missing."
             exit 1
           fi
-          echo "Deploying the repository-root cloudflare_diagnostic.wrangler.jsonc to the existing isaac-exness-diagnostics Worker."
+          echo "Deploying the repository-root cloudflare_diagnostic.wrangler.jsonc to the existing isaac-exness-diagnostics Worker with order execution disabled."
           # Rebuild the Python SDK and application dependencies at the same
           # repository root as cloudflare_diagnostic.wrangler.jsonc.
           uv run pywrangler sync --force
@@ -441,7 +441,7 @@ jobs:
               "production_worker_modified": False,
               "status": "configured",
               "journal_ready": True,
-              "demo_execution_authorized": True,
+              "demo_execution_authorized": False,
               "health_schema": "demo-auth-v1",
           }
           for key, value in expected.items():
@@ -465,4 +465,4 @@ jobs:
             echo "ERROR: newly deployed Worker did not expose the expected DEMO authorization health state."
             exit 1
           fi
-          echo "PASS: live diagnostics Worker identity, configuration, journal and DEMO authorization are verified."
+          echo "PASS: live diagnostics Worker identity and journal are verified; DEMO order execution remains disabled."

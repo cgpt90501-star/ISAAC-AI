@@ -2,13 +2,12 @@
 name = "isaac-exness-diagnostic"
 version = "0.1.0"
 requires-python = ">=3.13"
-dependencies = [
-  "workers-py>=1.9",
-]
+dependencies = []
 
 [dependency-groups]
 dev = [
-  "workers-runtime-sdk",
+  "workers-py>=1.9",
+  "workers-runtime-sdk>=1.9",
 ]
 
 [tool.uv]

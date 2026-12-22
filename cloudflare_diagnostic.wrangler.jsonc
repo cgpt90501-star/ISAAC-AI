@@ -13,8 +13,7 @@
     "head_sampling_rate": 1
   },
   "vars": {
-    "EXN_DISCOVERY_BASE_URL": "https://api.exness.com",
-    "ISAAC_DEMO_EXECUTION_ENABLED": "true"
+    "EXN_DISCOVERY_BASE_URL": "https://api.exness.com"
   },
   "durable_objects": {
     "bindings": [
