@@ -619,6 +619,14 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
                 self.alarm = None
             async def getAlarm(self):
                 return self.alarm
+            async def get(self, key):
+                if key == "isaac_automation_control_v1":
+                    return {
+                        "state": "RUNNING", "revision": 1,
+                        "updated_at_ms": time.time_ns() // 1_000_000,
+                        "execution_enabled": True, "order_submission_enabled": True,
+                    }
+                return None
             def setAlarm(self, timestamp):
                 self.alarm = timestamp
 
@@ -643,7 +651,12 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         storage = AlarmStorage()
         self.journal.ctx = SimpleNamespace(storage=storage)
         self.journal._isaac_env = {}
+        controller_ticks = []
+        async def controller_tick(now_ms):
+            controller_ticks.append(now_ms)
+        self.journal._run_automation_controller_tick = controller_tick
         await self.journal.alarm()
+        self.assertEqual(controller_ticks, [])
         row = self.journal.sql.exec(
             "SELECT state, last_error, next_check_ms FROM position_monitor_tasks WHERE intent_id = ?",
             "intent-001",
