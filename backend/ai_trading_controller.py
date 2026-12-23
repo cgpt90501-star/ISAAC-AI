@@ -54,7 +54,7 @@ def _env_values(env) -> dict[str, str]:
 
 def _execution_authorized(values: dict[str, str]) -> bool:
     """Allow controller ticks only outside the dedicated read-only diagnostics Worker."""
-    if not _execution_authorized(values):
+    if values.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
         return False
     worker_name = values.get("ISAAC_WORKER_NAME", "").strip().lower()
     worker_mode = values.get("ISAAC_WORKER_MODE", "").strip().upper()
@@ -244,7 +244,7 @@ async def run_ai_trading_tick(env, journal, *, clock_ms=None) -> dict:
     """One independent AI decision cycle through the common DEMO execution path."""
     now = clock_ms or (lambda: time.time_ns() // 1_000_000)
     values = _env_values(env)
-    if values.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+    if not _execution_authorized(values):
         return {"state": "LOCKED", "reason": "DEMO execution authorization is not enabled."}
     api_key = values.get("GROQ_KEY", "")
     if len(api_key) < 20:

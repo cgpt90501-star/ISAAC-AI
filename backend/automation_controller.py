@@ -47,7 +47,7 @@ def _env_values(env) -> dict[str, str]:
 
 def _execution_authorized(values: dict[str, str]) -> bool:
     """Allow controller ticks only outside the dedicated read-only diagnostics Worker."""
-    if not _execution_authorized(values):
+    if values.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
         return False
     worker_name = values.get("ISAAC_WORKER_NAME", "").strip().lower()
     worker_mode = values.get("ISAAC_WORKER_MODE", "").strip().upper()
@@ -186,7 +186,7 @@ async def run_automation_tick(env, journal, *, clock_ms=None) -> dict:
     """Run one durable scan→strategy→risk→DEMO execution cycle."""
     now = clock_ms or (lambda: time.time_ns() // 1_000_000)
     values = _env_values(env)
-    if values.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+    if not _execution_authorized(values):
         return {"state": "LOCKED", "reason": "DEMO execution authorization is not enabled."}
     if not callable(getattr(journal, "record_account_snapshot", None)) or not callable(
         getattr(journal, "get_risk_state", None)
