@@ -286,9 +286,8 @@ async def status(
 ):
     config = _require_config(request, authorization)
     # Reuse the authoritative live probes instead of reporting permanent
-    # hard-coded false values. This endpoint remains read-only with respect to
-    # broker orders; diagnostics may auto-start only the DEMO scan controller
-    # after every infrastructure/readiness gate has passed.
+    # hard-coded values. Diagnostics are read-only and never start a controller;
+    # the operator must use the separate explicit control action.
     diagnostic = await automation_diagnostics(request, authorization)
     env = _request_environment(request) or {}
     custom_calendar_configured = all(env.get(name) for name in _CALENDAR_NAMES)
@@ -311,7 +310,7 @@ async def status(
         "demo_account_binding_configured": config.demo_account_verified,
         "broker_connected": broker_connected,
         "market_data_ready": market_data_ready,
-        "news_clearance_ready": False,
+        "news_clearance_ready": diagnostic.get("news_clearance_ready") is True,
         "economic_calendar_provider_configured": calendar_configured,
         "economic_calendar_source": calendar_source if calendar_configured else None,
         "execution_preflight_ready": diagnostic.get("trusted_execution_runtime_ready") is True,

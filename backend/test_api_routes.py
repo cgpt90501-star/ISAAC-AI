@@ -106,6 +106,30 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         self.assertEqual(payload["account_mode"], "DEMO_ONLY")
         self.assertNotIn(TOKEN, valid.text)
 
+    def test_status_reports_authoritative_news_clearance(self):
+        async def diagnostic(request, authorization):
+            return {
+                "broker_demo_account_verified": True,
+                "eurusd_instrument_ready": True,
+                "signed_tick_probe_ready": True,
+                "strategy_context_ready": True,
+                "news_clearance_ready": True,
+                "trusted_execution_runtime_ready": True,
+                "automated_trading_enabled": False,
+                "durable_journal_ready": True,
+            }
+        with (
+            patch.object(backend_module, "_load_config", return_value=self.config),
+            patch.object(backend_module, "automation_diagnostics", side_effect=diagnostic),
+            patch.object(backend_module, "_request_environment", return_value={}),
+        ):
+            response = self.request(
+                "GET", "/v1/status",
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["news_clearance_ready"])
+
     def test_demo_order_route_is_disabled_by_default_and_sends_no_order(self):
         headers = {"Authorization": f"Bearer {TOKEN}"}
         payload = {
