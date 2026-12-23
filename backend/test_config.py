@@ -16,6 +16,8 @@ def _environment():
     ).decode("ascii")
     return {
         "ISAAC_BACKEND_BEARER_TOKEN": "test-token-that-is-long-enough-123456",
+        "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
+        "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
         "EXN_API_KEY": "test-api-key",
         "EXN_PRIVATE_KEY": private_pem,
         "EXN_ACCOUNT_ID": "123456789",
@@ -34,9 +36,26 @@ class BackendConfigTests(unittest.TestCase):
     def test_accepts_app_generated_diagnostics_token_without_legacy_token(self):
         env = _environment()
         env["ISAAC_DIAGNOSTIC_TOKEN"] = "app-generated-diagnostics-token-123456"
-        env.pop("ISAAC_BACKEND_BEARER_TOKEN")
+        env["ISAAC_WORKER_NAME"] = "isaac-exness-diagnostics"
+        env["ISAAC_WORKER_MODE"] = "READ_ONLY_DEMO_DIAGNOSTICS"
         config = BackendConfig.from_environment(env)
         self.assertEqual(config.api_token, env["ISAAC_DIAGNOSTIC_TOKEN"])
+    def test_trusted_worker_uses_execution_token_when_both_tokens_exist(self):
+        env = _environment()
+        env["ISAAC_DIAGNOSTIC_TOKEN"] = "diagnostic-token-that-must-not-be-used-123"
+        config = BackendConfig.from_environment(env)
+        self.assertEqual(config.api_token, env["ISAAC_BACKEND_BEARER_TOKEN"])
+
+    def test_rejects_unknown_or_mismatched_worker_identity(self):
+        env = _environment()
+        env.pop("ISAAC_WORKER_NAME")
+        with self.assertRaises(ValueError):
+            BackendConfig.from_environment(env)
+        env = _environment()
+        env["ISAAC_WORKER_MODE"] = "READ_ONLY_DEMO_DIAGNOSTICS"
+        with self.assertRaises(ValueError):
+            BackendConfig.from_environment(env)
+
     def test_accepts_alternative_dns_widget_gateway(self):
         env = _environment()
         env["EXN_DISCOVERY_BASE_URL"] = "https://AlternativeAPI.Exness-API.com"
