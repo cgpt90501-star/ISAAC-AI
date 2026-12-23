@@ -19,7 +19,6 @@ from backend.demo_runtime import (
 )
 from exness_api.async_market_data import AsyncExnessMarketData
 from exness_api.async_read_only_client import AsyncExnessReadOnlyClient
-from exness_api.cloudflare_stream_client import CloudflareExnessStream
 from exness_api.stream_validation import validate_trading_state_snapshot
 from backend.shared_exness_cache import (
     read_account as cached_account,
@@ -27,6 +26,7 @@ from backend.shared_exness_cache import (
     read_instrument_conditions as cached_conditions,
     read_trading_snapshot as cached_snapshot,
     read_candles as cached_candles,
+    read_signed_quote as cached_quote,
 )
 from strategy.strategy_engine import build_trade_plan, derive_strategy_context
 
@@ -237,12 +237,7 @@ async def run_automation_tick(env, journal, *, clock_ms=None) -> dict:
     if open_eurusd_positions >= 2:
         return {"state": "MONITORING", "reason": "The two-position EURUSD capacity is full; existing positions remain monitored."}
 
-    stream = CloudflareExnessStream(client)
-    try:
-        await stream.connect_ticks(("EURUSD",))
-        quote = await stream.receive_strategy_quote("EURUSD", timeout_seconds=5)
-    finally:
-        await stream.close()
+    quote = await cached_quote(client, config.exness.account_id, "EURUSD")
     quote_at = quote.get("timestamp_ms") if isinstance(quote, dict) else None
     if (not isinstance(quote, dict) or quote.get("source") != "EXNESS_SIGNED_TICKS"
             or not isinstance(quote_at, int) or isinstance(quote_at, bool)
