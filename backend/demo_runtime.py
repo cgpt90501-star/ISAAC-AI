@@ -97,10 +97,11 @@ def _eurusd_proposed_risk_percent(*, account, conditions, intent, equity):
 class SignedExnessPreflightEvidence:
     """Fetch fresh signed broker evidence for every preflight evaluation.
 
-    No evidence is cached between calls. The account, instrument conditions,
-    trading snapshot and live quote are independently re-read; open intents
-    additionally require fresh closed M15/H1/H4 candles and a valid strategy
-    plan. Unsupported margin/account specifications fail closed.
+    Execution-critical account identity, position snapshots and live quotes
+    are independently re-read for every preflight. Stable instrument metadata
+    is shared for at most five seconds to coalesce concurrent controller scans;
+    open intents additionally require fresh closed M15/H1/H4 candles and a
+    valid strategy plan. Unsupported margin/account specifications fail closed.
     """
 
     def __init__(self, *, read_client, journal, expected_account_id,
