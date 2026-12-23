@@ -192,7 +192,7 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertNotIn(TOKEN, response.text)
 
 
-    def test_diagnostics_never_auto_starts_even_when_all_readiness_checks_pass(self):
+    def test_diagnostics_never_auto_starts_and_does_not_require_its_own_position_monitor(self):
         config = SimpleNamespace(api_token=TOKEN, exness=SimpleNamespace(account_id="123456789"))
         class _Journal:
             def __init__(self): self.write_calls = 0
