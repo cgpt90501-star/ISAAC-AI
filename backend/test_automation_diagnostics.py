@@ -7,6 +7,7 @@ from unittest.mock import patch
 import httpx
 from backend import app as backend_module
 from exness_api.read_only_client import ExnessApiError
+from backend.shared_exness_cache import clear_shared_exness_cache
 
 
 TOKEN = "unit-test-backend-token-with-at-least-32-characters"
@@ -108,6 +109,12 @@ class _Calendar:
 
 
 class AutomationDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        clear_shared_exness_cache()
+
+    def tearDown(self):
+        clear_shared_exness_cache()
+
     def test_health_reports_worker_demo_authorization_without_exposing_secrets(self):
         config = SimpleNamespace(api_token=TOKEN, exness=SimpleNamespace(account_id="123456789"))
         request = backend_module.Request({
