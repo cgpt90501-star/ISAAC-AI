@@ -67,9 +67,12 @@ class IsaacTrustedBackendClient(
     }
 
 
-    suspend fun readAutomationDiagnostics(): AutomationDiagnostics = withContext(Dispatchers.IO) {
-        parseAutomationDiagnostics(get("v1/automation/diagnostics"))
+    suspend fun readAutomationDiagnosticsReport(): JSONObject = withContext(Dispatchers.IO) {
+        get("v1/automation/diagnostics")
     }
+
+    suspend fun readAutomationDiagnostics(): AutomationDiagnostics =
+        parseAutomationDiagnostics(readAutomationDiagnosticsReport())
 
     internal fun parseAutomationDiagnostics(json: JSONObject): AutomationDiagnostics {
         val blockersJson = json.optJSONArray("blockers") ?: JSONArray()

@@ -120,31 +120,24 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     // task refreshes the four chart timeframes once per minute.
     LaunchedEffect(apiConnected) {
         if (apiConnected) {
-            val intervals = listOf(
-                "M5" to 5 * 60_000L,
-                "M15" to 15 * 60_000L,
-                "H1" to 60 * 60_000L,
-                "H4" to 4 * 60 * 60_000L
-            )
             while (true) {
                 kotlinx.coroutines.delay(60_000L)
                 try {
                     val backend = dashboardBackendClient(appContext)
+                    val report = backend.readAutomationDiagnosticsReport()
+                    automationDiagnostics = backend.parseAutomationDiagnostics(report)
+                    val candleSets = report.optJSONObject("market_candles")
                     val refreshed = linkedMapOf<String, List<IsaacChartCandle>>()
-                    for ((frame, intervalMs) in intervals) {
-                        try {
-                            val fromTime = SimpleDateFormat(
-                                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US
-                            ).apply { timeZone = TimeZone.getTimeZone("UTC") }
-                                .format(Date(System.currentTimeMillis() - intervalMs * 7))
-                            val candles = backend.readCandles(frame, fromTime, count = 5)
-                            if (candles.all { it.isValid() }) {
-                                refreshed[frame] = candles.mapIndexed { index, candle ->
-                                    IsaacChartCandle(index + 1L, candle.open, candle.high, candle.low, candle.close)
-                                }
+                    for (frame in listOf("M5", "M15", "H1", "H4")) {
+                        val candleArray = candleSets?.optJSONArray(frame) ?: continue
+                        val candles = with(IsaacTrustedBackendClient) { candleArray.toCandles() }
+                        check(candles.zipWithNext().all { (previous, next) ->
+                            previous.time < next.time
+                        }) { "Signed $frame candle timestamps are not strictly increasing." }
+                        if (candles.isNotEmpty()) {
+                            refreshed[frame] = candles.takeLast(5).mapIndexed { index, candle ->
+                                IsaacChartCandle(index + 1L, candle.open, candle.high, candle.low, candle.close)
                             }
-                        } catch (_: Exception) {
-                            // One unavailable timeframe must not discard other verified feeds.
                         }
                     }
                     if (refreshed.keys.containsAll(listOf("M15", "H1", "H4"))) {
@@ -156,6 +149,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         } else {
                             marketFeedStatus = "Latest " + currentTimeframe + " refresh unavailable · showing last verified candles"
                         }
+                    } else {
+                        marketFeedStatus = "Latest multi-timeframe chart refresh unavailable · showing last verified candles"
                     }
                     try {
                         managedPositions = backend.readManagedDemoPositions()
