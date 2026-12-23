@@ -443,6 +443,112 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
 
 
 @Composable
+private fun BotBPanel(
+    modifier: Modifier = Modifier,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier.clip(RoundedCornerShape(13.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF101010), Color(0xFF030303), Color(0xFF090909))))
+            .border(1.2.dp, Brush.linearGradient(listOf(Color(0xFFFFE28A), Color(0xFF76602B), Color(0xFFFFD33D))), RoundedCornerShape(13.dp))
+            .padding(7.dp),
+        horizontalAlignment = horizontalAlignment,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun BotBControlButton(
+    label: String,
+    color: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier.clip(RoundedCornerShape(9.dp))
+            .background(color.copy(alpha = if (enabled) .16f else .07f))
+            .border(1.dp, color.copy(alpha = if (enabled) 1f else .35f), RoundedCornerShape(9.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = color, fontSize = 10.sp, fontWeight = FontWeight.Black)
+    }
+}
+
+@Composable
+private fun BotBSignalBox(
+    modifier: Modifier,
+    title: String,
+    subtitle: String,
+    color: Color,
+    arrow: String
+) {
+    Column(
+        modifier.clip(RoundedCornerShape(13.dp))
+            .background(Brush.verticalGradient(listOf(color.copy(alpha = .27f), Color(0xFF050505))))
+            .border(1.5.dp, color, RoundedCornerShape(13.dp))
+            .padding(vertical = 14.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(arrow, color = color, fontSize = 24.sp, fontWeight = FontWeight.Black)
+        Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
+        Text(subtitle, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Text("SIGNAL", color = color, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun BotBStrengthTrack() {
+    Row(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(6.dp))) {
+        Box(Modifier.weight(1f).fillMaxHeight().background(AiRed))
+        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFFFD33D)))
+        Box(Modifier.weight(1f).fillMaxHeight().background(AiGreen))
+    }
+}
+
+@Composable
+private fun BotBInfoRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = AiMuted, fontSize = 8.sp, maxLines = 1)
+        Text(value, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun BotBManualButton(
+    modifier: Modifier,
+    arrow: String,
+    title: String,
+    subtitle: String,
+    color: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier.clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(color.copy(alpha = .30f), Color.Black)))
+            .border(2.dp, color.copy(alpha = if (enabled) 1f else .35f), CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 13.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(arrow, color = color, fontSize = 24.sp, fontWeight = FontWeight.Black)
+        Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+        Text(subtitle, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+
+@Composable
 private fun TradingTabContent(
     selectedTab: String,
     apiConnected: Boolean,
