@@ -29,6 +29,7 @@ from exness_api.async_trading_client import AsyncExnessTradingClient
 from exness_api.cloudflare_stream_client import CloudflareExnessStream
 from exness_api.stream_validation import validate_trading_state_snapshot
 from strategy.strategy_engine import build_trade_plan, derive_strategy_context
+from backend.shared_exness_cache import read_candles as cached_candles
 
 
 def _eurusd_proposed_risk_percent(*, account, conditions, intent, equity):
@@ -147,7 +148,8 @@ class SignedExnessPreflightEvidence:
             start = datetime.fromtimestamp(
                 start_ms / 1000.0, tz=timezone.utc,
             ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-            candles[timeframe] = await self.market.read_candles(
+            candles[timeframe] = await cached_candles(
+                self.market, self.expected_account_id,
                 instrument="EURUSD", timeframe=timeframe,
                 from_time=start, count=count, price_type="bid",
             )
