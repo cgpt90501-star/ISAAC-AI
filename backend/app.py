@@ -932,12 +932,13 @@ async def read_demo_risk_state(
     if journal is None or not await _journal_ready(request):
         raise HTTPException(status_code=503, detail="Trusted DEMO risk journal is unavailable.")
     try:
-        account = await _read_only_client(config).read_account()
+        read_client = _read_only_client(config)
+        account = await cached_account(read_client, config.exness.account_id)
         if (not isinstance(account, dict)
                 or str(account.get("account_id", "")) != str(config.exness.account_id)
                 or account.get("is_demo") is not True):
             raise HTTPException(status_code=403, detail="Risk telemetry is restricted to the verified Exness DEMO account.")
-        snapshot = await _read_only_client(config).read_trading_snapshot()
+        snapshot = await cached_snapshot(read_client, config.exness.account_id)
         payload = snapshot.get("snapshot") if isinstance(snapshot, dict) else None
         if not isinstance(payload, dict):
             raise ValueError("Broker snapshot payload is unavailable.")
