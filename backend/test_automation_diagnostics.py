@@ -158,12 +158,17 @@ class AutomationDiagnosticsTests(unittest.TestCase):
             async def close(self):
                 self.closed = True
 
+        runtime_calls = []
+        runtime_streams = []
         async def runtime_factory(**_kwargs):
+            runtime_calls.append(True)
+            stream = _ReconciledStream()
+            runtime_streams.append(stream)
             return {
                 "source": "ISAAC_TRUSTED_DEMO_RUNTIME",
                 "execution_enabled": False,
                 "coordinator": SimpleNamespace(enabled=False),
-                "stream": _ReconciledStream(),
+                "stream": stream,
             }
 
         market_client = _MarketClient()
@@ -216,6 +221,8 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertIn("reason", result["trade_plan"])
         self.assertTrue(result["durable_journal_ready"])
         self.assertTrue(result["transaction_stream_reconciliation_ready"])
+        self.assertEqual(len(runtime_calls), 1)
+        self.assertTrue(runtime_streams[0].closed)
         self.assertFalse(result["order_execution_enabled"])
         self.assertFalse(result["automated_trading_enabled"])
         self.assertNotIn("durable_transaction_stream_reconciliation_unavailable", result["blockers"])
