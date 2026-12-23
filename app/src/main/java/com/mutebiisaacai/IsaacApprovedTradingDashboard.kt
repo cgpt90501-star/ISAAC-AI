@@ -406,12 +406,12 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         BotBPanel {
-                            Text("⌁ MA White", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text("—", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text("⌁ EMA50 H1", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(automationDiagnostics?.ema50H1?.let { "%.5f".format(Locale.US, it) } ?: "—", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         }
                         BotBPanel {
-                            Text("⌁ MA Yellow", color = AiGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text("—", color = AiGold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text("⌁ EMA200 H1", color = AiGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(automationDiagnostics?.ema200H1?.let { "%.5f".format(Locale.US, it) } ?: "—", color = AiGold, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -535,6 +535,9 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         BotBInfoRow("Session", d?.sessionAllowed?.let { if (it) "London / New York · Active" else "Outside session" } ?: "Awaiting AI feed")
                         BotBInfoRow("Timeframe", timeframe)
                         BotBInfoRow("Trend", d?.h1Structure ?: "Awaiting AI feed")
+                        BotBInfoRow("MACD hist", d?.macdHistogramM15?.let { "%.5f".format(Locale.US, it) } ?: "—")
+                        BotBInfoRow("ATR14", d?.atr14M15?.let { "%.1f pips".format(Locale.US, it / 0.0001) } ?: "—")
+                        BotBInfoRow("EMA50 distance", d?.distanceFromEma50Pips?.let { "%.1f pips".format(Locale.US, it) } ?: "—")
                         Text("DISPLAY ONLY · no market-data request is made by this panel.", color = AiGreen, fontSize = 7.sp, fontWeight = FontWeight.Bold)
                     }
                     BotBPanel(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -717,9 +720,15 @@ private fun TradingTabContent(
                     InfoLine("Entry timeframe", "M15")
                     InfoLine("Trend confirmation", "H1 + H4")
                     InfoLine("Trend indicators", "EMA 50 / EMA 200")
+                    InfoLine("H1 EMA50", automationDiagnostics?.ema50H1?.let { "%.5f".format(Locale.US, it) } ?: "—")
+                    InfoLine("H1 EMA200", automationDiagnostics?.ema200H1?.let { "%.5f".format(Locale.US, it) } ?: "—")
+                    InfoLine("H4 EMA50", automationDiagnostics?.ema50H4?.let { "%.5f".format(Locale.US, it) } ?: "—")
+                    InfoLine("H4 EMA200", automationDiagnostics?.ema200H4?.let { "%.5f".format(Locale.US, it) } ?: "—")
                     InfoLine("Momentum filter", "RSI 14")
                     InfoLine("Price structure", "H1 support / resistance")
-                    InfoLine("Entry confirmation", "M15 engulfing / pin bar")
+                    InfoLine("H1 support", automationDiagnostics?.h1Support?.let { "%.5f".format(Locale.US, it) } ?: "—")
+                    InfoLine("H1 resistance", automationDiagnostics?.h1Resistance?.let { "%.5f".format(Locale.US, it) } ?: "—")
+                    InfoLine("Entry confirmation", automationDiagnostics?.m15Pattern ?: "M15 engulfing / pin bar")
                     InfoLine("Trade direction", "Only with confirmed trend")
                     Text("London and New York sessions only for the approved baseline. Asian-session entries are excluded.", color = AiMuted, fontSize = 10.sp)
                 }

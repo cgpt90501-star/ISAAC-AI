@@ -85,6 +85,15 @@ class IsaacTrustedBackendClient(
         val rsi = context?.optDouble("rsi14_m15", Double.NaN)?.takeIf { it.isFinite() }
         val macd = context?.optDouble("macd_histogram_m15", Double.NaN)?.takeIf { it.isFinite() }
         val atr = context?.optDouble("atr14_m15", Double.NaN)?.takeIf { it.isFinite() }
+        fun contextNumber(name: String): Double? =
+            context?.optDouble(name, Double.NaN)?.takeIf { it.isFinite() }
+        val ema50H1 = contextNumber("ema50_h1")
+        val ema200H1 = contextNumber("ema200_h1")
+        val ema50H4 = contextNumber("ema50_h4")
+        val ema200H4 = contextNumber("ema200_h4")
+        val h1Support = contextNumber("h1_support")
+        val h1Resistance = contextNumber("h1_resistance")
+        val distanceFromEma50 = contextNumber("distance_from_ema50_pips")
         val spread = context?.optDouble("spread_pips", Double.NaN)?.takeIf { it.isFinite() }
         fun planNumber(name: String): Double? =
             plan?.optDouble(name, Double.NaN)?.takeIf { it.isFinite() }
@@ -99,6 +108,14 @@ class IsaacTrustedBackendClient(
             currentBid = json.optDouble("signed_bid", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
             currentAsk = json.optDouble("signed_ask", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
             h1Structure = context?.optString("h1_structure")?.takeIf { it.isNotBlank() },
+            ema50H1 = ema50H1,
+            ema200H1 = ema200H1,
+            ema50H4 = ema50H4,
+            ema200H4 = ema200H4,
+            h1Support = h1Support,
+            h1Resistance = h1Resistance,
+            m15Pattern = context?.optString("m15_pattern")?.takeIf { it.isNotBlank() },
+            distanceFromEma50Pips = distanceFromEma50,
             rsi14M15 = rsi,
             macdHistogramM15 = macd,
             atr14M15 = atr,
@@ -610,6 +627,14 @@ data class AutomationDiagnostics(
     val currentBid: Double?,
     val currentAsk: Double?,
     val h1Structure: String?,
+    val ema50H1: Double?,
+    val ema200H1: Double?,
+    val ema50H4: Double?,
+    val ema200H4: Double?,
+    val h1Support: Double?,
+    val h1Resistance: Double?,
+    val m15Pattern: String?,
+    val distanceFromEma50Pips: Double?,
     val rsi14M15: Double?,
     val macdHistogramM15: Double?,
     val atr14M15: Double?,

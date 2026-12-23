@@ -30,6 +30,7 @@ class TradingWorkspaceRenderingTest {
             "BUY STRENGTH", "SELL STRENGTH", "▥ Market Data Info",
             "EUR/USD · LIVE CANDLES", "5 BARS",
             "LIVE DEMO RISK · POSITION HEALTH", "Free margin", "Daily loss", "Equity drawdown", "Position monitor",
+            "H1 EMA50", "H1 EMA200", "H4 EMA50", "H4 EMA200", "MACD hist", "ATR14", "H1 support", "H1 resistance",
             "EUR/USD", "OPEN LONG", "OPEN SHORT", "LOT"
         ).forEach { label ->
             composeRule.onNodeWithText(label, substring = false).performScrollTo().assertIsDisplayed()

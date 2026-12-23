@@ -41,6 +41,30 @@ class IsaacTrustedBackendClientTest {
     }
 
     @Test
+    fun automationDiagnosticsParsesLiveIndicatorAndStructureValues() {
+        val client = IsaacTrustedBackendClient(bearerToken = "a".repeat(40))
+        val json = JSONObject().apply {
+            put("account_mode", "DEMO_ONLY")
+            put("strategy_context", JSONObject().apply {
+                put("ema50_h1", 1.08123); put("ema200_h1", 1.07987)
+                put("ema50_h4", 1.08050); put("ema200_h4", 1.07750)
+                put("h1_support", 1.07500); put("h1_resistance", 1.08500)
+                put("m15_pattern", "BULLISH_ENGULFING")
+                put("distance_from_ema50_pips", 4.2)
+                put("rsi14_m15", 55.0); put("macd_histogram_m15", 0.00012)
+                put("atr14_m15", 0.00080)
+            })
+        }
+        val parsed = client.parseAutomationDiagnostics(json)
+        assertEquals(1.08123, parsed.ema50H1!!, 0.000001)
+        assertEquals(1.07750, parsed.ema200H4!!, 0.000001)
+        assertEquals(1.07500, parsed.h1Support!!, 0.000001)
+        assertEquals("BULLISH_ENGULFING", parsed.m15Pattern)
+        assertEquals(0.00012, parsed.macdHistogramM15!!, 0.000001)
+        assertEquals(0.00080, parsed.atr14M15!!, 0.000001)
+    }
+
+    @Test
     fun riskSnapshotParsesLiveRiskAndRequiresDemoReadOnlyIdentity() {
         val client=IsaacTrustedBackendClient(bearerToken="a".repeat(40))
         val json=JSONObject().apply {
