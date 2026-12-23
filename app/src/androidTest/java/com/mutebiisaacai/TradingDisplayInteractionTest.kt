@@ -33,8 +33,8 @@ class TradingDisplayInteractionTest {
     fun referenceTerminalShowsManualDemoControlsAndPassiveMarketPanel() {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-approved-trading-screen").assertIsDisplayed()
-        composeRule.onNodeWithText("BUY", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("SELL", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("BUY", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("SELL", substring = false).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Market Data Info").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("DISPLAY ONLY", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("OPEN LONG").performScrollTo().assertIsDisplayed()
@@ -45,7 +45,7 @@ class TradingDisplayInteractionTest {
     fun settingsAreAvailableWithoutReplacingTheReferenceTerminal() {
         renderDashboard()
         composeRule.onNodeWithText("SETTINGS", substring = true).performScrollTo().performClick()
-        composeRule.onNodeWithText("BOT B · CONNECTION & SETTINGS").assertIsDisplayed()
+        composeRule.onNodeWithText("BOT B · CONNECTION & SETTINGS", substring = false).assertIsDisplayed()
         composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("INDEPENDENT AI TRADER").performScrollTo().assertIsDisplayed()
     }
