@@ -41,7 +41,14 @@ async def cached_read(key: tuple, ttl_seconds: float,
         try:
             value = await loader()
         except Exception as error:
-            if getattr(error, "http_status", None) == 429:
+            status = (
+                getattr(error, "http_status", None)
+                or getattr(error, "status_code", None)
+                or getattr(error, "status", None)
+            )
+            if status == 429:
+                # A fixed conservative cooldown prevents a tight retry loop
+                # even when a client library exposes different status fields.
                 _BACKOFF_UNTIL[key] = time.monotonic() + 10.0
             raise
         _BACKOFF_UNTIL.pop(key, None)
