@@ -13,7 +13,7 @@ class AsyncExnessReadOnlyClientTests(unittest.TestCase):
             "test-api-key",
             Ed25519PrivateKey.generate(),
             "123456",
-            "https://gateway.example",
+            "https://api.exness.com",
             3.0,
         )
 
@@ -26,7 +26,7 @@ class AsyncExnessReadOnlyClientTests(unittest.TestCase):
                 self.assertIn("EXN-SIGN", headers)
                 self.assertIn("EXN-DATA", headers)
                 if "access-point?" in url:
-                    return b'{"access_point":"https://account.example","account_id":"123456"}'
+                    return b'{"access_point":"https://ap-f0933b56.exness.com","account_id":"123456"}'
                 return b'{"account_id":"123456","currency":"USD"}'
 
             client = AsyncExnessReadOnlyClient(self.config, transport)
@@ -43,7 +43,7 @@ class AsyncExnessReadOnlyClientTests(unittest.TestCase):
     def test_invalid_access_point_fails_closed(self):
         async def scenario():
             async def transport(*args):
-                return b'{"access_point":"http://unsafe.example"}'
+                return b'{"access_point":"https://attacker.example"}'
 
             client = AsyncExnessReadOnlyClient(self.config, transport)
             with self.assertRaises(ExnessApiError):
@@ -54,7 +54,7 @@ class AsyncExnessReadOnlyClientTests(unittest.TestCase):
     def test_discovery_rejects_mismatched_account_id(self):
         async def scenario():
             async def transport(*args):
-                return b'{"access_point":"https://account.example","account_id":"999999"}'
+                return b'{"access_point":"https://ap-f0933b56.exness.com","account_id":"999999"}'
 
             client = AsyncExnessReadOnlyClient(self.config, transport)
             with self.assertRaises(ExnessApiError):
@@ -82,7 +82,7 @@ class AsyncExnessReadOnlyClientTests(unittest.TestCase):
                 self.assertIn("EXN-SIGN", headers)
                 self.assertIn("EXN-DATA", headers)
                 if "access-point?" in url:
-                    return b'{"access_point":"https://account.example","account_id":"123456"}'
+                    return b'{"access_point":"https://ap-f0933b56.exness.com","account_id":"123456"}'
                 return b'{"items":[{"event_time":"2026-12-18T10:00:00Z","deal":{"position_id":"123","instrument":"EURUSD","type":"close"}}],"next_cursor":null}'
 
             client = AsyncExnessReadOnlyClient(self.config, transport)

@@ -23,7 +23,7 @@ class ExnessReadOnlyClientTests(unittest.TestCase):
         self.hex_key = (seed + public).hex()
         self.config = ExnessReadOnlyConfig(
             "exnsk-test-public-id", self.key, "123456",
-            "https://gateway.example", 2.0,
+            "https://api.exness.com", 2.0,
         )
 
     def test_signed_get_headers_match_documented_payload_and_signature(self):
@@ -78,9 +78,10 @@ class ExnessReadOnlyClientTests(unittest.TestCase):
             _load_private_key(bad)
 
     def test_base_url_must_be_https_origin(self):
-        self.assertEqual(_https_origin("https://gateway.example/"), "https://gateway.example")
+        self.assertEqual(_https_origin("https://api.exness.com/"), "https://api.exness.com")
         for value in ("http://gateway.example", "https://user:pass@gateway.example",
-                      "https://gateway.example/path", "https://gateway.example/?x=1"):
+                      "https://api.exness.com/path",
+        "https://attacker.example", "https://api.exness.com/?x=1"):
             with self.assertRaises(ValueError):
                 _https_origin(value)
 
@@ -89,7 +90,7 @@ class ExnessReadOnlyClientTests(unittest.TestCase):
         def transport(method, url, headers, body, timeout):
             calls.append((method, url, headers, body, timeout))
             if "access-point?" in url:
-                return b'{"access_point":"https://account-ap.example","account_id":"123456"}'
+                return b'{"access_point":"https://ap-f0933b56.exness.com","account_id":"123456"}'
             return b'{"account_id":"123456","currency":"USD","mode":"DEMO"}'
         client = ExnessReadOnlyClient(self.config, transport)
         result = client.read_account()
@@ -102,7 +103,7 @@ class ExnessReadOnlyClientTests(unittest.TestCase):
     def test_invalid_access_point_is_rejected(self):
         client = ExnessReadOnlyClient(
             self.config,
-            lambda *args: b'{"access_point":"http://not-secure.example"}',
+            lambda *args: b'{"access_point":"https://attacker.example"}',
         )
         with self.assertRaises(ExnessApiError):
             client.discover_access_point()
@@ -110,7 +111,7 @@ class ExnessReadOnlyClientTests(unittest.TestCase):
     def test_discovery_rejects_mismatched_account_id(self):
         client = ExnessReadOnlyClient(
             self.config,
-            lambda *args: b'{"access_point":"https://account-ap.example","account_id":"999999"}',
+            lambda *args: b'{"access_point":"https://ap-f0933b56.exness.com","account_id":"999999"}',
         )
         with self.assertRaises(ExnessApiError):
             client.discover_access_point()

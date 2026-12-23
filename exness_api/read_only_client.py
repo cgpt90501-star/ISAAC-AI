@@ -56,10 +56,30 @@ def _b64url(raw: bytes) -> str:
 
 def _https_origin(value: str) -> str:
     parsed = urlsplit(value)
-    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
-            or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
-        raise ValueError("Expected an HTTPS base URL without credentials, path, query or fragment.")
-    return f"https://{parsed.netloc}"
+    try:
+        port = parsed.port
+    except ValueError:
+        raise ValueError("Exness host contains an invalid port.") from None
+    hostname = (parsed.hostname or "").rstrip(".").lower()
+    official_domain = (
+        hostname == "exness.com"
+        or hostname.endswith(".exness.com")
+        or hostname == "exness-api.com"
+        or hostname.endswith(".exness-api.com")
+    )
+    if (
+        parsed.scheme != "https"
+        or not hostname
+        or not official_domain
+        or port not in (None, 443)
+        or parsed.username
+        or parsed.password
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("Expected an official Exness HTTPS origin without credentials, port, path, query or fragment.")
+    return f"https://{hostname}"
 
 
 def _load_private_key(value: str):
