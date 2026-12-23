@@ -109,6 +109,32 @@ def _demo_execution_authorized(env) -> bool:
     )
 
 
+_DIAGNOSTICS_READ_ONLY_PATHS = frozenset({
+    "/health",
+    "/diagnose",
+    "/v1/status",
+    "/v1/account/verification",
+    "/v1/market-data/candles",
+    "/v1/automation/diagnostics",
+})
+
+
+def _diagnostics_worker_route_allowed(method: str, path: str) -> bool:
+    return method == "GET" and path in _DIAGNOSTICS_READ_ONLY_PATHS
+
+
+@app.middleware("http")
+async def diagnostics_worker_read_only_boundary(request: Request, call_next):
+    env = _request_environment(request)
+    if _is_read_only_diagnostics_worker(env):
+        if not _diagnostics_worker_route_allowed(request.method, request.url.path):
+            return JSONResponse(
+                status_code=404,
+                content={"detail": "Route is not exposed by the read-only diagnostics Worker."},
+            )
+    return await call_next(request)
+
+
 def _load_config(request: Request | None = None):
     try:
         env = _request_environment(request) if request is not None else None

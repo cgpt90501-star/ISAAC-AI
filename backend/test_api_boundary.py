@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from backend.app import app, _authorized, _calendar_gate, _demo_execution_authorized, _is_read_only_diagnostics_worker, _journal_ready, _request_environment
+from backend.app import app, _authorized, _calendar_gate, _demo_execution_authorized, _diagnostics_worker_route_allowed, _is_read_only_diagnostics_worker, _journal_ready, _request_environment
 from backend.calendar_client import PublicEconomicCalendar
 
 
@@ -83,6 +83,18 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertEqual(values["ECONOMIC_CALENDAR_SOURCE"], "trusted-calendar")
         self.assertEqual(values["GROQ_KEY"], "server-side-ai-provider-secret")
         self.assertNotIn("UNRELATED_SECRET", values)
+
+    def test_diagnostics_worker_exposes_only_the_explicit_read_only_paths(self):
+        allowed = {
+            "/health", "/diagnose", "/v1/status",
+            "/v1/account/verification", "/v1/market-data/candles",
+            "/v1/automation/diagnostics",
+        }
+        for path in allowed:
+            self.assertTrue(_diagnostics_worker_route_allowed("GET", path), path)
+        self.assertFalse(_diagnostics_worker_route_allowed("POST", "/v1/automation/diagnostics"))
+        self.assertFalse(_diagnostics_worker_route_allowed("GET", "/v1/automation/control"))
+        self.assertFalse(_diagnostics_worker_route_allowed("POST", "/v1/demo/positions/open"))
 
     def test_read_only_diagnostics_worker_cannot_mutate_controller_state(self):
         self.assertTrue(_is_read_only_diagnostics_worker({
