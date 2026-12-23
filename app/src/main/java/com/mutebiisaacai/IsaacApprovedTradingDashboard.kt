@@ -1,6 +1,5 @@
 package com.mutebi.isaacai
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,10 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
@@ -69,7 +66,6 @@ private fun dashboardBackendClient(context: android.content.Context): IsaacTrust
 @Composable
 fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var selectedTab by remember { mutableStateOf("HOME") }
-    var timeframe by remember { mutableStateOf("M15") }
     var robotState by remember { mutableStateOf("UNKNOWN") }
     var executionMonitorReady by remember { mutableStateOf(false) }
     var robotMessage by remember { mutableStateOf("Broker feed not connected · trading locked") }
@@ -88,10 +84,6 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var manualMessage by remember { mutableStateOf("Manual DEMO orders are waiting for verified market data.") }
     var managedPositions by remember { mutableStateOf<JSONObject?>(null) }
     var marketFeedStatus by remember { mutableStateOf("Not connected") }
-    var chartCandlesByTimeframe by remember { mutableStateOf<Map<String, List<IsaacChartCandle>>>(emptyMap()) }
-    var chartCandles by remember { mutableStateOf<List<IsaacChartCandle>>(emptyList()) }
-    val currentTimeframe by rememberUpdatedState(timeframe)
-    val currentChartCandlesByTimeframe by rememberUpdatedState(chartCandlesByTimeframe)
     val currentManualLot by rememberUpdatedState(manualLot)
     val currentTrustedExecutionAuthorized by rememberUpdatedState(trustedExecutionAuthorized)
     var brokerSnapshot by remember { mutableStateOf<JSONObject?>(null) }
@@ -119,49 +111,18 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         }
     }
 
-    // Market Data Info itself is display-only. A separate verified-feed
-    // task refreshes the four chart timeframes once per minute.
+    // Dashboard telemetry is refreshed as one read-only report. The dashboard
+    // never downloads or renders candle history.
     LaunchedEffect(apiConnected) {
         if (apiConnected) {
             while (true) {
-                kotlinx.coroutines.delay(60_000L)
+                delay(60_000L)
                 try {
                     val backend = dashboardBackendClient(appContext)
-                    val report = backend.readAutomationDiagnosticsReport()
-                    automationDiagnostics = backend.parseAutomationDiagnostics(report)
+                    automationDiagnostics = backend.readAutomationDiagnostics()
                     diagnosticsLoadError = null
-                    val candleSets = report.optJSONObject("market_candles")
-                    val refreshed = linkedMapOf<String, List<IsaacChartCandle>>()
-                    for (frame in listOf("M5", "M15", "H1", "H4")) {
-                        val candleArray = candleSets?.optJSONArray(frame) ?: continue
-                        val candles = with(IsaacTrustedBackendClient) { candleArray.toCandles() }
-                        check(candles.zipWithNext().all { (previous, next) ->
-                            previous.time < next.time
-                        }) { "Signed $frame candle timestamps are not strictly increasing." }
-                        if (candles.isNotEmpty()) {
-                            refreshed[frame] = candles.takeLast(5).mapIndexed { index, candle ->
-                                IsaacChartCandle(index + 1L, candle.open, candle.high, candle.low, candle.close)
-                            }
-                        }
-                    }
-                    if (refreshed.keys.containsAll(listOf("M5", "M15", "H1", "H4"))) {
-                        val merged = currentChartCandlesByTimeframe.toMutableMap().apply { putAll(refreshed) }
-                        chartCandlesByTimeframe = merged
-                        if (refreshed.containsKey(currentTimeframe)) {
-                            chartCandles = refreshed[currentTimeframe]?.takeLast(5).orEmpty()
-                            marketFeedStatus = "Auto-refreshed " + chartCandles.size + " EURUSD " + currentTimeframe + " candles"
-                        } else {
-                            marketFeedStatus = "Latest " + currentTimeframe + " refresh unavailable · showing last verified candles"
-                        }
-                    } else {
-                        marketFeedStatus = "Latest multi-timeframe chart refresh unavailable · showing last verified candles"
-                    }
-                    try {
-                        managedPositions = backend.readManagedDemoPositions()
-                    } catch (_: Exception) {
-                        // Keep the last broker-confirmed ownership view when the journal is unavailable.
-                    }
                     if (currentTrustedExecutionAuthorized) {
+                        try { managedPositions = backend.readManagedDemoPositions() } catch (_: Exception) { }
                         var ruleMonitorReady = false
                         var aiMonitorReady = false
                         try {
@@ -169,26 +130,18 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             robotState = control.state
                             robotMessage = "Rule-based automation: " + control.state
                             ruleMonitorReady = control.monitorSchedulerReady
-                        } catch (_: Exception) {
-                            robotMessage = "Rule-based control status is unavailable."
-                        }
+                        } catch (_: Exception) { robotMessage = "Rule-based control status is unavailable." }
                         try {
                             val aiControl = backend.readAiTradingControl()
                             aiState = aiControl.state
                             aiMessage = "Independent AI trader: " + aiControl.state
                             aiMonitorReady = aiControl.monitorSchedulerReady
-                        } catch (_: Exception) {
-                            aiMessage = "AI trader control status is unavailable."
-                        }
+                        } catch (_: Exception) { aiMessage = "AI trader control status is unavailable." }
                         executionMonitorReady = ruleMonitorReady && aiMonitorReady
-                        try {
-                            riskSnapshot = backend.readRiskState(currentManualLot)
-                        } catch (_: Exception) {
-                            // Risk telemetry never authorizes an order.
-                        }
+                        try { riskSnapshot = backend.readRiskState(currentManualLot) } catch (_: Exception) { }
                     }
                 } catch (error: Exception) {
-                    diagnosticsLoadError = error.message?.take(120) ?: "Signed candle refresh is unavailable."
+                    diagnosticsLoadError = error.message?.take(120) ?: "Read-only dashboard refresh is unavailable."
                 }
             }
         }
@@ -202,41 +155,13 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         }
         controlScope.launch {
             safeRefreshBusy = true
-            safeRefreshMessage = "Refreshing signed read-only data…"
+            safeRefreshMessage = "Refreshing shared read-only data…"
             try {
                 val backend = dashboardBackendClient(appContext)
-                val report = backend.readAutomationDiagnosticsReport()
-                automationDiagnostics = backend.parseAutomationDiagnostics(report)
+                automationDiagnostics = backend.readAutomationDiagnostics()
                 diagnosticsLoadError = null
-                val candleSets = report.optJSONObject("market_candles")
-                val frames = listOf("M5", "M15", "H1", "H4")
-                val refreshed = linkedMapOf<String, List<IsaacChartCandle>>()
-                for (frame in frames) {
-                    val candleArray = candleSets?.optJSONArray(frame) ?: continue
-                    val candles = with(IsaacTrustedBackendClient) { candleArray.toCandles() }
-                    check(candles.zipWithNext().all { (previous, next) -> previous.time < next.time }) {
-                        "Signed $frame candle timestamps are not strictly increasing."
-                    }
-                    if (candles.isNotEmpty()) {
-                        refreshed[frame] = candles.takeLast(5).mapIndexed { index, candle ->
-                            IsaacChartCandle(index + 1L, candle.open, candle.high, candle.low, candle.close)
-                        }
-                    }
-                }
-                val allFramesReady = refreshed.keys.containsAll(frames)
-                if (allFramesReady) {
-                    chartCandlesByTimeframe = chartCandlesByTimeframe.toMutableMap().apply { putAll(refreshed) }
-                    chartCandles = refreshed[timeframe].orEmpty().takeLast(5)
-                    marketFeedStatus = "Safe-refreshed all four EURUSD timeframes · last 5 candles"
-                } else {
-                    marketFeedStatus = "Partial refresh · last verified candles retained"
-                }
                 if (currentTrustedExecutionAuthorized) {
-                    try {
-                        managedPositions = backend.readManagedDemoPositions()
-                    } catch (_: Exception) {
-                        // Keep the last broker-confirmed ownership view.
-                    }
+                    try { managedPositions = backend.readManagedDemoPositions() } catch (_: Exception) { }
                     var ruleMonitorReady = false
                     var aiMonitorReady = false
                     try {
@@ -244,29 +169,17 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         robotState = control.state
                         robotMessage = "Rule-based automation: " + control.state
                         ruleMonitorReady = control.monitorSchedulerReady
-                    } catch (_: Exception) {
-                        robotMessage = "Rule-based control status is unavailable."
-                    }
+                    } catch (_: Exception) { robotMessage = "Rule-based control status is unavailable." }
                     try {
                         val aiControl = backend.readAiTradingControl()
                         aiState = aiControl.state
                         aiMessage = "Independent AI trader: " + aiControl.state
                         aiMonitorReady = aiControl.monitorSchedulerReady
-                    } catch (_: Exception) {
-                        aiMessage = "AI trader control status is unavailable."
-                    }
+                    } catch (_: Exception) { aiMessage = "AI trader control status is unavailable." }
                     executionMonitorReady = ruleMonitorReady && aiMonitorReady
-                    try {
-                        riskSnapshot = backend.readRiskState(currentManualLot)
-                    } catch (_: Exception) {
-                        // Keep the last verified risk snapshot.
-                    }
+                    try { riskSnapshot = backend.readRiskState(currentManualLot) } catch (_: Exception) { }
                 }
-                safeRefreshMessage = if (allFramesReady) {
-                    "SAFE REFRESH COMPLETE · NO ORDERS SENT"
-                } else {
-                    "SAFE REFRESH PARTIAL · previous verified candles kept"
-                }
+                safeRefreshMessage = "SAFE REFRESH COMPLETE · NO ORDERS SENT"
             } catch (error: Exception) {
                 diagnosticsLoadError = error.message?.take(120) ?: "Safe refresh failed."
                 safeRefreshMessage = "SAFE REFRESH FAILED · last verified values kept"
@@ -388,20 +301,12 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     TextButton(onClick = { selectedTab = "HOME" }) { Text("BACK", color = Color.White) }
                 }
                 IsaacTradingConnectionPanel(
-                    timeframe = timeframe,
                     onTrustedBackendVerified = { trustedExecutionAuthorized = it },
                     onTrustedMonitorReady = { executionMonitorReady = it },
-                    onReadOnlyVerified = { candleSets, snapshot ->
+                    onReadOnlyVerified = { _, snapshot ->
                         brokerSnapshot = snapshot
                         apiConnected = true
-                        chartCandlesByTimeframe = candleSets.mapValues { (_, candles) ->
-                            candles.mapIndexed { index, candle ->
-                                IsaacChartCandle(index + 1L, candle.open, candle.high, candle.low, candle.close)
-                            }
-                        }
-                        if (!chartCandlesByTimeframe.containsKey(timeframe)) timeframe = "M15"
-                        chartCandles = chartCandlesByTimeframe[timeframe]?.takeLast(5).orEmpty()
-                        marketFeedStatus = "Verified " + chartCandles.size + " EURUSD " + timeframe + " candles"
+                        marketFeedStatus = "Shared signed market data connected"
                         controlScope.launch {
                             val backend = try {
                                 dashboardBackendClient(appContext)
@@ -485,7 +390,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         Column(horizontalAlignment = Alignment.End) {
                             BotBControlButton("● LIVE", AiGreen, enabled = true) { selectedTab = "SETTINGS" }
                             Text("v2.4 PRO", color = AiGold, fontSize = 9.sp)
-                            Text("FOREX · EUR/USD", color = AiMuted, fontSize = 8.sp)
+                            Text("FOREX · GOLD · XAUUSD", color = AiMuted, fontSize = 8.sp)
                             TextButton(onClick = { safeRefresh() }, enabled = apiConnected && !safeRefreshBusy) {
                                 Text(if (safeRefreshBusy) "REFRESHING…" else "SAFE REFRESH", color = if (safeRefreshBusy) AiMuted else AiCyan, fontSize = 8.sp)
                             }
@@ -534,61 +439,23 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         }
                     }
                 }
-                BotBPanel(Modifier.fillMaxWidth()) {
+                BotBPanel(Modifier.fillMaxWidth().testTag("isaac-market-strength")) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("EUR/USD · LIVE CANDLES", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("5 BARS", color = AiMuted, fontSize = 8.sp)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("M5", "M15", "H1", "H4").forEach { frame ->
-                            val available = chartCandlesByTimeframe.containsKey(frame)
-                            TextButton(
-                                enabled = available,
-                                onClick = {
-                                    timeframe = frame
-                                    chartCandles = chartCandlesByTimeframe[frame]?.takeLast(5).orEmpty()
-                                    marketFeedStatus = "Verified " + chartCandles.size + " EURUSD " + frame + " candles"
-                                },
-                                modifier = Modifier.weight(1f).testTag("isaac-timeframe-$frame")
-                            ) {
-                                Text(frame, color = if (timeframe == frame) AiGold else AiMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                            }
+                        Column {
+                            Text("BUY STRENGTH", color = AiGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("— %", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                        }
+                        Text("»", color = AiGold, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("SELL STRENGTH", color = AiRed, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("— %", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
                         }
                     }
-                    if (chartCandles.isEmpty()) {
-                        Text("Connect Everything to load signed Exness candles.", color = AiMuted, fontSize = 9.sp)
-                    } else {
-                        Canvas(
-                            Modifier.fillMaxWidth().height(132.dp)
-                                .background(Color(0xFF030609))
-                                .testTag("isaac-candlestick-chart")
-                        ) {
-                            val visible = chartCandles.takeLast(5)
-                            val highest = visible.maxOf { it.high }
-                            val lowest = visible.minOf { it.low }
-                            val range = (highest - lowest).coerceAtLeast(0.00001)
-                            fun y(price: Double): Float =
-                                size.height - 8f - ((price - lowest) / range).toFloat() * (size.height - 16f)
-                            for (line in 1..3) {
-                                val yLine = size.height * line / 4f
-                                drawLine(
-                                    AiMuted.copy(alpha = 0.16f),
-                                    Offset(0f, yLine),
-                                    Offset(size.width, yLine),
-                                    strokeWidth = 1f
-                                )
-                            }
-                            val slot = size.width / (visible.size + 1).toFloat()
-                            visible.forEachIndexed { index, candle ->
-                                val x = slot * (index + 1)
-                                val candleColor = if (candle.close >= candle.open) AiGreen else AiRed
-                                drawLine(candleColor, Offset(x, y(candle.high)), Offset(x, y(candle.low)), strokeWidth = 1.5f)
-                                drawLine(candleColor, Offset(x, y(candle.open)), Offset(x, y(candle.close)), strokeWidth = 7f)
-                            }
-                        }
-                        Text("Last 5 signed $timeframe candles · Exness read-only feed", color = AiMuted, fontSize = 8.sp)
-                        Text(safeRefreshMessage, color = if (safeRefreshMessage.contains("FAILED") || safeRefreshMessage.contains("PARTIAL")) AiGold else AiMuted, fontSize = 7.sp)
+                    Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(8.dp))) {
+                        Box(Modifier.weight(1f).fillMaxHeight().background(AiGreen))
+                        Box(Modifier.weight(1f).fillMaxHeight().background(AiRed))
                     }
+                    Text("Strength values appear only when supplied by verified AI analysis.", color = AiMuted, fontSize = 8.sp)
                 }
                 BotBPanel(Modifier.fillMaxWidth()) {
                     Text("LIVE DEMO RISK · POSITION HEALTH", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -649,15 +516,12 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         val bid = d?.currentBid
                         val ask = d?.currentAsk
                         val mid = if (bid != null && ask != null) (bid + ask) / 2.0 else null
-                        BotBInfoRow("Symbol", "EUR/USD")
+                        BotBInfoRow("Symbol", "XAUUSD · GOLD")
                         BotBInfoRow("Price", mid?.let { "%.5f".format(Locale.US, it) } ?: "—")
                         BotBInfoRow("Spread", d?.spreadPips?.let { "%.1f pips".format(Locale.US, it) } ?: "—")
                         BotBInfoRow("Session", d?.sessionAllowed?.let { if (it) "London / New York · Active" else "Outside session" } ?: "Awaiting AI feed")
-                        BotBInfoRow("Timeframe", timeframe)
+                        BotBInfoRow("Timeframe", "Live market")
                         BotBInfoRow("Trend", d?.h1Structure ?: "Awaiting AI feed")
-                        BotBInfoRow("MACD hist", d?.macdHistogramM15?.let { "%.5f".format(Locale.US, it) } ?: "—")
-                        BotBInfoRow("ATR14", d?.atr14M15?.let { "%.1f pips".format(Locale.US, it / 0.0001) } ?: "—")
-                        BotBInfoRow("EMA50 distance", d?.distanceFromEma50Pips?.let { "%.1f pips".format(Locale.US, it) } ?: "—")
                         Text("DISPLAY ONLY · no market-data request is made by this panel.", color = AiGreen, fontSize = 7.sp, fontWeight = FontWeight.Bold)
                     }
                     BotBPanel(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1012,15 +876,3 @@ private fun InfoLine(label: String, value: String, valueColor: Color = Color.Whi
     }
 }
 
-private data class IsaacChartCandle(
-    val time: Long,
-    val open: Double,
-    val high: Double,
-    val low: Double,
-    val close: Double
-) {
-    fun isValid(): Boolean = time > 0L &&
-        open.isFinite() && high.isFinite() && low.isFinite() && close.isFinite() &&
-        open > 0.0 && high >= maxOf(open, close, low) &&
-        low > 0.0 && low <= minOf(open, close, high)
-}
