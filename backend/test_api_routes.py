@@ -83,7 +83,12 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
                 transport=transport, base_url="https://isaac.test"
             ) as client:
                 return await client.request(method, path, **kwargs)
-        return asyncio.run(scenario())
+        with patch.object(backend_module, "_request_environment", return_value={
+            "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
+            "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+            "ISAAC_DEMO_EXECUTION_ENABLED": "true",
+        }):
+            return asyncio.run(scenario())
 
     def test_status_requires_bearer_and_does_not_claim_live_readiness(self):
         with patch.object(backend_module, "_load_config", return_value=self.config):

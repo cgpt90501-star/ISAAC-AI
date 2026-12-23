@@ -36,7 +36,9 @@ class RiskStateRouteTests(unittest.IsolatedAsyncioTestCase):
             with (
                 patch.object(backend_module,"_require_config",return_value=config),
                 patch.object(backend_module,"_request_environment",return_value={
-                    "ISAAC_DEMO_EXECUTION_ENABLED":"true" if enabled else "false"}),
+                    "ISAAC_DEMO_EXECUTION_ENABLED":"true" if enabled else "false",
+                    "ISAAC_WORKER_NAME":"isaac-ai-trusted-backend" if enabled else "isaac-exness-diagnostics",
+                    "ISAAC_WORKER_MODE":"TRUSTED_DEMO_EXECUTION" if enabled else "READ_ONLY_DEMO_DIAGNOSTICS"}),
                 patch.object(backend_module,"_execution_journal",return_value=journal),
                 patch.object(backend_module,"_journal_ready",return_value=True),
                 patch.object(backend_module,"_read_only_client",return_value=_ReadOnlyClient()),
@@ -61,7 +63,7 @@ class RiskStateRouteTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_diagnostics_worker_cannot_write_or_expose_trusted_risk_state(self):
         response,journal=await self._request(enabled=False)
-        self.assertEqual(response.status_code,403)
+        self.assertEqual(response.status_code,404)
         self.assertIsNone(journal.recorded)
         self.assertIsNone(journal.risk_args)
 

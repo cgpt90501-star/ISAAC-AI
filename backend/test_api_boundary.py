@@ -112,6 +112,8 @@ class BackendApiBoundaryTests(unittest.TestCase):
             "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
             "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
         }))
+        self.assertTrue(_is_read_only_diagnostics_worker({}))
+        self.assertTrue(_is_read_only_diagnostics_worker(None))
 
     def test_read_only_diagnostics_worker_cannot_be_authorized_for_execution(self):
         self.assertFalse(_demo_execution_authorized({

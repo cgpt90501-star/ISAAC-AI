@@ -31,6 +31,8 @@ class AssistantProxyTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(backend_module,"_require_config",return_value=SimpleNamespace()),
                 patch.object(backend_module,"_request_environment",return_value={
                     "ISAAC_DEMO_EXECUTION_ENABLED":"true" if enabled else "false",
+                    "ISAAC_WORKER_NAME":"isaac-ai-trusted-backend" if enabled else "isaac-exness-diagnostics",
+                    "ISAAC_WORKER_MODE":"TRUSTED_DEMO_EXECUTION" if enabled else "READ_ONLY_DEMO_DIAGNOSTICS",
                     "GROQ_KEY":key,
                 }),
                 patch("httpx.AsyncClient",_ProviderClient),
@@ -57,7 +59,7 @@ class AssistantProxyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_read_only_diagnostics_worker_cannot_proxy_assistant_requests(self):
         response=await self._request(enabled=False)
-        self.assertEqual(response.status_code,403)
+        self.assertEqual(response.status_code,404)
 
     async def test_missing_provider_secret_fails_closed(self):
         response=await self._request(key="")
