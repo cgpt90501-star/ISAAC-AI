@@ -345,12 +345,14 @@ class IsaacExecutionJournal(DurableObject):
         # A pending broker mutation is already being resolved by its transaction
         # waiter/coordinator. Defer its monitor alarm without issuing another
         # account, snapshot, or tick request while the mutation is unresolved.
+        deferred_pending = False
         if tasks:
             active_tasks = []
             for task in tasks:
                 pending_record = await self.get_intent(task.intent_id)
                 if (isinstance(pending_record, dict)
                         and pending_record.get("state") in {"CLOSE_PENDING", "PARTIAL_CLOSE_PENDING"}):
+                    deferred_pending = True
                     self.sql.exec(
                         "UPDATE position_monitor_tasks SET next_check_ms = ?, last_check_ms = ? WHERE intent_id = ?",
                         now + 30_000, now, task.intent_id,
@@ -360,6 +362,13 @@ class IsaacExecutionJournal(DurableObject):
             tasks = active_tasks
 
         if not tasks and not controller_running and not ai_running:
+            upcoming = self.sql.exec(
+                "SELECT MIN(next_check_ms) AS next_ms FROM position_monitor_tasks WHERE state = 'ACTIVE'"
+            ).one()
+            if upcoming.next_ms is not None:
+                self.ctx.storage.setAlarm(upcoming.next_ms)
+            return
+        if not tasks and deferred_pending:
             upcoming = self.sql.exec(
                 "SELECT MIN(next_check_ms) AS next_ms FROM position_monitor_tasks WHERE state = 'ACTIVE'"
             ).one()
