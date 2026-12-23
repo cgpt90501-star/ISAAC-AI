@@ -341,6 +341,24 @@ class IsaacExecutionJournal(DurableObject):
             ai_running = ai_state.get("state") == "RUNNING"
         except Exception:
             ai_running = False
+
+        # A pending broker mutation is already being resolved by its transaction
+        # waiter/coordinator. Defer its monitor alarm without issuing another
+        # account, snapshot, or tick request while the mutation is unresolved.
+        if tasks:
+            active_tasks = []
+            for task in tasks:
+                pending_record = await self.get_intent(task.intent_id)
+                if (isinstance(pending_record, dict)
+                        and pending_record.get("state") in {"CLOSE_PENDING", "PARTIAL_CLOSE_PENDING"}):
+                    self.sql.exec(
+                        "UPDATE position_monitor_tasks SET next_check_ms = ?, last_check_ms = ? WHERE intent_id = ?",
+                        now + 30_000, now, task.intent_id,
+                    )
+                else:
+                    active_tasks.append(task)
+            tasks = active_tasks
+
         if not tasks and not controller_running and not ai_running:
             upcoming = self.sql.exec(
                 "SELECT MIN(next_check_ms) AS next_ms FROM position_monitor_tasks WHERE state = 'ACTIVE'"
@@ -397,12 +415,6 @@ class IsaacExecutionJournal(DurableObject):
             execution_authorized = _demo_execution_authorized(values)
             for task in tasks:
                 intent_record = await self.get_intent(task.intent_id)
-                if isinstance(intent_record, dict) and intent_record.get("state") in {"CLOSE_PENDING", "PARTIAL_CLOSE_PENDING"}:
-                    self.sql.exec(
-                        "UPDATE position_monitor_tasks SET next_check_ms = ?, last_check_ms = ? WHERE intent_id = ?",
-                        now + 30_000, now, task.intent_id,
-                    )
-                    continue
                 if not isinstance(intent_record, dict) or intent_record.get("state") != "POSITION_MONITORING":
                     task_state = "STOPPED" if isinstance(intent_record, dict) and intent_record.get("state") == "CLOSED" else "RECONCILIATION_REQUIRED"
                     self.sql.exec(
