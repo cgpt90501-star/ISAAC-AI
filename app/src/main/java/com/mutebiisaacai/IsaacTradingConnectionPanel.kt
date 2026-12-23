@@ -29,7 +29,8 @@ private val ConnectionMuted = Color(0xFFB7C9DF)
 internal fun IsaacTradingConnectionPanel(
     timeframe: String = "M15",
     onReadOnlyVerified: (Map<String, List<BrokerCandle>>, JSONObject) -> Unit = { _, _ -> },
-    onTrustedBackendVerified: (Boolean) -> Unit = {}
+    onTrustedBackendVerified: (Boolean) -> Unit = {},
+    onTrustedMonitorReady: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
