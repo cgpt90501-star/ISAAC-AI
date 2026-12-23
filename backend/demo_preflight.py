@@ -18,6 +18,7 @@ _REQUIRED_GATES = (
     "spread_within_limit", "price_within_slippage", "risk_limits_passed", "no_martingale",
     "volume_matches_broker_step", "margin_sufficient", "stop_loss_valid",
     "take_profit_valid", "news_clearance_passed", "no_conflicting_open_position", "broker_state_reconciled",
+    "position_monitor_ready",
 )
 
 
@@ -122,6 +123,11 @@ def build_demo_preflight(evidence, *, expected_account_id,
     margin = evidence.get("margin")
 
     gates = {name: False for name in _REQUIRED_GATES}
+    monitor_health = evidence.get("monitor_health")
+    gates["position_monitor_ready"] = (
+        isinstance(monitor_health, dict)
+        and monitor_health.get("scheduler_ready") is True
+    )
     try:
         account_checked = evidence.get("account_checked_at_ms")
         account_fresh = (

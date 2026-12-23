@@ -248,6 +248,7 @@ class SignedExnessPreflightEvidence:
         if action not in {None, "open_position"}:
             raise ValueError("Unsupported execution action.")
 
+        evidence["monitor_health"] = await self.journal.monitor_health()
         strategy_snapshot, context = await self._candles_and_context(quote)
         evidence["strategy_context"] = context
         if execution_mode == "automated":

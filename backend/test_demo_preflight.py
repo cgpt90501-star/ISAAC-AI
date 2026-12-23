@@ -50,6 +50,7 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
                 "quote_source": "EXNESS_SIGNED_TICKS", "timestamp_ms": self.NOW - 1000,
                 "news_clear": True,
             },
+            "monitor_health": {"scheduler_ready": True, "active_positions": 0, "issues": []},
             "risk": {
                 "allowed": True, "checked_at_ms": self.NOW,
                 "trades_today": 1, "daily_losses": 0, "consecutive_losses": 0,
@@ -115,6 +116,13 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["passed"])
         self.assertEqual(result["source"], "ISAAC_TRUSTED_PREFLIGHT")
         self.assertTrue(all(result["gates"][name] is True for name in _REQUIRED_GATES))
+
+    def test_position_monitor_must_be_ready_before_new_risk(self):
+        evidence = self.evidence()
+        evidence["monitor_health"] = {"scheduler_ready": False, "active_positions": 1, "issues": ["ALARM_MISSING"]}
+        result = self.evaluate(evidence)
+        self.assertFalse(result["passed"])
+        self.assertFalse(result["gates"]["position_monitor_ready"])
 
     def test_wrong_account_mode_or_instrument_blocks(self):
         evidence = self.evidence()

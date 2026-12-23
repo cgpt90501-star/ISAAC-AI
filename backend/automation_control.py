@@ -86,12 +86,14 @@ async def get_automation_control(
     try:
         state = await journal.read_automation_state()
         heartbeat = await journal.read_automation_heartbeat()
+        monitor_health = await journal.monitor_health()
     except Exception:
         raise HTTPException(status_code=503, detail="Persistent automation state could not be read safely.") from None
     env = _request_environment(request) or {}
     return {
         **state,
         "heartbeat": heartbeat if isinstance(heartbeat, dict) else None,
+        "monitor_health": monitor_health,
         "demo_execution_authorized": _demo_execution_authorized(env),
         "account_mode": "DEMO_ONLY",
         "source": "ISAAC_PERSISTENT_DEMO_CONTROLLER",
@@ -131,14 +133,28 @@ async def set_automation_control(
             status_code=403,
             detail="DEMO automation is not authorized in Worker settings; no order was sent.",
         )
+    monitor_health = None
+    if payload["action"] == "start":
+        try:
+            monitor_health = await journal.monitor_health()
+        except Exception:
+            raise HTTPException(status_code=503, detail="Position monitor scheduler could not be verified; no new entries enabled.") from None
+        if monitor_health.get("scheduler_ready") is not True:
+            raise HTTPException(status_code=503, detail="Position monitor scheduler is not ready; no new entries enabled.")
     try:
         state = await journal.write_automation_state(
             payload["action"], execution_authorized=authorized,
         )
     except Exception:
         raise HTTPException(status_code=503, detail="Automation controller state or alarm could not be persisted safely.") from None
+    if monitor_health is None:
+        try:
+            monitor_health = await journal.monitor_health()
+        except Exception:
+            monitor_health = {"scheduler_ready": False, "active_positions": 0, "issues": ["MONITOR_HEALTH_UNAVAILABLE"]}
     return {
         **state,
+        "monitor_health": monitor_health,
         "demo_execution_authorized": authorized,
         "account_mode": "DEMO_ONLY",
         "source": "ISAAC_PERSISTENT_DEMO_CONTROLLER",
@@ -223,11 +239,13 @@ async def get_ai_trading_control(
     try:
         state = await journal.read_ai_state()
         heartbeat = await journal.read_ai_heartbeat()
+        monitor_health = await journal.monitor_health()
     except Exception:
         raise HTTPException(status_code=503, detail="AI trading state could not be read safely.") from None
     env = _request_environment(request) or {}
     return {
         **state, "heartbeat": heartbeat if isinstance(heartbeat, dict) else None,
+        "monitor_health": monitor_health,
         "demo_execution_authorized": _demo_execution_authorized(env),
         "account_mode": "DEMO_ONLY",
         "source": "ISAAC_PERSISTENT_DEMO_AI_CONTROLLER",
@@ -271,14 +289,27 @@ async def set_ai_trading_control(
             status_code=503,
             detail="Server-side AI provider is not configured; no AI order was sent.",
         )
+    monitor_health = None
+    if payload["action"] == "start":
+        try:
+            monitor_health = await journal.monitor_health()
+        except Exception:
+            raise HTTPException(status_code=503, detail="Position monitor scheduler could not be verified; AI entries remain disabled.") from None
+        if monitor_health.get("scheduler_ready") is not True:
+            raise HTTPException(status_code=503, detail="Position monitor scheduler is not ready; AI entries remain disabled.")
     try:
         state = await journal.write_ai_state(
             payload["action"], execution_authorized=authorized,
         )
     except Exception:
         raise HTTPException(status_code=503, detail="AI trading state or alarm could not be persisted safely.") from None
+    if monitor_health is None:
+        try:
+            monitor_health = await journal.monitor_health()
+        except Exception:
+            monitor_health = {"scheduler_ready": False, "active_positions": 0, "issues": ["MONITOR_HEALTH_UNAVAILABLE"]}
     return {
-        **state, "demo_execution_authorized": authorized,
+        **state, "monitor_health": monitor_health, "demo_execution_authorized": authorized,
         "account_mode": "DEMO_ONLY",
         "source": "ISAAC_PERSISTENT_DEMO_AI_CONTROLLER",
         "note": (
