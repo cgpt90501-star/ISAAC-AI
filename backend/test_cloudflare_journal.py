@@ -613,6 +613,46 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(missing["allowed"])
 
 
+    async def test_pending_close_monitor_defers_before_broker_reads(self):
+        class AlarmStorage:
+            def __init__(self):
+                self.alarm = None
+            async def getAlarm(self):
+                return self.alarm
+            def setAlarm(self, timestamp):
+                self.alarm = timestamp
+
+        self.journal.sql.exec("""
+            CREATE TABLE position_monitor_tasks (
+                intent_id TEXT PRIMARY KEY, position_id TEXT NOT NULL,
+                state TEXT NOT NULL, next_check_ms INTEGER NOT NULL,
+                last_check_ms INTEGER, last_error TEXT
+            )
+        """)
+        now = time.time_ns() // 1_000_000
+        self.journal.sql.exec(
+            "UPDATE execution_intents SET state = 'CLOSE_PENDING' WHERE intent_id = ?",
+            "intent-001",
+        )
+        self.journal.sql.exec(
+            """INSERT INTO position_monitor_tasks
+               (intent_id, position_id, state, next_check_ms)
+               VALUES (?, ?, 'ACTIVE', ?)""",
+            "intent-001", "20001", now - 1,
+        )
+        storage = AlarmStorage()
+        self.journal.ctx = SimpleNamespace(storage=storage)
+        self.journal._isaac_env = {}
+        await self.journal.alarm()
+        row = self.journal.sql.exec(
+            "SELECT state, last_error, next_check_ms FROM position_monitor_tasks WHERE intent_id = ?",
+            "intent-001",
+        ).one()
+        self.assertEqual(row.state, "ACTIVE")
+        self.assertIsNone(row.last_error)
+        self.assertGreater(row.next_check_ms, now)
+        self.assertEqual(storage.alarm, row.next_check_ms)
+
     async def test_monitor_health_requires_durable_alarm_and_no_monitor_errors(self):
         class AlarmStorage:
             def __init__(self, alarm=None, fail=False):
