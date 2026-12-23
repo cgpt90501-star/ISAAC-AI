@@ -17,6 +17,11 @@ _LOCKS: dict[tuple, asyncio.Lock] = {}
 _BACKOFF_UNTIL: dict[tuple, float] = {}
 
 
+def _rate_limit_scope(key: tuple) -> tuple:
+    # All read endpoints for one account share the same 429 cooldown.
+    return ("account", key[1]) if len(key) > 1 and isinstance(key[1], str) else key
+
+
 class ExnessRateLimitCooldown(RuntimeError):
     """Raised locally while a previous Exness 429 response is cooling down."""
 
@@ -25,7 +30,8 @@ async def cached_read(key: tuple, ttl_seconds: float,
                       loader: Callable[[], Awaitable[T]]) -> T:
     """Return a defensive copy of a fresh value, coalescing concurrent loads."""
     now = time.monotonic()
-    if now < _BACKOFF_UNTIL.get(key, 0.0):
+    cooldown_scope = _rate_limit_scope(key)
+    if now < _BACKOFF_UNTIL.get(cooldown_scope, 0.0):
         raise ExnessRateLimitCooldown("Exness rate limit cooldown active; no new request was sent.")
     entry = _CACHE.get(key)
     if entry is not None and now < entry[0]:
@@ -33,7 +39,7 @@ async def cached_read(key: tuple, ttl_seconds: float,
     lock = _LOCKS.setdefault(key, asyncio.Lock())
     async with lock:
         now = time.monotonic()
-        if now < _BACKOFF_UNTIL.get(key, 0.0):
+        if now < _BACKOFF_UNTIL.get(cooldown_scope, 0.0):
             raise ExnessRateLimitCooldown("Exness rate limit cooldown active; no new request was sent.")
         entry = _CACHE.get(key)
         if entry is not None and now < entry[0]:
@@ -49,9 +55,9 @@ async def cached_read(key: tuple, ttl_seconds: float,
             if status == 429:
                 # A fixed conservative cooldown prevents a tight retry loop
                 # even when a client library exposes different status fields.
-                _BACKOFF_UNTIL[key] = time.monotonic() + 10.0
+                _BACKOFF_UNTIL[cooldown_scope] = time.monotonic() + 10.0
             raise
-        _BACKOFF_UNTIL.pop(key, None)
+        _BACKOFF_UNTIL.pop(cooldown_scope, None)
         _CACHE[key] = (time.monotonic() + max(0.0, ttl_seconds), copy.deepcopy(value))
         return copy.deepcopy(value)
 
