@@ -335,6 +335,13 @@ class IsaacExecutionJournal(DurableObject):
                WHERE state = 'ACTIVE' AND next_check_ms <= ? ORDER BY next_check_ms""",
             now,
         ).toArray()
+        pending_rows = self.sql.exec(
+            """SELECT COUNT(*) AS pending FROM position_monitor_tasks AS monitor
+               JOIN execution_intents AS intent ON intent.intent_id = monitor.intent_id
+               WHERE monitor.state = 'ACTIVE'
+                 AND intent.state IN ('CLOSE_PENDING', 'PARTIAL_CLOSE_PENDING')"""
+        ).one()
+        deferred_pending = int(pending_rows.pending or 0) > 0
         try:
             from backend.automation_control import read_ai_state
             ai_state = await read_ai_state(self)
@@ -345,7 +352,6 @@ class IsaacExecutionJournal(DurableObject):
         # A pending broker mutation is already being resolved by its transaction
         # waiter/coordinator. Defer its monitor alarm without issuing another
         # account, snapshot, or tick request while the mutation is unresolved.
-        deferred_pending = False
         if tasks:
             active_tasks = []
             for task in tasks:
