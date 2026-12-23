@@ -46,6 +46,21 @@ private val AiRed = Color(0xFFFF263C)
 private val AiMuted = Color(0xFFB7C9DF)
 
 /**
+ * Dashboard calls both Workers: diagnostics must use its own token, while
+ * execution/control/history calls use the trusted DEMO backend token.
+ */
+private fun dashboardBackendClient(context: android.content.Context): IsaacTrustedBackendClient {
+    val diagnosticToken = IsaacDiagnosticTokenVault(context).read()
+        ?: throw IllegalStateException("Diagnostic token is not saved on this phone.")
+    val executionToken = IsaacBackendTokenVault(context).read()
+        ?: throw IllegalStateException("Trusted backend token is not saved on this phone.")
+    return IsaacTrustedBackendClient(
+        bearerToken = diagnosticToken,
+        executionBearerToken = executionToken
+    )
+}
+
+/**
  * Compact, reference-led ISAAC-AI trading terminal.
  * The screenshot is reproduced with native Compose components, not used as a static background.
  * Broker values remain unavailable until a verified Exness feed is connected.
@@ -89,7 +104,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             try {
                 val token = IsaacBackendTokenVault(appContext).read()
                     ?: throw IllegalStateException("Backend token is not saved on this phone.")
-                tradingHistory = IsaacTrustedBackendClient(bearerToken = token).readTradingHistory()
+                tradingHistory = dashboardBackendClient(appContext).readTradingHistory()
                 historyLoadError = null
             } catch (error: Exception) {
                 tradingHistory = null
@@ -159,10 +174,10 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     plan = plan, requestedVolume = manualLot, entryPrice = entryText,
                     deviation = "20", executionMode = "manual"
                 )
-                val result = IsaacTrustedBackendClient(bearerToken = token)
+                val result = dashboardBackendClient(appContext)
                     .submitDemoPosition(request, operatorConfirmedDemo = true)
                 manualMessage = "Manual DEMO $side request accepted. Intent ${result.optString("intent_id", "recorded")}."
-                managedPositions = IsaacTrustedBackendClient(bearerToken = token).readManagedDemoPositions()
+                managedPositions = dashboardBackendClient(appContext).readManagedDemoPositions()
             } catch (error: Exception) {
                 manualMessage = error.message?.take(180) ?: "Manual DEMO order was blocked."
             } finally { manualBusy = false }
@@ -180,7 +195,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 val token = IsaacBackendTokenVault(appContext).read()
                     ?: throw IllegalStateException("Save the trusted backend token in Settings first.")
                 val action = if (aiState == "RUNNING") "stop" else "start"
-                val state = IsaacTrustedBackendClient(bearerToken = token).setAiTradingControl(action)
+                val state = dashboardBackendClient(appContext).setAiTradingControl(action)
                 aiState = state.state
                 aiMessage = if (state.state == "RUNNING")
                     "Independent AI DEMO trader is running. It chooses its own direction and lot; shared risk checks still apply."
@@ -205,12 +220,12 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             try {
                 val token = IsaacBackendTokenVault(appContext).read()
                     ?: throw IllegalStateException("Trusted backend token is unavailable.")
-                val result = IsaacTrustedBackendClient(bearerToken = token).closeDemoPosition(
+                val result = dashboardBackendClient(appContext).closeDemoPosition(
                     intentId, positionId, "manual-close-" + UUID.randomUUID().toString().replace("-", ""),
                     String.format(Locale.US, "%.5f", closePrice)
                 )
                 manualMessage = "Manual close request accepted. State: ${result.optString("state", "pending")}."
-                managedPositions = IsaacTrustedBackendClient(bearerToken = token).readManagedDemoPositions()
+                managedPositions = dashboardBackendClient(appContext).readManagedDemoPositions()
             } catch (error: Exception) {
                 manualMessage = error.message?.take(180) ?: "Manual close was blocked."
             } finally { manualBusy = false }
@@ -241,7 +256,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             try {
                                 val token = IsaacBackendTokenVault(appContext).read()
                                     ?: throw IllegalStateException("Trusted backend token is not saved.")
-                                val backend = IsaacTrustedBackendClient(bearerToken = token)
+                                val backend = dashboardBackendClient(appContext)
                                 automationDiagnostics = backend.readAutomationDiagnostics()
                                 riskSnapshot = backend.readRiskState(manualLot)
                                 managedPositions = backend.readManagedDemoPositions()
@@ -262,7 +277,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             try {
                                 val token = IsaacBackendTokenVault(appContext).read() ?: throw IllegalStateException("Trusted backend token is not saved.")
                                 val action = if (robotState == "RUNNING") "stop" else "start"
-                                val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl(action)
+                                val state = dashboardBackendClient(appContext).setAutomationControl(action)
                                 robotState = state.state
                                 robotMessage = "Rule-based automation: " + state.state
                             } catch (error: Exception) {
