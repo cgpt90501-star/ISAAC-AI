@@ -33,8 +33,8 @@ class TradingDisplayInteractionTest {
     fun referenceTerminalShowsManualDemoControlsAndPassiveMarketPanel() {
         renderDashboard()
         composeRule.onNodeWithTag("isaac-approved-trading-screen").assertIsDisplayed()
-        composeRule.onNodeWithText("▲ LONG", substring = false).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("▼ SHORT", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("NO BUY SETUP", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("NO SELL SETUP", substring = false).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Market Data Info", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("DISPLAY ONLY", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("OPEN LONG").performScrollTo().assertIsDisplayed()

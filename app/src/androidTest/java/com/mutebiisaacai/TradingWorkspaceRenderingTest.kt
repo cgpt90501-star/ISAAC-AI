@@ -47,9 +47,19 @@ class TradingWorkspaceRenderingTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("isaac-tab-MARKETS").performClick()
         composeRule.onNodeWithText("MARKETS · EURUSD", substring = false).assertIsDisplayed()
+        listOf("M5 candles", "M15 candles", "H1 candles", "H4 candles").forEach { label ->
+            composeRule.onNodeWithText(label, substring = false).performScrollTo().assertIsDisplayed()
+        }
         composeRule.onNodeWithTag("isaac-tab-STRATEGY").performClick()
         composeRule.onNodeWithText("APPROVED EURUSD BASELINE", substring = false).assertIsDisplayed()
         composeRule.onNodeWithText("H1 EMA50", substring = false).assertIsDisplayed()
+        composeRule.onNodeWithText("LIVE DEMO RISK & POSITION HEALTH", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Free margin", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Weekly loss", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Consecutive losses", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Position monitor", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Position capacity", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Risk authorization", substring = false).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-HISTORY").performClick()
         composeRule.onNodeWithText("HISTORY · BROKER-VERIFIED RECORDS", substring = false).assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-HOME").performClick()
@@ -69,6 +79,7 @@ class TradingWorkspaceRenderingTest {
         composeRule.onNodeWithText("Connect Everything", substring = false).assertIsDisplayed()
         composeRule.onNodeWithText("Start Automatic", substring = false).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("INDEPENDENT AI TRADER").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("AI TRADER · STOPPED", substring = false).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("RULE-BASED AUTOMATION · DEMO").performScrollTo().assertIsDisplayed()
     }
 }

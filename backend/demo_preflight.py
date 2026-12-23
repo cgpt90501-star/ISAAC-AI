@@ -271,8 +271,11 @@ def build_demo_preflight(evidence, *, expected_account_id,
             stop = _decimal(intent.get("stop_loss_price"))
             target = _decimal(intent.get("take_profit_price"))
             side = intent.get("side")
+            stop_distance_pips = abs(entry - stop) / Decimal("0.0001")
             gates["stop_loss_valid"] = (
-                stop > 0 and (stop < entry if side == "buy" else stop > entry if side == "sell" else False)
+                stop > 0
+                and (stop < entry if side == "buy" else stop > entry if side == "sell" else False)
+                and Decimal("12") <= stop_distance_pips <= Decimal("18")
             )
             gates["take_profit_valid"] = (
                 target > 0 and (target > entry if side == "buy" else target < entry if side == "sell" else False)

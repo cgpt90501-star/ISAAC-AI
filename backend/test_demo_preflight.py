@@ -79,6 +79,16 @@ class DemoPreflightTests(unittest.IsolatedAsyncioTestCase):
             evidence, expected_account_id="123456789", now_ms=self.NOW,
         )
 
+    def test_stop_loss_distance_must_be_between_12_and_18_pips(self):
+        for stop, label in ((1.08401, "11.9 pips"), (1.08339, "18.1 pips")):
+            with self.subTest(distance=label):
+                evidence = self.evidence()
+                evidence["intent"]["stop_loss_price"] = f"{stop:.5f}"
+                evidence["strategy_plan"]["stop_loss"] = stop
+                result = self.evaluate(evidence)
+                self.assertFalse(result["passed"])
+                self.assertIs(result["gates"]["stop_loss_valid"], False)
+
     async def test_async_preflight_adapter_fetches_evidence_and_fails_closed(self):
         now = self.NOW
         class RiskLedger:

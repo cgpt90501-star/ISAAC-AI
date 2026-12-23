@@ -430,6 +430,9 @@ class DemoExecutionCoordinator:
         if not all(x.is_finite() and x > 0 for x in (volume, price, stop, target_1, target)):
             raise DemoExecutionBlocked("Order prices and volume must be finite and positive.")
         risk_distance = abs(price - stop)
+        stop_distance_pips = risk_distance / Decimal("0.0001")
+        if not Decimal("12") <= stop_distance_pips <= Decimal("18"):
+            raise DemoExecutionBlocked("EURUSD stop loss must be between 12 and 18 pips.")
         if side == "buy" and not stop < price < target_1 < target:
             raise DemoExecutionBlocked("BUY stop, entry, 1:2 target and 1:4 runner are not ordered.")
         if side == "sell" and not target < target_1 < price < stop:

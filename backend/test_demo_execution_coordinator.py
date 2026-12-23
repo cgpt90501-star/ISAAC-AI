@@ -152,6 +152,18 @@ class DemoCoordinatorTests(unittest.IsolatedAsyncioTestCase):
             verify_remaining=verify_remaining, enabled=True,
         )
 
+    async def test_stop_loss_outside_12_to_18_pips_is_rejected_before_broker(self):
+        self.plan["stop_loss"] = 1.08381
+        self.plan["take_profit_1"] = 1.08738
+        self.plan["take_profit_2"] = 1.08976
+        with self.assertRaisesRegex(DemoExecutionBlocked, "between 12 and 18 pips"):
+            await self.coordinator.open_position(
+                intent_id="intent-stop-range", idempotency_key="idem-stop-range",
+                plan=self.plan, requested_volume="0.01",
+                entry_price="1.08500", deviation="0",
+            )
+        self.assertEqual(self.trader.calls, [])
+
     async def test_disabled_coordinator_never_calls_broker(self):
         self.coordinator.enabled = False
         with self.assertRaises(DemoExecutionBlocked):

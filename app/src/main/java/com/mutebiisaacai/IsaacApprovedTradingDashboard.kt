@@ -84,6 +84,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var manualMessage by remember { mutableStateOf("Manual DEMO orders are waiting for verified market data.") }
     var managedPositions by remember { mutableStateOf<JSONObject?>(null) }
     var marketFeedStatus by remember { mutableStateOf("Not connected") }
+    var m5FeedStatus by remember { mutableStateOf("NOT VERIFIED") }
     val currentManualLot by rememberUpdatedState(manualLot)
     val currentTrustedExecutionAuthorized by rememberUpdatedState(trustedExecutionAuthorized)
     var brokerSnapshot by remember { mutableStateOf<JSONObject?>(null) }
@@ -123,6 +124,17 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             try {
                 val backend = dashboardBackendClient(appContext)
                 automationDiagnostics = backend.readAutomationDiagnostics()
+                try {
+                    val m5Start = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                    }.format(Date(System.currentTimeMillis() - 5 * 5 * 60_000L))
+                    val m5Candles = backend.readCandles("M5", m5Start, count = 5)
+                    m5FeedStatus = if (m5Candles.isNotEmpty()) {
+                        "${m5Candles.size} verified · latest ${m5Candles.last().time}"
+                    } else "NOT VERIFIED"
+                } catch (_: Exception) {
+                    m5FeedStatus = "NOT VERIFIED"
+                }
                 diagnosticsLoadError = null
                 if (currentTrustedExecutionAuthorized) {
                     try { managedPositions = backend.readManagedDemoPositions() } catch (_: Exception) { }
@@ -153,6 +165,15 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         }
     }
 
+    LaunchedEffect(apiConnected, selectedTab) {
+        if (apiConnected && (selectedTab == "HOME" || selectedTab == "MARKETS")) {
+            while (true) {
+                safeRefresh()
+                delay(30_000)
+            }
+        }
+    }
+
     fun submitManualOrder(side: String) {
         if (manualBusy || !apiConnected || !trustedExecutionAuthorized || !executionMonitorReady) {
             manualMessage = "Connect Everything and verify the trusted DEMO position monitor before opening a position."
@@ -171,8 +192,9 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         val risk = kotlin.math.abs(entry - stop)
         val expectedFinal = if (side == "buy") entry + risk * 4.0 else entry - risk * 4.0
         val ordered = if (side == "buy") stop < entry && target > entry else stop > entry && target < entry
-        if (!ordered || risk <= 0.0 || kotlin.math.abs(target - expectedFinal) > 0.000005) {
-            manualMessage = "TP must be the 1:4 final target for the entered SL. The system derives the 1:2 partial target."
+        val stopDistancePips = risk / 0.0001
+        if (!ordered || stopDistancePips !in 12.0..18.0 || kotlin.math.abs(target - expectedFinal) > 0.000005) {
+            manualMessage = "SL must be 12–18 pips and TP must be the 1:4 final target. The system derives the 1:2 partial target."
             return
         }
         val target1 = if (side == "buy") entry + risk * 2.0 else entry - risk * 2.0
@@ -301,12 +323,22 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     }
                     Text(robotMessage, color = AiMuted, fontSize = 9.sp)
                     Text("INDEPENDENT AI TRADER", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    BotBControlButton(if (aiState == "RUNNING") "Stop AI Trader" else "Start AI Trader", if (aiState == "RUNNING") AiRed else AiGreen, enabled = !aiBusy && apiConnected && trustedExecutionAuthorized && aiState != "UNKNOWN" && (aiState == "RUNNING" || executionMonitorReady)) { toggleAiTrading() }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (aiState == "RUNNING") "AI TRADER · RUNNING" else "AI TRADER · STOPPED", color = if (aiState == "RUNNING") AiGreen else AiMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Switch(
+                            checked = aiState == "RUNNING",
+                            onCheckedChange = { toggleAiTrading() },
+                            enabled = !aiBusy && apiConnected && trustedExecutionAuthorized && aiState != "UNKNOWN" && (aiState == "RUNNING" || executionMonitorReady)
+                        )
+                    }
                     Text(aiMessage, color = AiMuted, fontSize = 9.sp)
                     Text("DEMO ONLY · Manual, rule-based and AI decisions remain independent and share the trusted execution pipeline.", color = AiGold, fontSize = 9.sp)
                 }
             }
         } else if (selectedTab == "HOME") {
+            val normalizedSignal = automationDiagnostics?.signalLabel?.trim()?.uppercase(Locale.US).orEmpty()
+            val buySetupVerified = normalizedSignal.startsWith("BUY")
+            val sellSetupVerified = normalizedSignal.startsWith("SELL")
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 BotBPanel(Modifier.fillMaxWidth().testTag("isaac-account-summary")) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -318,7 +350,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             }
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            BotBControlButton("● LIVE", AiGreen, enabled = true) { selectedTab = "SETTINGS" }
+                            BotBControlButton("● DEMO", AiGold, enabled = true) { selectedTab = "SETTINGS" }
                             Text("v2.4 PRO", color = AiGold, fontSize = 9.sp)
                             Text("FOREX · EUR/USD", color = AiMuted, fontSize = 8.sp)
                             TextButton(onClick = { safeRefresh() }, enabled = apiConnected && !safeRefreshBusy) {
@@ -328,7 +360,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BotBSignalBox(Modifier.weight(1f), "BUY", "▲ LONG", AiGreen, "↗")
+                    BotBSignalBox(Modifier.weight(1f), if (buySetupVerified) "BUY" else "WAIT", if (buySetupVerified) "▲ LONG SETUP" else "NO BUY SETUP", if (buySetupVerified) AiGreen else AiMuted, if (buySetupVerified) "↗" else "—")
                     BotBPanel(Modifier.weight(1.55f)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             Text("SL", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -341,7 +373,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         }
                         BotBControlButton("⚙ SET", AiGold, enabled = true) { manualMessage = "SL and TP values are set for the next manual DEMO order." }
                     }
-                    BotBSignalBox(Modifier.weight(1f), "SELL", "▼ SHORT", AiRed, "↘")
+                    BotBSignalBox(Modifier.weight(1f), if (sellSetupVerified) "SELL" else "WAIT", if (sellSetupVerified) "▼ SHORT SETUP" else "NO SELL SETUP", if (sellSetupVerified) AiRed else AiMuted, if (sellSetupVerified) "↘" else "—")
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     BotBPanel(Modifier.weight(1f)) {
@@ -373,7 +405,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
                             Text("BUY STRENGTH", color = AiGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text("— %", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                            Text("—", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
                         }
                         Text("»", color = AiGold, fontSize = 24.sp, fontWeight = FontWeight.Black)
                         Column(horizontalAlignment = Alignment.End) {
@@ -382,8 +414,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         }
                     }
                     Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(8.dp))) {
-                        Box(Modifier.weight(1f).fillMaxHeight().background(AiGreen))
-                        Box(Modifier.weight(1f).fillMaxHeight().background(AiRed))
+                        Box(Modifier.weight(1f).fillMaxHeight().background(AiMuted.copy(alpha = .35f)))
+                        Box(Modifier.weight(1f).fillMaxHeight().background(AiMuted.copy(alpha = .35f)))
                     }
                     Text("Strength values appear only when supplied by verified AI analysis.", color = AiMuted, fontSize = 8.sp)
                 }
@@ -432,11 +464,13 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     selectedTab = selectedTab,
                     apiConnected = apiConnected,
                     marketFeedStatus = marketFeedStatus,
+                    m5FeedStatus = m5FeedStatus,
                     tradingHistory = tradingHistory,
                     historyLoadError = historyLoadError,
                     automationDiagnostics = automationDiagnostics,
                     diagnosticsLoadError = diagnosticsLoadError,
-                    riskSnapshot = riskSnapshot
+                    riskSnapshot = riskSnapshot,
+                    managedPositions = managedPositions
                 )
             }
         }
@@ -574,11 +608,13 @@ private fun TradingTabContent(
     selectedTab: String,
     apiConnected: Boolean,
     marketFeedStatus: String,
+    m5FeedStatus: String,
     tradingHistory: JSONObject?,
     historyLoadError: String?,
     automationDiagnostics: AutomationDiagnostics?,
     diagnosticsLoadError: String?,
-    riskSnapshot: DemoRiskSnapshot?
+    riskSnapshot: DemoRiskSnapshot?,
+    managedPositions: JSONObject?
 ) {
     Column(Modifier.fillMaxWidth().testTag("isaac-tab-page-$selectedTab"), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         when (selectedTab) {
@@ -587,12 +623,16 @@ private fun TradingTabContent(
                     Text("MARKETS · EURUSD", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text(
                         if (!apiConnected) "MARKET DATA: NOT CONNECTED"
-                        else if (automationDiagnostics == null) "CONNECTED · CHECKING LIVE DIAGNOSTICS"
+                        else if (automationDiagnostics == null) "CONNECTED · CHECKING DEMO DIAGNOSTICS"
                         else "CONNECTED · SIGNED READ-ONLY",
                         color = if (apiConnected) AiGreen else AiGold,
                         fontSize = 11.sp, fontWeight = FontWeight.Bold
                     )
                     InfoLine("Shared market feed", if (apiConnected) marketFeedStatus else "Unavailable")
+                    InfoLine("M5 candles", m5FeedStatus)
+                    InfoLine("M15 candles", if (automationDiagnostics?.strategyContextReady == true) "Verified · auto-refresh 30s" else "NOT VERIFIED")
+                    InfoLine("H1 candles", if (automationDiagnostics?.strategyContextReady == true) "Verified · auto-refresh 30s" else "NOT VERIFIED")
+                    InfoLine("H4 candles", if (automationDiagnostics?.strategyContextReady == true) "Verified · auto-refresh 30s" else "NOT VERIFIED")
                     InfoLine("H1 structure", automationDiagnostics?.h1Structure ?: "Unavailable")
                     InfoLine("M15 RSI 14", automationDiagnostics?.rsi14M15?.let { "%.1f".format(java.util.Locale.US, it) } ?: "Unavailable")
                     InfoLine("MACD histogram", automationDiagnostics?.macdHistogramM15?.let { "%.5f".format(java.util.Locale.US, it) } ?: "Unavailable")
@@ -601,7 +641,7 @@ private fun TradingTabContent(
                     InfoLine("Approved session", automationDiagnostics?.sessionAllowed?.let { if (it) "Allowed" else "Outside session" } ?: "Not verified")
                     if (diagnosticsLoadError != null) Text(diagnosticsLoadError!!, color = AiGold, fontSize = 8.sp)
                     Text("No chart prices or candles are fabricated. New entries remain blocked until the full preflight and position-protection checks pass.", color = AiMuted, fontSize = 10.sp)
-                    Text("CURRENT DECISION: " + (automationDiagnostics?.signalLabel ?: "NOT VERIFIED"), color = if (automationDiagnostics?.signalLabel == "BUY") AiGreen else if (automationDiagnostics?.signalLabel == "SELL") AiRed else AiMuted, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                    Text("CURRENT DECISION: " + (automationDiagnostics?.signalLabel ?: "NOT VERIFIED"), color = if (automationDiagnostics?.signalLabel?.startsWith("BUY", true) == true) AiGreen else if (automationDiagnostics?.signalLabel?.startsWith("SELL", true) == true) AiRed else AiMuted, fontSize = 10.sp, fontWeight = FontWeight.Black)
                 }
                 NeonPanel(Modifier.fillMaxWidth()) {
                     Text("MARKET NEWS & SESSION FILTER", color = AiCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -638,6 +678,26 @@ private fun TradingTabContent(
                     InfoLine("Execution runtime", if (automationDiagnostics?.executionRuntimeReady == true) "READY" else "NOT VERIFIED")
                     InfoLine("Order execution", if (automationDiagnostics?.orderExecutionEnabled == true) "Enabled" else "Disabled")
                     Text("A missing mandatory condition means NO TRADE. Synthetic tests are not proof of a profitable or live-ready strategy.", color = AiRed, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                }
+                NeonPanel(Modifier.fillMaxWidth()) {
+                    Text("LIVE DEMO RISK & POSITION HEALTH", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    InfoLine("Account verification", if (riskSnapshot?.demoAccountVerified == true) "VERIFIED DEMO" else "NOT VERIFIED")
+                    InfoLine("Balance", riskSnapshot?.balance?.let { "USD %.2f".format(Locale.US, it) } ?: "—")
+                    InfoLine("Equity", riskSnapshot?.equity?.let { "USD %.2f".format(Locale.US, it) } ?: "—")
+                    InfoLine("Free margin", riskSnapshot?.freeMargin?.let { "USD %.2f".format(Locale.US, it) } ?: "—")
+                    InfoLine("Daily loss", riskSnapshot?.dailyLossPct?.let { "%.2f%%".format(Locale.US, it) } ?: "—")
+                    InfoLine("Daily profit", riskSnapshot?.dailyProfitPct?.let { "%.2f%%".format(Locale.US, it) } ?: "—")
+                    InfoLine("Weekly loss", riskSnapshot?.weeklyLossPct?.let { "%.2f%%".format(Locale.US, it) } ?: "—")
+                    InfoLine("Drawdown", riskSnapshot?.drawdownPct?.let { "%.2f%%".format(Locale.US, it) } ?: "—")
+                    InfoLine("Trades today", riskSnapshot?.tradesToday?.toString() ?: "NOT VERIFIED")
+                    InfoLine("Daily losses", riskSnapshot?.dailyLosses?.toString() ?: "NOT VERIFIED")
+                    InfoLine("Consecutive losses", riskSnapshot?.consecutiveLosses?.toString() ?: "NOT VERIFIED")
+                    InfoLine("Open positions", riskSnapshot?.openPositions?.toString() ?: "NOT VERIFIED")
+                    InfoLine("Position capacity", riskSnapshot?.let { "${it.openPositions} / ${it.maxOpenPositions}" } ?: "NOT VERIFIED")
+                    InfoLine("Position monitor", if (automationDiagnostics?.monitorSchedulerReady == true) "READY" else "NOT VERIFIED")
+                    InfoLine("Managed position records", managedPositions?.optInt("count", -1)?.takeIf { it >= 0 }?.toString() ?: "NOT VERIFIED")
+                    InfoLine("Risk authorization", if (riskSnapshot?.baselineOrderAllowed == true) "PASSED" else if (riskSnapshot == null) "NOT VERIFIED" else "BLOCKED")
+                    Text("Missing or stale telemetry is shown as unavailable and must never be treated as a zero-risk reading.", color = AiMuted, fontSize = 9.sp)
                 }
             }
             "HISTORY" -> {

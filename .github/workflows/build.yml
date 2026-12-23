@@ -115,6 +115,28 @@ jobs:
           echo "PASS: MIAI_RELEASE_KEY_PASSWORD is accepted for the private-key entry."
           echo "PASS: All four Android signing secrets passed validation."
 
+      - name: Verify Smart Updater feature-pack version monotonicity
+        env:
+          BASE_SHA: ${{ github.event.before || github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE_SHA:-}" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "No comparable base commit; feature-pack version check skipped for this initial ref."
+            exit 0
+          fi
+          if git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- feature_updates/feature-pack.json; then
+            echo "Feature pack unchanged; version remains valid."
+            exit 0
+          fi
+          OLD_VERSION="$(git show "$BASE_SHA:feature_updates/feature-pack.json" | python -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
+          NEW_VERSION="$(python -c 'import json; print(json.load(open("feature_updates/feature-pack.json", encoding="utf-8"))["version"])')"
+          if [ "$NEW_VERSION" -le "$OLD_VERSION" ]; then
+            echo "ERROR: feature-pack content changed without increasing version ($OLD_VERSION -> $NEW_VERSION)."
+            exit 1
+          fi
+          echo "PASS: feature-pack version increased ($OLD_VERSION -> $NEW_VERSION)."
+
       - name: Install Exness read-only adapter test dependency
         run: python -m pip install --disable-pip-version-check -r exness_api/requirements.txt
 
@@ -382,6 +404,17 @@ jobs:
           gradle assembleRelease --stacktrace
           mkdir -p release-assets
           cp app/build/outputs/apk/release/app-release.apk release-assets/MIAI.apk
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          AAPT="$BUILD_TOOLS/aapt"
+          test -x "$APKSIGNER" && test -x "$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs release-assets/MIAI.apk > release-assets/apk-signature-verification.txt
+          PACKAGE_NAME_FROM_APK="$("$AAPT" dump badging release-assets/MIAI.apk | sed -nE "s/^package: name='([^']+)'.*/\\1/p" | head -n1)"
+          test "$PACKAGE_NAME_FROM_APK" = "com.mutebi.isaacai"
+          EXPECTED_CERT_SHA="$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storetype JKS -storepass "$MIAI_RELEASE_KEYSTORE_PASSWORD" -alias "$MIAI_RELEASE_KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')"
+          APK_CERT_SHA="$(sed -nE 's/.*Signer #1 certificate SHA-256 digest: ([0-9A-Fa-f]+).*/\\1/p' release-assets/apk-signature-verification.txt | head -n1 | tr '[:lower:]' '[:upper:]')"
+          test -n "$APK_CERT_SHA" && test "$APK_CERT_SHA" = "$EXPECTED_CERT_SHA"
+          echo "PASS: release APK package identity and signing certificate match the configured publisher."
           VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*$/\1/p' app/build.gradle.kts | head -n1)"
           VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*$/\1/p' app/build.gradle.kts | head -n1)"
           PACKAGE_NAME="$(sed -nE 's/^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"([^"]+)".*$/\1/p' app/build.gradle.kts | head -n1)"
@@ -444,12 +477,12 @@ jobs:
             app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
 
-      - name: Upload APK
-        if: success()
+      - name: Upload signed release APK
+        if: success() && steps.signed_release.outputs.release_ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ISAAC-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: release-assets/MIAI.apk
           if-no-files-found: error
 
   cloudflare-worker-compatibility:
