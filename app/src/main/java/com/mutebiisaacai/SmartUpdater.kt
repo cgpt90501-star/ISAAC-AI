@@ -328,7 +328,7 @@ internal fun SmartUpdaterScreen(onBack: () -> Unit) {
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black)
-                        ) { Text(if (applying) "UPDATING…" else "UPDATE") }
+                        ) { Text(if (applying) "Updating…" else "Update") }
                     }
                     if (applying) {
                         LinearProgressIndicator(progress = { progress / 100f }, Modifier.fillMaxWidth(), color = Gold)
