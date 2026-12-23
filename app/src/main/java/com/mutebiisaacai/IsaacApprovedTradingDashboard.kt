@@ -91,6 +91,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var chartCandles by remember { mutableStateOf<List<IsaacChartCandle>>(emptyList()) }
     val currentTimeframe by rememberUpdatedState(timeframe)
     val currentChartCandlesByTimeframe by rememberUpdatedState(chartCandlesByTimeframe)
+    val currentManualLot by rememberUpdatedState(manualLot)
+    val currentTrustedExecutionAuthorized by rememberUpdatedState(trustedExecutionAuthorized)
     var brokerSnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var tradingHistory by remember { mutableStateOf<JSONObject?>(null) }
     var historyLoadError by remember { mutableStateOf<String?>(null) }
@@ -151,6 +153,18 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         chartCandlesByTimeframe = merged
                         chartCandles = merged[currentTimeframe]?.takeLast(5).orEmpty()
                         marketFeedStatus = "Auto-refreshed " + chartCandles.size + " EURUSD " + currentTimeframe + " candles"
+                    }
+                    try {
+                        managedPositions = backend.readManagedDemoPositions()
+                    } catch (_: Exception) {
+                        // Keep the last broker-confirmed ownership view when the journal is unavailable.
+                    }
+                    if (currentTrustedExecutionAuthorized) {
+                        try {
+                            riskSnapshot = backend.readRiskState(currentManualLot)
+                        } catch (_: Exception) {
+                            // Risk telemetry never authorizes an order.
+                        }
                     }
                 } catch (error: Exception) {
                     diagnosticsLoadError = error.message?.take(120) ?: "Signed candle refresh is unavailable."
@@ -450,6 +464,46 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         }
                         Text("Last 5 signed $timeframe candles · Exness read-only feed", color = AiMuted, fontSize = 8.sp)
                     }
+                }
+                BotBPanel(Modifier.fillMaxWidth()) {
+                    Text("LIVE DEMO RISK · POSITION HEALTH", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    val risk = riskSnapshot
+                    val managed = managedPositions?.optJSONArray("positions")
+                    val managedCount = managed?.length() ?: 0
+                    InfoLine("Account", if (risk?.demoAccountVerified == true && risk.accountMode == "DEMO_ONLY") "VERIFIED DEMO" else "NOT VERIFIED · LOCKED", if (risk?.demoAccountVerified == true) AiGreen else AiRed)
+                    InfoLine("Balance", risk?.balance?.let { "%.2f".format(Locale.US, it) } ?: "—")
+                    InfoLine("Equity", risk?.equity?.let { "%.2f".format(Locale.US, it) } ?: "—")
+                    InfoLine("Free margin", risk?.freeMargin?.let { "%.2f".format(Locale.US, it) } ?: "—")
+                    InfoLine("Daily loss", risk?.dailyLossPct?.let { "%.2f%% / 3%%".format(Locale.US, it) } ?: "—")
+                    InfoLine("Daily profit", risk?.dailyProfitPct?.let { "%.2f%% / 4%%".format(Locale.US, it) } ?: "—")
+                    InfoLine("Weekly loss", risk?.weeklyLossPct?.let { "%.2f%% / 6%%".format(Locale.US, it) } ?: "—")
+                    InfoLine("Equity drawdown", risk?.drawdownPct?.let { "%.2f%% / 10%%".format(Locale.US, it) } ?: "—")
+                    InfoLine("Trades today", risk?.let { "${it.tradesToday} / 3" } ?: "—")
+                    InfoLine("Daily losses", risk?.let { "${it.dailyLosses} / 2" } ?: "—")
+                    InfoLine("Consecutive losses", risk?.let { "${it.consecutiveLosses} / 4" } ?: "—")
+                    InfoLine("Open positions", risk?.let { "${it.openPositions} / ${it.maxOpenPositions}" } ?: "${managedCount} / 2")
+                    InfoLine("Position monitor", if (automationDiagnostics?.monitorSchedulerReady == true) "ACTIVE" else "NOT VERIFIED", if (automationDiagnostics?.monitorSchedulerReady == true) AiGreen else AiRed)
+                    InfoLine("Per-trade risk", risk?.let { "%.2f%% maximum".format(Locale.US, it.riskPercent) } ?: "1.00% maximum")
+                    if (managedCount > 0) {
+                        for (index in 0 until minOf(managedCount, 2)) {
+                            val item = managed?.optJSONObject(index) ?: continue
+                            InfoLine(
+                                "Position " + (index + 1),
+                                item.optString("execution_mode", "unknown").uppercase(Locale.US) +
+                                    " · " + item.optString("state", "UNKNOWN")
+                            )
+                        }
+                    }
+                    if (risk == null) {
+                        Text("Live risk telemetry will appear after trusted DEMO execution verification.", color = AiMuted, fontSize = 8.sp)
+                    } else if (risk.blockers.isNotEmpty()) {
+                        Text("Entry blockers: " + risk.blockers.take(3).joinToString(" · "), color = AiRed, fontSize = 8.sp)
+                    }
+                    Text(
+                        risk?.let { "Last verified: " + SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(it.checkedAtMs)) + " UTC" }
+                            ?: "Risk data not yet verified",
+                        color = AiMuted, fontSize = 8.sp
+                    )
                 }
                 BotBPanel(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
