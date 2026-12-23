@@ -98,73 +98,9 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         }
     }
 
-    // Refresh only while this dashboard is composed, with one bounded request
-    // cycle every 30 seconds. A timeframe change cancels the old cycle and fetches
-    // the newly selected signed EURUSD candles; no fabricated fallback is used.
-    LaunchedEffect(apiConnected, timeframe) {
-        if (!apiConnected) {
-            automationDiagnostics = null
-            diagnosticsLoadError = null
-            brokerSnapshot = null
-            chartCandles = emptyList()
-            verifiedChartTimeframe = null
-            marketFeedStatus = "Not connected"
-        } else {
-            while (true) {
-                try {
-                    val token = IsaacBackendTokenVault(appContext).read()
-                        ?: throw IllegalStateException("Backend token is not saved on this phone.")
-                    val backend = IsaacTrustedBackendClient(bearerToken = token)
-                    val utc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-                        timeZone = TimeZone.getTimeZone("UTC")
-                    }
-                    val from = utc.format(Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)))
-                    val candles = backend.readCandles(timeframe, from, 100)
-                    val snapshot = backend.readTradingSnapshot()
-                    val diagnostics = backend.readAutomationDiagnostics()
-                    brokerSnapshot = snapshot
-                    automationDiagnostics = diagnostics
-                    chartCandles = candles.mapIndexed { index, candle ->
-                        IsaacChartCandle(index + 1L, candle.open, candle.high, candle.low, candle.close)
-                    }
-                    verifiedChartTimeframe = timeframe
-                    marketFeedStatus = "Verified ${candles.size} EURUSD $timeframe candles"
-                    diagnosticsLoadError = null
-                    // Restore only the persisted intent; it never means orders are enabled.
-                    try {
-                        val control = backend.readAutomationControl()
-                        robotState = control.state
-                        trustedExecutionAuthorized = control.demoExecutionAuthorized
-                    } catch (_: Exception) {
-                        robotState = "CONTROL STATE UNAVAILABLE"
-                        trustedExecutionAuthorized = false
-                    }
-                    try { aiState = backend.readAiTradingControl().state }
-                    catch (_: Exception) { aiState = "AI CONTROL UNAVAILABLE" }
-                    try { managedPositions = backend.readManagedDemoPositions() }
-                    catch (_: Exception) { managedPositions = null }
-                    val riskLot = manualLot.takeIf {
-                        Regex("""(?:0|[1-9][0-9]*)(?:\.[0-9]+)?""").matches(it) &&
-                            it.toDoubleOrNull()?.let { value -> value > 0.0 } == true
-                    } ?: "0.01"
-                    riskSnapshot = backend.readRiskState(riskLot)
-                } catch (error: Exception) {
-                    diagnosticsLoadError = error.message?.take(120) ?: "Live refresh unavailable."
-                    marketFeedStatus = "Refresh failed · verified values cleared"
-                    // Fail closed: never leave an old account snapshot, readiness result,
-                    // or chart visible as if it were current after any refresh failure.
-                    brokerSnapshot = null
-                    automationDiagnostics = null
-                    riskSnapshot = null
-                    chartCandles = emptyList()
-                    verifiedChartTimeframe = null
-                    apiConnected = false
-                    trustedExecutionAuthorized = false
-                }
-                delay(30_000L)
-            }
-        }
-    }
+    // The BOT B display is passive: it does not poll or request market data.
+    // Market values are populated only by the existing explicit settings/connection
+    // verification flow; no timer or chart-candle refresh is started by this screen.
 
     // Selecting a destination takes the user to its content while the bottom
     // navigation remains fixed and immediately available.
