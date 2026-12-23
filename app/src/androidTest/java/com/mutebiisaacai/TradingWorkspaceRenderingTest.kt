@@ -30,7 +30,7 @@ class TradingWorkspaceRenderingTest {
             "BUY STRENGTH", "SELL STRENGTH", "Market Data Info",
             "EUR/USD", "OPEN LONG", "OPEN SHORT", "LOT"
         ).forEach { label ->
-            composeRule.onNodeWithText(label, substring = true).performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText(label, substring = false).performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -43,7 +43,7 @@ class TradingWorkspaceRenderingTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("SETTINGS", substring = true).performScrollTo().performClick()
-        composeRule.onNodeWithText("CONNECTION & SETTINGS").assertIsDisplayed()
+        composeRule.onNodeWithText("BOT B · CONNECTION & SETTINGS", substring = false).assertIsDisplayed()
         composeRule.onNodeWithText("INDEPENDENT AI TRADER").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("RULE-BASED AUTOMATION · DEMO").performScrollTo().assertIsDisplayed()
     }
