@@ -64,7 +64,7 @@ private fun dashboardBackendClient(context: android.content.Context): IsaacTrust
  * Compact, reference-led ISAAC-AI trading terminal.
  * The screenshot is reproduced with native Compose components, not used as a static background.
  * Broker values remain unavailable until a verified Exness feed is connected.
- * The single START action requests the persistent DEMO controller; broker orders require Worker authorization and fresh server-side preflight.
+ * Rule-based and AI start controls remain independent; manual orders use the shared DEMO execution pipeline.
  */
 @Composable
 fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
@@ -81,7 +81,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var aiState by remember { mutableStateOf("STOPPED") }
     var aiMessage by remember { mutableStateOf("Independent AI trader is stopped.") }
     var manualBusy by remember { mutableStateOf(false) }
-    var manualLot by remember { mutableStateOf("0.01") }
+    var manualLot by remember { mutableStateOf("0.02") }
     var manualStopLoss by remember { mutableStateOf("") }
     var manualTakeProfit by remember { mutableStateOf("") }
     var manualMessage by remember { mutableStateOf("Manual DEMO orders are waiting for verified market data.") }
@@ -388,12 +388,12 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                             BotBControlButton("−", AiGold, enabled = true) {
                                 val v = manualLot.toDoubleOrNull() ?: 0.10
-                                manualLot = "%.2f".format(Locale.US, (v - 0.01).coerceAtLeast(0.01))
+                                manualLot = "%.2f".format(Locale.US, (v - 0.02).coerceAtLeast(0.02))
                             }
                             Text(manualLot, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black)
                             BotBControlButton("+", AiGold, enabled = true) {
                                 val v = manualLot.toDoubleOrNull() ?: 0.10
-                                manualLot = "%.2f".format(Locale.US, (v + 0.01).coerceAtMost(100.0))
+                                manualLot = "%.2f".format(Locale.US, (v + 0.02).coerceAtMost(100.0))
                             }
                         }
                     }
