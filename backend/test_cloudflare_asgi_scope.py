@@ -118,7 +118,7 @@ class CloudflareAsgiBindingSmokeTests(unittest.TestCase):
 
     def test_health_reports_safe_reason_for_invalid_backend_token(self):
         bindings = _fake_bindings()
-        bindings["ISAAC_BACKEND_BEARER_TOKEN"] = "too-short"
+        bindings["ISAAC_DIAGNOSTIC_TOKEN"] = "too-short"
         response = self.request("GET", "/health", bindings)
         self.assertEqual(response.status_code, 503)
         self.assertEqual(
