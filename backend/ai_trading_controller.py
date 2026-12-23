@@ -277,9 +277,6 @@ async def run_ai_trading_tick(env, journal, *, clock_ms=None) -> dict:
         p for p in positions if isinstance(p, dict)
         and p.get("instrument") == "EURUSD" and p.get("state") == "open"
     ]
-    if len(open_eurusd) >= 2:
-        return {"state": "RISK_LIMIT", "reason": "The two-position account limit is already reached."}
-
     stream = CloudflareExnessStream(client)
     try:
         await stream.connect_ticks(("EURUSD",))
@@ -367,6 +364,11 @@ async def run_ai_trading_tick(env, journal, *, clock_ms=None) -> dict:
             finally:
                 if close_runtime.get("stream") is not None:
                     await close_runtime["stream"].close()
+
+    # Existing AI-owned positions must be evaluated for safe management even
+    # when the account is at capacity. The limit applies only to new entries.
+    if len(open_eurusd) >= 2:
+        return {"state": "RISK_LIMIT", "reason": "The two-position account limit is already reached."}
 
     if (context.get("session_allowed") is not True or context.get("news_clear") is not True
             or context.get("spread_pips", 99) > 2.0 or context.get("data_quality_ok") is not True):
