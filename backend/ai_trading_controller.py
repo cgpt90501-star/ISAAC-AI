@@ -386,7 +386,7 @@ async def run_ai_trading_tick(env, journal, *, clock_ms=None) -> dict:
         return {"state": "NO_TRADE", "reason": "Session, economic-news, spread or data-quality gate blocked AI entry."}
 
     decision = await _ask_groq(
-        api_key, context=context, quote=quote, account=snapshot,
+        api_key, context=context, quote=quote, account=account,
         conditions=conditions, candles=candles,
     )
     if decision["decision"] == "NO_TRADE" or decision["confidence"] < 65:

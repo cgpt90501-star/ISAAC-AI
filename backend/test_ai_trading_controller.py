@@ -1,8 +1,9 @@
 """Validation tests for the independent server-side DEMO AI trader."""
 import unittest
+from unittest.mock import patch
 from decimal import Decimal
 from types import SimpleNamespace
-from backend.ai_trading_controller import _execution_authorized, _validated_ai_decision, run_ai_trading_tick
+from backend.ai_trading_controller import _ask_groq, _execution_authorized, _validated_ai_decision, run_ai_trading_tick
 
 class AiDecisionValidationTests(unittest.IsolatedAsyncioTestCase):
     def test_buy_decision_requires_plain_lot_and_approved_stop_distance(self):
@@ -29,6 +30,40 @@ class AiDecisionValidationTests(unittest.IsolatedAsyncioTestCase):
         for confidence,stop in ((True,15),(101,15),(70,11),(70,19)):
             with self.subTest(confidence=confidence,stop=stop), self.assertRaises(ValueError):
                 _validated_ai_decision({"decision":"BUY","confidence":confidence,"lot_size":"0.01","stop_loss_pips":stop,"reason":"Proposed setup."})
+
+
+    async def test_ai_analysis_receives_verified_account_settings_and_currency(self):
+        captured = {}
+
+        class _Response:
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"choices": [{"message": {"content": '{"decision":"NO_TRADE","confidence":80,"reason":"Wait for stronger evidence."}'}}]}
+
+        class _Client:
+            def __init__(self, *args, **kwargs):
+                pass
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return None
+            async def post(self, url, *, headers, json):
+                captured.update(json)
+                return _Response()
+
+        account = {
+            "account_state": {"equity": "1000.00"},
+            "settings": {"currency": "USD"},
+        }
+        with patch("backend.ai_trading_controller.httpx.AsyncClient", _Client):
+            await _ask_groq(
+                "test-key", context={}, quote={}, account=account,
+                conditions={}, candles={},
+            )
+        market = captured["messages"][1]["content"]
+        self.assertIn('"account_currency":"USD"', market)
+        self.assertIn('"account_equity":"1000.00"', market)
 
     def test_read_only_diagnostics_worker_cannot_authorize_ai_ticks(self):
         self.assertFalse(_execution_authorized({

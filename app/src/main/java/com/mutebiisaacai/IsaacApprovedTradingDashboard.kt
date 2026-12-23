@@ -140,7 +140,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         aiMessage = "Independent AI trader: " + aiControl.state
                         aiMonitorReady = aiControl.monitorSchedulerReady
                     } catch (_: Exception) { aiMessage = "AI trader control status is unavailable." }
-                    executionMonitorReady = ruleMonitorReady && aiMonitorReady
+                    executionMonitorReady = ruleMonitorReady
                     try { riskSnapshot = backend.readRiskState(currentManualLot) } catch (_: Exception) { }
                 }
                 safeRefreshMessage = "SAFE REFRESH COMPLETE · NO ORDERS SENT"
@@ -276,7 +276,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         robotMessage = "Rule-based automation: " + ruleControl.state
                         aiState = aiControl.state
                         aiMessage = "Independent AI trader: " + aiControl.state
-                        executionMonitorReady = ruleControl.monitorSchedulerReady && aiControl.monitorSchedulerReady
+                        executionMonitorReady = ruleControl.monitorSchedulerReady
                         apiConnected = true
                         marketFeedStatus = "Shared signed market data connected"
                         diagnosticsLoadError = null
