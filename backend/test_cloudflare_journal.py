@@ -627,6 +627,8 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
                         "execution_enabled": True, "order_submission_enabled": True,
                     }
                 return None
+            async def put(self, key, value):
+                return None
             def setAlarm(self, timestamp):
                 self.alarm = timestamp
 
