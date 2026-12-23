@@ -92,13 +92,21 @@ def _request_environment(request: Request) -> dict[str, str] | None:
     return values
 
 
-def _demo_execution_authorized(env) -> bool:
-    """Keep the diagnostics Worker permanently read-only, even if a flag is added."""
-    if not isinstance(env, dict) or env.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+def _is_read_only_diagnostics_worker(env) -> bool:
+    if not isinstance(env, dict):
         return False
     worker_name = str(env.get("ISAAC_WORKER_NAME", "")).strip().lower()
     worker_mode = str(env.get("ISAAC_WORKER_MODE", "")).strip().upper()
-    return worker_name != "isaac-exness-diagnostics" and worker_mode != "READ_ONLY_DEMO_DIAGNOSTICS"
+    return worker_name == "isaac-exness-diagnostics" or worker_mode == "READ_ONLY_DEMO_DIAGNOSTICS"
+
+
+def _demo_execution_authorized(env) -> bool:
+    """Keep the diagnostics Worker permanently read-only, even if a flag is added."""
+    return (
+        isinstance(env, dict)
+        and env.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
+        and not _is_read_only_diagnostics_worker(env)
+    )
 
 
 def _load_config(request: Request | None = None):

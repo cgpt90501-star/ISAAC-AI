@@ -78,7 +78,7 @@ async def get_automation_control(
     request: Request,
     authorization: str | None = Header(default=None),
 ):
-    from backend.app import _demo_execution_authorized, _execution_journal, _journal_ready, _request_environment, _require_config
+    from backend.app import _demo_execution_authorized, _execution_journal, _is_read_only_diagnostics_worker, _journal_ready, _request_environment, _require_config
     _require_config(request, authorization)
     journal = _execution_journal(request)
     if journal is None or not await _journal_ready(request):
@@ -120,6 +120,11 @@ async def set_automation_control(
     if not isinstance(payload, dict) or payload.get("action") not in {"start", "pause", "stop"}:
         raise HTTPException(status_code=400, detail="Action must be 'start', 'pause', or 'stop'.")
     env = _request_environment(request) or {}
+    if _is_read_only_diagnostics_worker(env):
+        raise HTTPException(
+            status_code=403,
+            detail="Control changes are disabled on the read-only diagnostics Worker.",
+        )
     authorized = _demo_execution_authorized(env)
     if payload["action"] == "start" and not authorized:
         raise HTTPException(
@@ -250,6 +255,11 @@ async def set_ai_trading_control(
     if not isinstance(payload, dict) or payload.get("action") not in {"start", "pause", "stop"}:
         raise HTTPException(status_code=400, detail="AI action must be start, pause or stop.")
     env = _request_environment(request) or {}
+    if _is_read_only_diagnostics_worker(env):
+        raise HTTPException(
+            status_code=403,
+            detail="Control changes are disabled on the read-only diagnostics Worker.",
+        )
     authorized = _demo_execution_authorized(env)
     if payload["action"] == "start" and not authorized:
         raise HTTPException(

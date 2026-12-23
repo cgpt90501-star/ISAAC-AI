@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from backend.app import app, _authorized, _calendar_gate, _demo_execution_authorized, _journal_ready, _request_environment
+from backend.app import app, _authorized, _calendar_gate, _demo_execution_authorized, _is_read_only_diagnostics_worker, _journal_ready, _request_environment
 from backend.calendar_client import PublicEconomicCalendar
 
 
@@ -83,6 +83,19 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertEqual(values["ECONOMIC_CALENDAR_SOURCE"], "trusted-calendar")
         self.assertEqual(values["GROQ_KEY"], "server-side-ai-provider-secret")
         self.assertNotIn("UNRELATED_SECRET", values)
+
+    def test_read_only_diagnostics_worker_cannot_mutate_controller_state(self):
+        self.assertTrue(_is_read_only_diagnostics_worker({
+            "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
+            "ISAAC_WORKER_MODE": "READ_ONLY_DEMO_DIAGNOSTICS",
+        }))
+        self.assertTrue(_is_read_only_diagnostics_worker({
+            "ISAAC_WORKER_MODE": "READ_ONLY_DEMO_DIAGNOSTICS",
+        }))
+        self.assertFalse(_is_read_only_diagnostics_worker({
+            "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
+            "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+        }))
 
     def test_read_only_diagnostics_worker_cannot_be_authorized_for_execution(self):
         self.assertFalse(_demo_execution_authorized({
