@@ -350,12 +350,20 @@ class IsaacExecutionJournal(DurableObject):
             active_tasks = []
             for task in tasks:
                 pending_record = await self.get_intent(task.intent_id)
-                if (isinstance(pending_record, dict)
-                        and pending_record.get("state") in {"CLOSE_PENDING", "PARTIAL_CLOSE_PENDING"}):
+                pending_state = pending_record.get("state") if isinstance(pending_record, dict) else None
+                if pending_state in {"CLOSE_PENDING", "PARTIAL_CLOSE_PENDING"}:
                     deferred_pending = True
                     self.sql.exec(
                         "UPDATE position_monitor_tasks SET next_check_ms = ?, last_check_ms = ? WHERE intent_id = ?",
                         now + 30_000, now, task.intent_id,
+                    )
+                elif pending_state != "POSITION_MONITORING":
+                    task_state = "STOPPED" if pending_state == "CLOSED" else "RECONCILIATION_REQUIRED"
+                    self.sql.exec(
+                        "UPDATE position_monitor_tasks SET state = ?, last_check_ms = ?, last_error = ? WHERE intent_id = ?",
+                        task_state, now,
+                        None if task_state == "STOPPED" else "intent_not_in_position_monitoring_state",
+                        task.intent_id,
                     )
                 else:
                     active_tasks.append(task)
