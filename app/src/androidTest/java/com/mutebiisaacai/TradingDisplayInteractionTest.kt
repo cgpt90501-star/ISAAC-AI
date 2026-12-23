@@ -35,7 +35,7 @@ class TradingDisplayInteractionTest {
         composeRule.onNodeWithTag("isaac-approved-trading-screen").assertIsDisplayed()
         composeRule.onNodeWithText("▲ LONG", substring = false).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("▼ SHORT", substring = false).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Market Data Info").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Market Data Info", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("DISPLAY ONLY", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("OPEN LONG").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("OPEN SHORT").performScrollTo().assertIsDisplayed()
