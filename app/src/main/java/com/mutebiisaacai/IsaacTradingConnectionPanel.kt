@@ -162,6 +162,8 @@ internal fun IsaacTradingConnectionPanel(
                             bearerToken = savedToken,
                             executionBearerToken = savedExecutionToken
                         )
+                        val trustedHealth = tradingClient.checkTrustedWorkerHealth()
+                        check(trustedHealth.identityVerified) { trustedHealth.message }
                         val report = tradingClient.readConnectionBundle()
                         val trustedControl = tradingClient.readAutomationControl()
                         val aiControl = tradingClient.readAiTradingControl()

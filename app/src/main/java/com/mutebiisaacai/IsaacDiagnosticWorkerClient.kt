@@ -38,9 +38,7 @@ class IsaacDiagnosticWorkerClient(
 
     suspend fun checkHealth(): WorkerHealth = withContext(Dispatchers.IO) {
         val json = get("health", authenticated = false)
-        val valid = json.optString("worker") == EXPECTED_WORKER &&
-            json.optString("mode") == "READ_ONLY_DEMO_DIAGNOSTICS" &&
-            json.optBoolean("production_worker_modified", true).not()
+        val valid = isVerifiedDiagnosticsHealth(json)
         WorkerHealth(
             reachable = true,
             identityVerified = valid,
@@ -101,6 +99,15 @@ class IsaacDiagnosticWorkerClient(
 
         internal fun isValidToken(token: String): Boolean =
             token.length in 32..512 && token.none(Char::isWhitespace)
+
+        internal fun isVerifiedDiagnosticsHealth(json: JSONObject): Boolean =
+            json.optString("worker") == EXPECTED_WORKER &&
+                json.optString("mode") == "READ_ONLY_DEMO_DIAGNOSTICS" &&
+                json.optBoolean("production_worker_modified", true).not() &&
+                json.optString("status") == "configured" &&
+                json.optBoolean("journal_ready", false) &&
+                json.optBoolean("demo_execution_authorized", true).not() &&
+                json.optString("health_schema") == "demo-auth-v1"
 
         internal fun isVerifiedDemoReport(report: JSONObject): Boolean {
             val stages = report.optJSONObject("stages") ?: return false

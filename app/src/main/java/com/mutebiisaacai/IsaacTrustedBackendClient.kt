@@ -49,6 +49,25 @@ class IsaacTrustedBackendClient(
         }
     }
 
+    /**
+     * Independently verifies the existing trusted Worker before sending its
+     * bearer token to any authenticated route. /health is deliberately public
+     * and contains no credentials or account identifiers.
+     */
+    suspend fun checkTrustedWorkerHealth(): TrustedWorkerHealth = withContext(Dispatchers.IO) {
+        val json = getPublicHealth(executionRoot)
+        val valid = isVerifiedTrustedHealth(json)
+        TrustedWorkerHealth(
+            reachable = true,
+            identityVerified = valid,
+            message = if (valid) {
+                "Trusted DEMO Worker identity, execution mode and journal are verified."
+            } else {
+                "Trusted Worker responded, but its identity, DEMO authorization or journal state did not match."
+            }
+        )
+    }
+
     suspend fun readConnectionBundle(): JSONObject = withContext(Dispatchers.IO) {
         get("v1/automation/diagnostics")
     }
@@ -546,6 +565,26 @@ class IsaacTrustedBackendClient(
         }
     }
 
+    private fun getPublicHealth(base: HttpUrl): JSONObject {
+        val request = Request.Builder()
+            .url(base.newBuilder().addPathSegments("health").build())
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Trusted DEMO Worker health check failed (HTTP ${response.code}).")
+            }
+            val body = response.body?.string()
+                ?: throw IOException("Trusted DEMO Worker returned an empty health response.")
+            return try {
+                JSONObject(body)
+            } catch (_: Exception) {
+                throw IOException("Trusted DEMO Worker returned invalid health data.")
+            }
+        }
+    }
+
     private fun get(path: String, query: Map<String, String> = emptyMap()): JSONObject =
         getFrom(root, path, query, bearerToken)
 
@@ -584,6 +623,15 @@ class IsaacTrustedBackendClient(
     }
 
     companion object {
+        internal fun isVerifiedTrustedHealth(json: JSONObject): Boolean =
+            json.optString("worker") == "isaac-ai-trusted-backend" &&
+                json.optString("mode") == "TRUSTED_DEMO_EXECUTION" &&
+                json.optBoolean("production_worker_modified", false) &&
+                json.optString("status") == "configured" &&
+                json.optBoolean("journal_ready", false) &&
+                json.optBoolean("demo_execution_authorized", false) &&
+                json.optString("health_schema") == "demo-auth-v1"
+
         const val DEFAULT_BASE_URL = "https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/"
         // Order submission and persistent automation controls stay on the original
         // trusted backend. The diagnostics Worker remains read-only and separate.
@@ -767,3 +815,10 @@ data class BrokerCandle(
             open > 0.0 && low > 0.0 && high >= maxOf(open, close, low) &&
             low <= minOf(open, close, high) && volume >= 0.0
 }
+
+
+data class TrustedWorkerHealth(
+    val reachable: Boolean,
+    val identityVerified: Boolean,
+    val message: String
+)

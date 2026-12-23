@@ -27,6 +27,26 @@ class IsaacTrustedBackendClientTest {
     }
 
     @Test
+    fun trustedWorkerHealthRequiresTrustedIdentityDemoAuthorizationAndJournal() {
+        val good = JSONObject(
+            """{"worker":"isaac-ai-trusted-backend","mode":"TRUSTED_DEMO_EXECUTION","production_worker_modified":true,"status":"configured","journal_ready":true,"demo_execution_authorized":true,"health_schema":"demo-auth-v1"}"""
+        )
+        assertTrue(IsaacTrustedBackendClient.isVerifiedTrustedHealth(good))
+        assertTrue(!IsaacTrustedBackendClient.isVerifiedTrustedHealth(
+            JSONObject(good.toString()).put("worker", "isaac-exness-diagnostics")
+        ))
+        assertTrue(!IsaacTrustedBackendClient.isVerifiedTrustedHealth(
+            JSONObject(good.toString()).put("demo_execution_authorized", false)
+        ))
+        assertTrue(!IsaacTrustedBackendClient.isVerifiedTrustedHealth(
+            JSONObject(good.toString()).put("journal_ready", false)
+        ))
+        assertTrue(!IsaacTrustedBackendClient.isVerifiedTrustedHealth(
+            JSONObject(good.toString()).put("production_worker_modified", false)
+        ))
+    }
+
+    @Test
     fun aiControllerAcceptsOnlyVerifiedDemoState() {
         val client = IsaacTrustedBackendClient(bearerToken = "a".repeat(40))
         val running = JSONObject().apply {
