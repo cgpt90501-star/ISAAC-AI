@@ -40,7 +40,7 @@ def _demo_execution_authorized(env) -> bool:
         return False
     worker_name = str(value("ISAAC_WORKER_NAME") or "").strip().lower()
     worker_mode = str(value("ISAAC_WORKER_MODE") or "").strip().upper()
-    return worker_name != "isaac-exness-diagnostics" and worker_mode != "READ_ONLY_DEMO_DIAGNOSTICS"
+    return worker_name == "isaac-ai-trusted-backend" and worker_mode == "TRUSTED_DEMO_EXECUTION"
 
 
 

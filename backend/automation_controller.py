@@ -51,7 +51,7 @@ def _execution_authorized(values: dict[str, str]) -> bool:
         return False
     worker_name = values.get("ISAAC_WORKER_NAME", "").strip().lower()
     worker_mode = values.get("ISAAC_WORKER_MODE", "").strip().upper()
-    return worker_name != "isaac-exness-diagnostics" and worker_mode != "READ_ONLY_DEMO_DIAGNOSTICS"
+    return worker_name == "isaac-ai-trusted-backend" and worker_mode == "TRUSTED_DEMO_EXECUTION"
 
 
 def _decimal(value, label: str) -> Decimal:
