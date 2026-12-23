@@ -21,6 +21,13 @@ from exness_api.async_market_data import AsyncExnessMarketData
 from exness_api.async_read_only_client import AsyncExnessReadOnlyClient
 from exness_api.cloudflare_stream_client import CloudflareExnessStream
 from exness_api.stream_validation import validate_trading_state_snapshot
+from backend.shared_exness_cache import (
+    read_account as cached_account,
+    read_instruments as cached_instruments,
+    read_instrument_conditions as cached_conditions,
+    read_trading_snapshot as cached_snapshot,
+    read_candles as cached_candles,
+)
 from strategy.strategy_engine import build_trade_plan, derive_strategy_context
 
 
@@ -196,7 +203,7 @@ async def run_automation_tick(env, journal, *, clock_ms=None) -> dict:
     config = BackendConfig.from_environment(values)
     client = AsyncExnessReadOnlyClient(config.exness)
     market = AsyncExnessMarketData(client)
-    account = await client.read_account()
+    account = await cached_account(client, config.exness.account_id)
     account_at = now()
     if (not isinstance(account, dict)
             or str(account.get("account_id", "")) != config.exness.account_id
@@ -207,14 +214,14 @@ async def run_automation_tick(env, journal, *, clock_ms=None) -> dict:
             or settings.get("trade_mode") != "enabled"):
         return {"state": "NO_TRADE", "reason": "DEMO account trading permission is not active."}
 
-    instruments = await market.read_instruments()
-    conditions = await market.read_instrument_conditions("EURUSD")
+    instruments = await cached_instruments(market, config.exness.account_id)
+    conditions = await cached_conditions(market, config.exness.account_id, "EURUSD")
     conditions_at = now()
     if ("EURUSD" not in instruments or conditions.get("trade_mode") != "enabled"
             or conditions.get("exec_mode") != "instant"):
         return {"state": "NO_TRADE", "reason": "EURUSD is not enabled for the required broker execution mode."}
 
-    snapshot = await client.read_trading_snapshot()
+    snapshot = await cached_snapshot(client, config.exness.account_id)
     snapshot_at = now()
     validate_trading_state_snapshot({
         "event_type": "trading_state_snapshot", "payload": snapshot,
@@ -251,9 +258,9 @@ async def run_automation_tick(env, journal, *, clock_ms=None) -> dict:
         start = datetime.fromtimestamp(
             start_ms / 1000.0, tz=timezone.utc,
         ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        candles[timeframe] = await market.read_candles(
-            instrument="EURUSD", timeframe=timeframe,
-            from_time=start, count=count, price_type="bid",
+        candles[timeframe] = await cached_candles(
+            market, config.exness.account_id, instrument="EURUSD",
+            timeframe=timeframe, from_time=start, count=count, price_type="bid",
         )
     strategy_snapshot = {
         "symbol": "EURUSD", "account_mode": "DEMO",
