@@ -47,11 +47,18 @@ async def cached_read(key: tuple, ttl_seconds: float,
         try:
             value = await loader()
         except Exception as error:
+            response = getattr(error, "response", None)
             status = (
                 getattr(error, "http_status", None)
                 or getattr(error, "status_code", None)
                 or getattr(error, "status", None)
+                or getattr(response, "status_code", None)
+                or getattr(response, "status", None)
             )
+            try:
+                status = int(status)
+            except (TypeError, ValueError):
+                status = None
             if status == 429:
                 # A fixed conservative cooldown prevents a tight retry loop
                 # even when a client library exposes different status fields.
