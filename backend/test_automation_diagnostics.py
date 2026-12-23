@@ -38,7 +38,7 @@ class _MarketClient:
 
     async def read_candles(self, *, instrument, timeframe, from_time, count, price_type):
         now = __import__("time").time_ns() // 1_000_000
-        interval = {"M15": 15, "H1": 60, "H4": 240}[timeframe] * 60_000
+        interval = {"M5": 5, "M15": 15, "H1": 60, "H4": 240}[timeframe] * 60_000
         last_open = now - interval - 60_000
         return [{
             "time": __import__("datetime").datetime.fromtimestamp(
@@ -170,6 +170,7 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["signed_bid"], 1.08000)
         self.assertEqual(result["signed_ask"], 1.08010)
         self.assertTrue(result["strategy_context_ready"])
+        self.assertEqual(len(result["market_candles"]["M5"]), 5)
         self.assertTrue(result["news_clearance_ready"])
         self.assertEqual(result["strategy_context"]["data_quality_ok"], True)
         self.assertIn("ema50_h1", result["strategy_context"])
