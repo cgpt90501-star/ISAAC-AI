@@ -756,7 +756,8 @@ private fun TradingTabContent(
                     InfoLine("Authenticated broker feed", if (automationDiagnostics?.brokerSnapshotReady == true) "Verified" else "Not verified")
                     InfoLine("Objective structure / retest evidence", if (automationDiagnostics?.strategySignalReady == true) "Setup verified · analysis only" else if (automationDiagnostics?.strategyContextReady == true) "Context checked · no valid setup" else "Incomplete")
                     InfoLine("News clearance", if (automationDiagnostics?.newsClearanceReady == true) "CLEAR" else "BLOCKED / NOT VERIFIED")
-                    InfoLine("Broker-specific risk preflight", if (riskSnapshot?.baselineOrderAllowed == true) "PASSED" else if (riskSnapshot == null) "NOT VERIFIED" else "BLOCKED")
+                    InfoLine("Persistent risk limits", if (riskSnapshot?.baselineOrderAllowed == true) "PASSED" else if (riskSnapshot == null) "NOT VERIFIED" else "BLOCKED")
+                    InfoLine("Execution runtime", if (automationDiagnostics?.executionRuntimeReady == true) "READY" else "NOT VERIFIED")
                     InfoLine("Order execution", if (automationDiagnostics?.orderExecutionEnabled == true) "Enabled" else "Disabled")
                     Text("A missing mandatory condition means NO TRADE. Synthetic tests are not proof of a profitable or live-ready strategy.", color = AiRed, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
