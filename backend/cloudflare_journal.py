@@ -402,7 +402,6 @@ class IsaacExecutionJournal(DurableObject):
                         "UPDATE position_monitor_tasks SET next_check_ms = ?, last_check_ms = ? WHERE intent_id = ?",
                         now + 30_000, now, task.intent_id,
                     )
-                    next_alarm = now + 30_000 if next_alarm is None else min(next_alarm, now + 30_000)
                     continue
                 if not isinstance(intent_record, dict) or intent_record.get("state") != "POSITION_MONITORING":
                     task_state = "STOPPED" if isinstance(intent_record, dict) and intent_record.get("state") == "CLOSED" else "RECONCILIATION_REQUIRED"
