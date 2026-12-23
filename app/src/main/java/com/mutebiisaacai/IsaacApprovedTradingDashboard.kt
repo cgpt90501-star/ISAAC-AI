@@ -126,6 +126,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     val backend = dashboardBackendClient(appContext)
                     val report = backend.readAutomationDiagnosticsReport()
                     automationDiagnostics = backend.parseAutomationDiagnostics(report)
+                    diagnosticsLoadError = null
                     val candleSets = report.optJSONObject("market_candles")
                     val refreshed = linkedMapOf<String, List<IsaacChartCandle>>()
                     for (frame in listOf("M5", "M15", "H1", "H4")) {
