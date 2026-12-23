@@ -125,7 +125,7 @@ class AutomationDiagnosticsTests(unittest.TestCase):
             response = asyncio.run(backend_module.health(request))
         self.assertEqual(response.status_code, 200)
         payload = response.body.decode("utf-8")
-        self.assertIn('"demo_execution_authorized":true', payload)
+        self.assertIn('"demo_execution_authorized":false', payload)
         self.assertNotIn(TOKEN, payload)
 
     def test_diagnostics_probes_read_only_dependencies_but_never_enables_execution(self):
