@@ -151,8 +151,12 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     if (refreshed.keys.containsAll(listOf("M15", "H1", "H4"))) {
                         val merged = currentChartCandlesByTimeframe.toMutableMap().apply { putAll(refreshed) }
                         chartCandlesByTimeframe = merged
-                        chartCandles = merged[currentTimeframe]?.takeLast(5).orEmpty()
-                        marketFeedStatus = "Auto-refreshed " + chartCandles.size + " EURUSD " + currentTimeframe + " candles"
+                        if (refreshed.containsKey(currentTimeframe)) {
+                            chartCandles = refreshed[currentTimeframe]?.takeLast(5).orEmpty()
+                            marketFeedStatus = "Auto-refreshed " + chartCandles.size + " EURUSD " + currentTimeframe + " candles"
+                        } else {
+                            marketFeedStatus = "Latest " + currentTimeframe + " refresh unavailable · showing last verified candles"
+                        }
                     }
                     try {
                         managedPositions = backend.readManagedDemoPositions()
@@ -308,6 +312,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                                 IsaacChartCandle(index + 1L, candle.open, candle.high, candle.low, candle.close)
                             }
                         }
+                        if (!chartCandlesByTimeframe.containsKey(timeframe)) timeframe = "M15"
                         chartCandles = chartCandlesByTimeframe[timeframe]?.takeLast(5).orEmpty()
                         marketFeedStatus = "Verified " + chartCandles.size + " EURUSD " + timeframe + " candles"
                         controlScope.launch {
