@@ -11,7 +11,7 @@ import androidx.compose.ui.test.performScrollTo
 import org.junit.Rule
 import org.junit.Test
 
-/** Verifies the BOT B Option A gold dashboard without a candlestick chart. */
+/** Verifies BOT B rendering, verified-only signals, refreshed market timeframes and DEMO risk telemetry. */
 class TradingWorkspaceRenderingTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
