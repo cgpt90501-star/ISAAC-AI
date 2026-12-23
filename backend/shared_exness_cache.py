@@ -14,22 +14,37 @@ from typing import Awaitable, Callable, TypeVar
 T = TypeVar("T")
 _CACHE: dict[tuple, tuple[float, object]] = {}
 _LOCKS: dict[tuple, asyncio.Lock] = {}
+_BACKOFF_UNTIL: dict[tuple, float] = {}
+
+
+class ExnessRateLimitCooldown(RuntimeError):
+    """Raised locally while a previous Exness 429 response is cooling down."""
 
 
 async def cached_read(key: tuple, ttl_seconds: float,
                       loader: Callable[[], Awaitable[T]]) -> T:
     """Return a defensive copy of a fresh value, coalescing concurrent loads."""
     now = time.monotonic()
+    if now < _BACKOFF_UNTIL.get(key, 0.0):
+        raise ExnessRateLimitCooldown("Exness rate limit cooldown active; no new request was sent.")
     entry = _CACHE.get(key)
     if entry is not None and now < entry[0]:
         return copy.deepcopy(entry[1])
     lock = _LOCKS.setdefault(key, asyncio.Lock())
     async with lock:
         now = time.monotonic()
+        if now < _BACKOFF_UNTIL.get(key, 0.0):
+            raise ExnessRateLimitCooldown("Exness rate limit cooldown active; no new request was sent.")
         entry = _CACHE.get(key)
         if entry is not None and now < entry[0]:
             return copy.deepcopy(entry[1])
-        value = await loader()
+        try:
+            value = await loader()
+        except Exception as error:
+            if getattr(error, "http_status", None) == 429:
+                _BACKOFF_UNTIL[key] = time.monotonic() + 10.0
+            raise
+        _BACKOFF_UNTIL.pop(key, None)
         _CACHE[key] = (time.monotonic() + max(0.0, ttl_seconds), copy.deepcopy(value))
         return copy.deepcopy(value)
 
@@ -38,6 +53,7 @@ def clear_shared_exness_cache() -> None:
     """Test-only reset; production code must never clear cache during a trade."""
     _CACHE.clear()
     _LOCKS.clear()
+    _BACKOFF_UNTIL.clear()
 
 
 async def read_account(client, account_id: str) -> dict:
