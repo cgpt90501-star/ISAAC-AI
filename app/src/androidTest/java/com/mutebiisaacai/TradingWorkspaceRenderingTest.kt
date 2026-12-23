@@ -26,7 +26,7 @@ class TradingWorkspaceRenderingTest {
         composeRule.onNodeWithTag("isaac-approved-trading-screen").assertIsDisplayed()
         listOf(
             "BOT B", "OPTION A", "v2.4 PRO", "FOREX · EUR/USD",
-            "RSI", "IRS", "INTELLIGENT SIGNAL", "MA White", "MA Yellow",
+            "◉ RSI", "IRS", "INTELLIGENT SIGNAL", "MA White", "MA Yellow",
             "BUY STRENGTH", "SELL STRENGTH", "Market Data Info",
             "EUR/USD", "OPEN LONG", "OPEN SHORT", "LOT"
         ).forEach { label ->
