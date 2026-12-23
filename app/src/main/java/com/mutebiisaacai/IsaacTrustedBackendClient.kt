@@ -326,7 +326,7 @@ class IsaacTrustedBackendClient(
         }
         val checkedAt = json.optLong("checked_at_ms", 0L)
         val now = System.currentTimeMillis()
-        require(checkedAt > 0L && checkedAt <= now + 2_000L && now - checkedAt <= 15_000L) {
+        require(checkedAt > 0L && checkedAt <= now + 60_000L && now - checkedAt <= 60_000L) {
             "Trusted DEMO risk snapshot is stale or has an invalid timestamp."
         }
         fun optionalInt(source: JSONObject, key: String): Int? =
@@ -345,6 +345,11 @@ class IsaacTrustedBackendClient(
                 .all { optionalDouble(risk, it) != null } &&
             requiredMetrics.filterNot { it.endsWith("_pct") || it == "risk_pct" }
                 .all { optionalInt(risk, it) != null }
+        val accountMetricsComplete = optionalDouble(json, "balance") != null &&
+            optionalDouble(json, "equity") != null &&
+            optionalDouble(json, "free_margin") != null &&
+            optionalInt(json, "max_open_positions") != null
+        val telemetryComplete = metricsComplete && accountMetricsComplete
 
         val reasons = buildList {
             val array = risk.optJSONArray("reasons")
@@ -359,9 +364,9 @@ class IsaacTrustedBackendClient(
         return DemoRiskSnapshot(
             accountMode = json.optString("account_mode"),
             demoAccountVerified = json.optBoolean("demo_account_verified"),
-            balance = json.optString("balance").toDoubleOrNull(),
-            equity = json.optString("equity").toDoubleOrNull(),
-            freeMargin = json.optString("free_margin").toDoubleOrNull(),
+            balance = optionalDouble(json, "balance"),
+            equity = optionalDouble(json, "equity"),
+            freeMargin = optionalDouble(json, "free_margin"),
             dailyLossPct = optionalDouble(risk, "daily_loss_pct"),
             dailyProfitPct = optionalDouble(risk, "daily_profit_pct"),
             weeklyLossPct = optionalDouble(risk, "weekly_loss_pct"),
@@ -373,7 +378,8 @@ class IsaacTrustedBackendClient(
                 ?: optionalInt(json, "open_eurusd_positions"),
             maxOpenPositions = optionalInt(json, "max_open_positions"),
             riskPercent = optionalDouble(risk, "risk_pct"),
-            baselineOrderAllowed = risk.optBoolean("allowed", false) && metricsComplete,
+            baselineOrderAllowed = risk.optBoolean("allowed", false) && telemetryComplete,
+            telemetryComplete = telemetryComplete,
             blockers = reasons,
             checkedAtMs = checkedAt
         )
@@ -724,6 +730,7 @@ data class DemoRiskSnapshot(
     val maxOpenPositions: Int?,
     val riskPercent: Double?,
     val baselineOrderAllowed: Boolean,
+    val telemetryComplete: Boolean,
     val blockers: List<String>,
     val checkedAtMs: Long
 )

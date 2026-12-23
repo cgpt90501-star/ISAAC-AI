@@ -97,6 +97,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var managedPositions by remember { mutableStateOf<JSONObject?>(null) }
     var marketFeedStatus by remember { mutableStateOf("Not connected") }
     var m5FeedStatus by remember { mutableStateOf("NOT VERIFIED") }
+    var safeRefreshBusy by remember { mutableStateOf(false) }
     val currentManualLot by rememberUpdatedState(manualLot)
     val currentTrustedExecutionAuthorized by rememberUpdatedState(trustedExecutionAuthorized)
     val safeRefreshBusyState = rememberUpdatedState(safeRefreshBusy)
@@ -106,7 +107,6 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var automationDiagnostics by remember { mutableStateOf<AutomationDiagnostics?>(null) }
     var riskSnapshot by remember { mutableStateOf<DemoRiskSnapshot?>(null) }
     var diagnosticsLoadError by remember { mutableStateOf<String?>(null) }
-    var safeRefreshBusy by remember { mutableStateOf(false) }
     var safeRefreshMessage by remember { mutableStateOf("Manual safe refresh · no orders sent") }
     val tabs = listOf("HOME", "MARKETS", "STRATEGY", "HISTORY", "SETTINGS")
 
@@ -190,7 +190,11 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         refreshFailures += "trusted position monitor"
                     }
                     try {
-                        riskSnapshot = backend.readRiskState(currentManualLot)
+                        val refreshedRisk = backend.readRiskState(currentManualLot)
+                        riskSnapshot = refreshedRisk
+                        if (!refreshedRisk.telemetryComplete) {
+                            refreshFailures += "risk telemetry incomplete"
+                        }
                     } catch (_: Exception) {
                         riskSnapshot = null
                         refreshFailures += "risk telemetry"
@@ -230,7 +234,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     }
 
     LaunchedEffect(apiConnected, selectedTab) {
-        if (apiConnected && (selectedTab == "HOME" || selectedTab == "MARKETS" || selectedTab == "STRATEGY"))
+        if (apiConnected && (selectedTab == "HOME" || selectedTab == "MARKETS" || selectedTab == "STRATEGY")) {
             while (true) {
                 safeRefresh()
                 delay(30_000)

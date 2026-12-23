@@ -176,7 +176,8 @@ internal fun IsaacTradingConnectionPanel(
                         val riskSnapshot = tradingClient.readRiskState()
                         val riskStateReady = riskSnapshot.demoAccountVerified &&
                             riskSnapshot.accountMode == "DEMO_ONLY" &&
-                            riskSnapshot.maxOpenPositions == 2
+                            riskSnapshot.maxOpenPositions == 2 &&
+                            riskSnapshot.telemetryComplete
                         val errorObject = report.optJSONObject("probe_errors") ?: JSONObject()
                         val errorLines = mutableListOf<String>()
                         val errorKeys = errorObject.keys()

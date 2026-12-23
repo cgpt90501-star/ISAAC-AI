@@ -86,6 +86,12 @@ class IsaacTrustedBackendClientTest {
         assertEquals(1,state.openPositions)
         assertEquals(2,state.maxOpenPositions)
         assertTrue(state.demoAccountVerified)
+        assertTrue(state.telemetryComplete)
+        val missingBalance = JSONObject(json.toString())
+        missingBalance.remove("balance")
+        val incompleteAccount = client.parseRiskState(missingBalance)
+        assertEquals(false, incompleteAccount.telemetryComplete)
+        assertEquals(false, incompleteAccount.baselineOrderAllowed)
         val live=JSONObject(json.toString()).put("account_mode","LIVE")
         assertThrows(IllegalArgumentException::class.java) { client.parseRiskState(live) }
     }
@@ -114,6 +120,7 @@ class IsaacTrustedBackendClientTest {
         assertEquals(null, state.openPositions)
         assertEquals(null, state.riskPercent)
         assertEquals(false, state.baselineOrderAllowed)
+        assertEquals(false, state.telemetryComplete)
         assertTrue(state.blockers.any { it.contains("stale") })
     }
 
