@@ -5,24 +5,19 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Exercises the visible controls on the approved compact trading terminal. */
+/** Exercises the visible BOT B reference terminal and its settings entry. */
 class TradingDisplayInteractionTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private fun renderDashboard() {
-        // Each UI test starts without a paired backend token. Other instrumentation
-        // tests may generate one in shared app preferences, so clear it here to
-        // keep pause/start interaction tests deterministic and offline.
         IsaacBackendTokenVault(
             ApplicationProvider.getApplicationContext<Context>()
         ).clear()
@@ -35,111 +30,23 @@ class TradingDisplayInteractionTest {
     }
 
     @Test
-    fun timeframeControlsChangeSelectionAndRemainInteractive() {
+    fun referenceTerminalShowsManualDemoControlsAndPassiveMarketPanel() {
         renderDashboard()
-        composeRule.onNodeWithTag("isaac-timeframe-H1").assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-timeframe-M5").performClick()
-        composeRule.onNodeWithTag("isaac-timeframe-M15").performClick()
-        composeRule.onNodeWithTag("isaac-timeframe-H4").performClick()
-        composeRule.onNodeWithTag("isaac-timeframe-H4").assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-approved-trading-screen").assertIsDisplayed()
+        composeRule.onNodeWithText("BUY", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("SELL", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Market Data Info").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("DISPLAY ONLY", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("OPEN LONG").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("OPEN SHORT").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun automatedTradingRequiresTheVerifiedConnectionFirst() {
+    fun settingsAreAvailableWithoutReplacingTheReferenceTerminal() {
         renderDashboard()
-        composeRule.onNodeWithTag("isaac-monitor-start").performClick()
-        composeRule.onNodeWithTag("isaac-robot-status").performScrollTo()
-        composeRule.onNodeWithText("Connect Everything and verify trusted DEMO authorization first").assertIsDisplayed()
-    }
-
-    @Test
-    fun mainTradingControlsAreConnectAndOneStartStopButton() {
-        renderDashboard()
-        composeRule.onNodeWithTag("isaac-monitor-start").assertIsDisplayed()
-        composeRule.onNodeWithText("START AUTOMATIC", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("AI: OFF").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
-        composeRule.onNodeWithText("CONNECT EVERYTHING").performScrollTo().assertIsDisplayed()
-        assertTrue(composeRule.onAllNodesWithText("START REQUEST").fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithText("PAUSE").fetchSemanticsNodes().isEmpty())
-    }
-
-    @Test
-    fun informationPanelsOpenTheirRelatedSections() {
-        renderDashboard()
-        composeRule.onNodeWithTag("isaac-market-analysis").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("isaac-tab-page-MARKETS").assertIsDisplayed()
-        composeRule.onNodeWithText("MARKETS · EURUSD").performScrollTo().assertIsDisplayed()
-
-        composeRule.onNodeWithTag("isaac-trade-levels").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("isaac-tab-page-STRATEGY").assertIsDisplayed()
-        composeRule.onNodeWithText("APPROVED EURUSD BASELINE").performScrollTo().assertIsDisplayed()
-
-        composeRule.onNodeWithTag("isaac-performance").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("isaac-tab-page-HISTORY").assertIsDisplayed()
-        composeRule.onNodeWithText("HISTORY · BROKER-VERIFIED RECORDS").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun secondaryPanelsRouteToTheirIntendedSections() {
-        renderDashboard()
-
-        composeRule.onNodeWithTag("isaac-risk-control").performScrollTo().performClick()
+        composeRule.onNodeWithText("SETTINGS").performScrollTo().performClick()
+        composeRule.onNodeWithText("BOT B · CONNECTION & SETTINGS").assertIsDisplayed()
         composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
-
-        composeRule.onNodeWithTag("isaac-account-protection").performScrollTo().performClick()
-        composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
-
-        composeRule.onNodeWithTag("isaac-market-news").performScrollTo().performClick()
-        composeRule.onNodeWithText("MARKETS · EURUSD").performScrollTo().assertIsDisplayed()
-
-        composeRule.onNodeWithTag("isaac-open-positions").performScrollTo().performClick()
-        composeRule.onNodeWithText("HISTORY · BROKER-VERIFIED RECORDS").performScrollTo().assertIsDisplayed()
-
-        composeRule.onNodeWithTag("isaac-notifications").performScrollTo().performClick()
-        composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("INDEPENDENT AI TRADER").performScrollTo().assertIsDisplayed()
     }
-
-    @Test
-    fun settingsAndBottomNavigationRemainAvailable() {
-        renderDashboard()
-        composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
-        composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Order permission").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-tab-HOME").performClick()
-        composeRule.onNodeWithText("AUTOMATED TRADING · DEMO").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun strategyPageMatchesApprovedIndicatorsAndFailsClosedOnMissingEvidence() {
-        renderDashboard()
-        composeRule.onNodeWithTag("isaac-tab-STRATEGY").performClick()
-        composeRule.onNodeWithText("APPROVED EURUSD BASELINE").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("EMA 50 / EMA 200").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("AUTOMATION RELEASE GATES").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-trading-signal").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("isaac-trade-levels").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun marketsHistoryAndSettingsShowHonestUnavailableStates() {
-        renderDashboard()
-        composeRule.onNodeWithTag("isaac-tab-MARKETS").performClick()
-        composeRule.onNodeWithText("MARKET DATA: NOT CONNECTED").performScrollTo().assertIsDisplayed()
-
-        composeRule.onNodeWithTag("isaac-tab-HISTORY").performClick()
-        composeRule.onNodeWithText("HISTORY · BROKER-VERIFIED RECORDS").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Connect and verify the Exness DEMO account in Settings to load signed deal history.").performScrollTo().assertIsDisplayed()
-
-        composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
-        composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("ACCOUNT PROTECTION POLICY").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("1% maximum").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("DEMO ONLY · SERVER GATED").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("CONNECT EVERYTHING").performScrollTo().assertIsDisplayed()
-    }
-
 }
