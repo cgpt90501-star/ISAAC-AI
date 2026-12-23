@@ -282,371 +282,159 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(AiBg).testTag("isaac-approved-trading-screen")
+        Modifier.fillMaxSize().background(Color.Black).testTag("isaac-approved-trading-screen")
     ) {
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(dashboardScrollState)
-                .padding(horizontal = 5.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            // Compact account/status strip, matching the single-row reference header.
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 54.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Brush.horizontalGradient(listOf(Color(0xFF071326), Color(0xFF020711), Color(0xFF071326))))
-                    .border(1.dp, AiBlue.copy(alpha = .75f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 6.dp, vertical = 5.dp).testTag("isaac-account-summary"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Column(Modifier.weight(1.35f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text("♛ ISAAC-AI", color = AiGold, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1)
-                    Text("SMART TRADING ROBOT", color = Color.White, fontSize = 7.sp, maxLines = 1)
+        if (selectedTab == "SETTINGS") {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("BOT B · CONNECTION & SETTINGS", color = AiGold, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                    TextButton(onClick = { selectedTab = "HOME" }) { Text("BACK", color = Color.White) }
                 }
-                HeaderMetric("●", if (apiConnected) "Connected" else "NOT CONNECTED", "Exness API", if (apiConnected) AiGreen else AiGold, Modifier.weight(1f))
-                HeaderMetric("♟", "DEMO ONLY", "Trading policy", AiCyan, Modifier.weight(.75f))
-                HeaderMetric("$", brokerSnapshot?.optJSONObject("snapshot")?.optJSONObject("account_state")?.optString("balance") ?: "—", "Balance", Color.White, Modifier.weight(.75f))
-                HeaderMetric("▥", brokerSnapshot?.optJSONObject("snapshot")?.optJSONObject("account_state")?.optString("equity") ?: "—", "Equity", Color.White, Modifier.weight(.75f))
-                HeaderMetric("▲", "—", "P/L Today", AiGreen, Modifier.weight(.75f))
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { selectedTab = "SETTINGS" }.testTag("isaac-notifications")) {
-                    Text("♧", color = AiCyan, fontSize = 17.sp)
-                    Text("⚙", color = AiMuted, fontSize = 11.sp)
+                IsaacTradingConnectionPanel(
+                    timeframe = timeframe,
+                    onTrustedBackendVerified = { trustedExecutionAuthorized = it },
+                    onReadOnlyVerified = { verifiedTimeframe, candles, snapshot ->
+                        brokerSnapshot = snapshot
+                        apiConnected = true
+                        verifiedChartTimeframe = verifiedTimeframe
+                        chartCandles = candles.mapIndexed { index, candle ->
+                            IsaacChartCandle(index + 1L, candle.open, candle.high, candle.low, candle.close)
+                        }
+                        marketFeedStatus = "Verified " + candles.size + " EURUSD " + verifiedTimeframe + " candles"
+                    }
+                )
+                BotBPanel {
+                    Text("RULE-BASED AUTOMATION · DEMO", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    BotBControlButton(if (robotState == "RUNNING") "STOP AUTOMATIC" else "START AUTOMATIC", if (robotState == "RUNNING") AiRed else AiGreen, enabled = !controlBusy && apiConnected && trustedExecutionAuthorized) {
+                        controlScope.launch {
+                            controlBusy = true
+                            try {
+                                val token = IsaacBackendTokenVault(appContext).read() ?: throw IllegalStateException("Trusted backend token is not saved.")
+                                val action = if (robotState == "RUNNING") "stop" else "start"
+                                val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl(action)
+                                robotState = state.state
+                                robotMessage = "Rule-based automation: " + state.state
+                            } catch (error: Exception) {
+                                robotMessage = error.message?.take(140) ?: "Automation control failed."
+                            } finally { controlBusy = false }
+                        }
+                    }
+                    Text(robotMessage, color = AiMuted, fontSize = 9.sp)
+                    Text("INDEPENDENT AI TRADER", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    BotBControlButton(if (aiState == "RUNNING") "STOP AI TRADER" else "START AI TRADER", if (aiState == "RUNNING") AiRed else AiGreen, enabled = !aiBusy && apiConnected && trustedExecutionAuthorized) { toggleAiTrading() }
+                    Text(aiMessage, color = AiMuted, fontSize = 9.sp)
+                    Text("DEMO ONLY · Manual, rule-based and AI decisions remain independent and share the trusted execution pipeline.", color = AiGold, fontSize = 9.sp)
                 }
             }
-
-            // Main split: chart left, assistant and actionable signal right.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                NeonPanel(Modifier.weight(2.15f).clickable { selectedTab = "MARKETS" }.testTag("isaac-market-chart")) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("🇪🇺 🇺🇸", fontSize = 12.sp)
-                        Column(Modifier.weight(1f)) {
-                            Text("EURUSD ▾", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("Euro / US Dollar", color = AiMuted, fontSize = 7.sp)
+        } else {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                BotBPanel(Modifier.fillMaxWidth().testTag("isaac-account-summary")) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text("♛", color = AiGold, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                            Column {
+                                Text("BOT B", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
+                                Text("OPTION A", color = AiGold, fontSize = 11.sp, letterSpacing = 4.sp)
+                            }
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("—", color = AiGreen, fontSize = 17.sp, fontWeight = FontWeight.Black)
-                            Text("WAITING FOR QUOTE", color = AiMuted, fontSize = 6.sp)
+                            BotBControlButton("● LIVE", AiGreen, enabled = true) { selectedTab = "SETTINGS" }
+                            Text("v2.4 PRO", color = AiGold, fontSize = 9.sp)
+                            Text("FOREX · EUR/USD", color = AiMuted, fontSize = 8.sp)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf("M5", "M15", "H1", "H4", "⌁").forEach { frame ->
-                            val active = timeframe == frame
-                            Box(
-                                Modifier.weight(1f).clip(RoundedCornerShape(5.dp))
-                                    .background(if (active) AiBlue.copy(alpha = .35f) else AiPanelAlt)
-                                    .border(1.dp, if (active) AiCyan else AiBlue.copy(alpha = .45f), RoundedCornerShape(5.dp))
-                                    .clickable {
-                                        if (frame != "⌁") {
-                                            timeframe = frame
-                                            if (apiConnected) {
-                                                chartCandles = emptyList()
-                                                marketFeedStatus = "Loading signed $frame candles…"
-                                            } else {
-                                                chartCandles = emptyList()
-                                                marketFeedStatus = "Connect the verified DEMO account to load $frame candles"
-                                            }
-                                        } else selectedTab = "MARKETS"
-                                    }
-                                    .testTag("isaac-timeframe-$frame").padding(vertical = 5.dp),
-                                contentAlignment = Alignment.Center
-                            ) { Text(frame, color = if (active) Color.White else AiMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold) }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BotBSignalBox(Modifier.weight(1f), "BUY", "▲ LONG", AiGreen, "↗")
+                    BotBPanel(Modifier.weight(1.55f)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            Text("SL", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("TP", color = AiCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("SET", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedTextField(value = manualStopLoss, onValueChange = { manualStopLoss = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("SL", fontSize = 9.sp) })
+                            OutlinedTextField(value = manualTakeProfit, onValueChange = { manualTakeProfit = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("TP", fontSize = 9.sp) })
+                        }
+                        BotBControlButton("⚙ SET", AiGold, enabled = true) { manualMessage = "SL and TP values are set for the next manual DEMO order." }
+                    }
+                    BotBSignalBox(Modifier.weight(1f), "SELL", "▼ SHORT", AiRed, "↘")
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BotBPanel(Modifier.weight(1f)) {
+                        Text("◉ RSI", color = AiGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(automationDiagnostics?.rsi14M15?.let { "%.2f".format(Locale.US, it) } ?: "—", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Black)
+                        BotBStrengthTrack()
+                        Text(automationDiagnostics?.rsi14M15?.let { if (it >= 50.0) "▲ Bullish" else "▼ Bearish" } ?: "Awaiting AI data", color = if ((automationDiagnostics?.rsi14M15 ?: 50.0) >= 50.0) AiGreen else AiRed, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    BotBPanel(Modifier.weight(1.45f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("IRS", color = AiGold, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                        Text("INTELLIGENT SIGNAL", color = AiGold, fontSize = 8.sp, letterSpacing = 2.sp)
+                        Box(Modifier.size(108.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xFF3D3008), Color(0xFF090909), Color.Black))).border(2.dp, AiGold, CircleShape), contentAlignment = Alignment.Center) {
+                            Text("AI", color = AiGold, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                        }
+                        Text(if (aiState == "RUNNING") "AI ANALYZING" else "AI STANDBY", color = AiGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        BotBPanel {
+                            Text("⌁ MA White", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("—", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        }
+                        BotBPanel {
+                            Text("⌁ MA Yellow", color = AiGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("—", color = AiGold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Box(Modifier.fillMaxWidth().height(148.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF030D1B))) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            val dx = size.width / 7f
-                            val dy = size.height / 5f
-                            for (i in 1..4) drawLine(Color(0xFF153452), Offset(0f, dy * i), Offset(size.width, dy * i), 1f)
-                            for (i in 1..6) drawLine(Color(0xFF102A43), Offset(dx * i, 0f), Offset(dx * i, size.height), 1f)
-                            if (chartCandles.isNotEmpty()) {
-                                val lo = chartCandles.minOf { it.low }; val hi = chartCandles.maxOf { it.high }
-                                val range = (hi - lo).coerceAtLeast(0.00001)
-                                val slot = size.width / chartCandles.size
-                                chartCandles.forEachIndexed { index, c ->
-                                    fun y(v: Double) = (size.height - ((v - lo) / range * size.height)).toFloat()
-                                    val x = slot * (index + .5f)
-                                    val color = if (c.close >= c.open) AiGreen else AiRed
-                                    drawLine(color, Offset(x, y(c.high)), Offset(x, y(c.low)), 1.3f)
-                                    drawRect(color, Offset(x - 2f, minOf(y(c.open), y(c.close))), androidx.compose.ui.geometry.Size(4f, (kotlin.math.abs(y(c.open)-y(c.close))).coerceAtLeast(2f)))
-                                }
-                            } else {
-                                // Quiet chart grid only: never fabricate candle prices.
-                                drawLine(AiCyan.copy(alpha=.45f), Offset(0f, size.height*.68f), Offset(size.width, size.height*.68f), 1f, pathEffect=null)
+                }
+                BotBPanel(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column { Text("BUY STRENGTH", color = AiGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold); Text("— %", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black) }
+                        Text("»", color = AiGold, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                        Column(horizontalAlignment = Alignment.End) { Text("SELL STRENGTH", color = AiRed, fontSize = 10.sp, fontWeight = FontWeight.Bold); Text("— %", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black) }
+                    }
+                    Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(8.dp))) {
+                        Box(Modifier.weight(1f).fillMaxHeight().background(AiGreen))
+                        Box(Modifier.weight(1f).fillMaxHeight().background(AiRed))
+                    }
+                    Text("Strength values appear only when supplied by verified AI analysis.", color = AiMuted, fontSize = 8.sp)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Top) {
+                    BotBPanel(Modifier.weight(1.05f)) {
+                        Text("▥ Market Data Info", color = AiGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        val d = automationDiagnostics
+                        val bid = d?.currentBid
+                        val ask = d?.currentAsk
+                        val mid = if (bid != null && ask != null) (bid + ask) / 2.0 else null
+                        BotBInfoRow("Symbol", "EUR/USD")
+                        BotBInfoRow("Price", mid?.let { "%.5f".format(Locale.US, it) } ?: "—")
+                        BotBInfoRow("Spread", d?.spreadPips?.let { "%.1f pips".format(Locale.US, it) } ?: "—")
+                        BotBInfoRow("Session", d?.sessionAllowed?.let { if (it) "London / New York · Active" else "Outside session" } ?: "Awaiting AI feed")
+                        BotBInfoRow("Timeframe", timeframe)
+                        BotBInfoRow("Trend", d?.h1Structure ?: "Awaiting AI feed")
+                        Text("DISPLAY ONLY · no market-data request is made by this panel.", color = AiGreen, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                    }
+                    BotBPanel(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            BotBManualButton(Modifier.weight(1f), "▲", "BUY", "OPEN LONG", AiGreen, enabled = !manualBusy && apiConnected && trustedExecutionAuthorized) { submitManualOrder("buy") }
+                            BotBManualButton(Modifier.weight(1f), "▼", "SELL", "OPEN SHORT", AiRed, enabled = !manualBusy && apiConnected && trustedExecutionAuthorized) { submitManualOrder("sell") }
+                        }
+                        Text("LOT", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                            BotBControlButton("−", AiGold, enabled = true) {
+                                val v = manualLot.toDoubleOrNull() ?: 0.10
+                                manualLot = "%.2f".format(Locale.US, (v - 0.01).coerceAtLeast(0.01))
+                            }
+                            Text(manualLot, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black)
+                            BotBControlButton("+", AiGold, enabled = true) {
+                                val v = manualLot.toDoubleOrNull() ?: 0.10
+                                manualLot = "%.2f".format(Locale.US, (v + 0.01).coerceAtMost(100.0))
                             }
                         }
-                        if (chartCandles.isEmpty()) {
-                            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("EURUSD CANDLE CHART", color = AiCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    if (apiConnected) "Verified account · $marketFeedStatus" else "Waiting for verified market feed",
-                                    Modifier.testTag("isaac-chart-status"), color = AiMuted, fontSize = 7.sp
-                                )
-                            }
-                        } else {
-                            Text("$timeframe · VERIFIED CLOSED CANDLES", Modifier.align(Alignment.TopStart).padding(5.dp), color = AiGreen, fontSize = 7.sp)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("━ EMA 50   ━ EMA 200", color = AiMuted, fontSize = 7.sp)
-                        Text("Spread: —", color = AiGold, fontSize = 7.sp)
-                    }
-                }
-
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    NeonPanel(Modifier.heightIn(min = 154.dp).clickable { selectedTab = "STRATEGY" }.testTag("isaac-ai-observation"), contentPadding = 5.dp) {
-                        Image(
-                            painter = painterResource(R.drawable.isaac_trading_avatar),
-                            contentDescription = "ISAAC-AI assistant avatar",
-                            modifier = Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(7.dp))
-                        )
-                        Text("ISAAC-AI", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Black)
-                        Text("Your Trading Partner", color = Color.White, fontSize = 7.sp)
-                        Text("Waiting for verified market data. I will explain the setup when evidence is available.", color = AiMuted, fontSize = 7.sp, lineHeight = 9.sp)
-                    }
-                    NeonPanel(Modifier.heightIn(min = 112.dp).clickable { selectedTab = "STRATEGY" }.testTag("isaac-trading-signal"), contentPadding = 6.dp) {
-                        val diagnostic = automationDiagnostics
-                        val planReady = diagnostic?.planAllowed == true
-                        Text("TRADING SIGNAL", color = AiGold, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                        Text(if (planReady) diagnostic?.signalLabel ?: "NO TRADE" else "NO TRADE", color = if (planReady) AiGreen else AiGold, fontSize = 16.sp, fontWeight = FontWeight.Black)
-                        Text(if (planReady) "SETUP ONLY · NO ORDER SENT" else diagnostic?.signalReason ?: "Waiting for verified setup", color = AiMuted, fontSize = 7.sp, maxLines = 2)
-                        Text("Entry  ${diagnostic?.entryReference?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 8.sp)
-                        Text("SL  ${diagnostic?.stopLoss?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}   TP  ${diagnostic?.takeProfit2?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—"}", color = Color.White, fontSize = 8.sp)
-                        Text("LOCKED", color = AiRed, fontSize = 7.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            // Four compact operational panels in one row.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "MARKETS" }.testTag("isaac-market-analysis"), contentPadding = 6.dp) {
-                    PanelTitle("MARKET ANALYSIS", AiCyan)
-                    val diagnostic = automationDiagnostics
-                    TinyLine("Trend", diagnostic?.h1Structure ?: if (apiConnected) "Checking" else "Awaiting")
-                    TinyLine("RSI", diagnostic?.rsi14M15?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—")
-                    TinyLine("MACD", diagnostic?.macdHistogramM15?.let { "%.5f".format(Locale.US, it) } ?: "—")
-                    TinyLine("ATR", diagnostic?.atr14M15?.let { "%.5f".format(Locale.US, it) } ?: "—")
-                    TinyLine("Spread", diagnostic?.spreadPips?.let { "%.2f pips".format(java.util.Locale.US, it) } ?: "—")
-                }
-                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "STRATEGY" }.testTag("isaac-trade-levels"), contentPadding = 6.dp) {
-                    val diagnostic = automationDiagnostics
-                    val planReady = diagnostic?.planAllowed == true
-                    PanelTitle("TRADE LEVELS", AiGold)
-                    TinyLine("Entry", diagnostic?.entryReference?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—")
-                    TinyLine("Stop Loss", diagnostic?.stopLoss?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—")
-                    TinyLine("Take Profit", diagnostic?.takeProfit2?.takeIf { planReady }?.let { "%.5f".format(java.util.Locale.US, it) } ?: "—")
-                    TinyLine("Setup", if (planReady) diagnostic?.signalLabel ?: "Verified" else "NO TRADE")
-                }
-                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "SETTINGS" }.testTag("isaac-risk-control"), contentPadding = 6.dp) {
-                    PanelTitle("RISK CONTROL", AiGold)
-                    val risk = riskSnapshot
-                    val managedCount = managedPositions?.optJSONArray("positions")?.length() ?: 0
-                    TinyLine("Risk/trade", "${risk?.riskPercent?.let { "%.1f".format(java.util.Locale.US, it) } ?: "1.0"}% policy")
-                    TinyLine("Daily profit", risk?.dailyProfitPct?.let { "%.2f%% / +4%%".format(java.util.Locale.US, it) } ?: "—")
-                    TinyLine("Daily loss", risk?.dailyLossPct?.let { "%.2f%% / -3%%".format(java.util.Locale.US, it) } ?: "— · waiting for DEMO baseline")
-                    TinyLine("Free margin", risk?.freeMargin?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—")
-                    TinyLine("Drawdown", risk?.drawdownPct?.let { "%.2f%%".format(java.util.Locale.US, it) } ?: "—")
-                    TinyLine("Trades / losses", "${risk?.tradesToday ?: 0}/3 · ${risk?.dailyLosses ?: 0}/2")
-                    TinyLine("Positions", "${risk?.openPositions ?: 0}/${risk?.maxOpenPositions ?: 2} · ${if (risk != null && managedCount == risk.openPositions) "MONITORS OK" else "CHECK HEALTH"}")
-                    TinyLine("Risk preview", if (risk?.baselineOrderAllowed == true) "PASS · 1% guard" else "BLOCKED · review limits")
-                    Text(
-                        if (robotState == "RUNNING") "DEMO controller RUNNING"
-                        else "Orders locked · signed account only",
-                        color = if (robotState == "RUNNING") AiGreen else AiGold,
-                        fontSize = 7.sp
-                    )
-                }
-                NeonPanel(Modifier.weight(1f).testTag("isaac-robot-controls"), contentPadding = 5.dp) {
-                    PanelTitle("AUTOMATED TRADING · DEMO", AiGold)
-                    RobotButton(
-                        if (robotState == "RUNNING") "■ STOP AUTOMATIC" else "▶ START AUTOMATIC",
-                        if (robotState == "RUNNING") AiRed else AiGreen,
-                        "isaac-monitor-start"
-                    ) {
-                        val action = if (robotState == "RUNNING") "stop" else "start"
-                        if (controlBusy || (action == "start" && (!apiConnected || !trustedExecutionAuthorized))) {
-                            robotMessage = if (controlBusy) {
-                                "Backend control request in progress"
-                            } else {
-                                "Connect Everything and verify trusted DEMO authorization first"
-                            }
-                        } else {
-                            controlScope.launch {
-                                controlBusy = true
-                                try {
-                                    val token = IsaacBackendTokenVault(appContext).read()
-                                        ?: throw IllegalStateException("Save the diagnostics token in Settings first.")
-                                    val state = IsaacTrustedBackendClient(bearerToken = token).setAutomationControl(action)
-                                    robotState = state.state
-                                    robotMessage = if (action == "start" && state.state == "RUNNING") {
-                                        "DEMO automated trading started · persistent market scanning is active."
-                                    } else if (action == "stop" && state.state == "STOPPED") {
-                                        "New entries stopped · existing DEMO positions remain protected and monitored."
-                                    } else {
-                                        "Backend did not confirm the requested controller state."
-                                    }
-                                } catch (error: Exception) {
-                                    robotMessage = error.message?.take(140) ?: "Automated trading control was blocked."
-                                } finally { controlBusy = false }
-                            }
-                        }
-                    }
-                    Text(if (controlBusy) "CONTACTING BACKEND" else robotState,
-                        color = if (robotState == "RUNNING") AiGreen else AiMuted,
-                        fontSize = 7.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-
-            NeonPanel(Modifier.fillMaxWidth().testTag("isaac-three-mode-controls"), contentPadding = 6.dp) {
-                PanelTitle("MANUAL + AI TRADING · DEMO", AiGold)
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    OutlinedTextField(value = manualLot, onValueChange = { manualLot = it },
-                        modifier = Modifier.weight(1f), singleLine = true, label = { Text("LOT") })
-                    OutlinedTextField(value = manualStopLoss, onValueChange = { manualStopLoss = it },
-                        modifier = Modifier.weight(1f), singleLine = true, label = { Text("SL PRICE") })
-                    OutlinedTextField(value = manualTakeProfit, onValueChange = { manualTakeProfit = it },
-                        modifier = Modifier.weight(1f), singleLine = true, label = { Text("TP 1:4") })
-                }
-                Text("Manual lot is submitted exactly as entered. SL/TP are checked against the signed quote; 1:2 partial target is derived automatically.", color = AiMuted, fontSize = 8.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Button(enabled = !manualBusy && apiConnected && trustedExecutionAuthorized, onClick = { submitManualOrder("buy") },
-                        modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = AiGreen)) {
-                        Text(if (manualBusy) "WAIT…" else "BUY · OPEN LONG", color = Color.Black, fontSize = 9.sp)
-                    }
-                    Button(enabled = !manualBusy && apiConnected && trustedExecutionAuthorized, onClick = { submitManualOrder("sell") },
-                        modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = AiRed)) {
-                        Text(if (manualBusy) "WAIT…" else "SELL · OPEN SHORT", color = Color.White, fontSize = 9.sp)
                     }
                 }
                 Text(manualMessage, color = AiMuted, fontSize = 8.sp)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Text("INDEPENDENT AI TRADER", color = AiCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        Text(aiMessage, color = AiMuted, fontSize = 8.sp)
-                    }
-                    Button(enabled = !aiBusy && apiConnected && trustedExecutionAuthorized, onClick = { toggleAiTrading() },
-                        colors = ButtonDefaults.buttonColors(containerColor = if (aiState == "RUNNING") AiRed else AiBlue)) {
-                        Text(if (aiBusy) "WAIT…" else if (aiState == "RUNNING") "AI: ON" else "AI: OFF", color = Color.White, fontSize = 9.sp)
-                    }
-                }
-                Text("AI state: $aiState · Rule-based automation: $robotState · Controls are independent.", color = AiGold, fontSize = 8.sp)
-                val managed = managedPositions?.optJSONArray("positions")
-                if (managed != null && managed.length() > 0) {
-                    Text("MANAGED DEMO POSITIONS", color = AiGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    val brokerPositions = brokerSnapshot?.optJSONObject("snapshot")?.optJSONArray("positions")
-                    for (index in 0 until managed.length()) {
-                        val item = managed.optJSONObject(index) ?: continue
-                        val positionId = item.optString("position_id")
-                        val intentId = item.optString("intent_id")
-                        var direction = "buy"
-                        if (brokerPositions != null) for (j in 0 until brokerPositions.length()) {
-                            val brokerPosition = brokerPositions.optJSONObject(j) ?: continue
-                            if (brokerPosition.optString("position_id") == positionId) {
-                                direction = brokerPosition.optString("direction", brokerPosition.optString("side", "buy"))
-                                break
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Position $positionId · $direction", color = Color.White, fontSize = 8.sp)
-                            Button(enabled = !manualBusy && apiConnected && trustedExecutionAuthorized, onClick = {
-                                closeManagedPosition(intentId, positionId, direction)
-                            }) { Text("CLOSE", fontSize = 8.sp) }
-                        }
-                    }
-                } else {
-                    Text("No bot-managed open positions are available to close.", color = AiMuted, fontSize = 8.sp)
-                }
-            }
-
-            // Four compact account/operations panels.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "HISTORY" }.testTag("isaac-performance"), contentPadding = 6.dp) {
-                    PanelTitle("PERFORMANCE", AiGold)
-                    TinyLine("Trades", "—")
-                    TinyLine("Win rate", "—")
-                    TinyLine("Profit", "—", AiGreen)
-                }
-                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "HISTORY" }.testTag("isaac-open-positions"), contentPadding = 6.dp) {
-                    PanelTitle("OPEN POSITIONS", AiCyan)
-                    Text(brokerSnapshot?.optJSONObject("snapshot")?.optJSONArray("positions")?.length()?.toString() ?: "—", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
-                    Text(if (brokerSnapshot == null) "No verified positions" else "Broker-verified positions", color = AiMuted, fontSize = 7.sp)
-                }
-                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "SETTINGS" }.testTag("isaac-account-protection"), contentPadding = 6.dp) {
-                    PanelTitle("ACCOUNT PROTECTION", AiGold)
-                    TinyLine("Daily limit", "−3% / +4% policy")
-                    TinyLine("Drawdown", "— · peak baseline unavailable")
-                    Text(
-                        if (automationDiagnostics?.monitorSchedulerReady == true) "Monitor scheduler ready"
-                        else "Position monitor NOT verified",
-                        color = if (automationDiagnostics?.monitorSchedulerReady == true) AiGreen else AiRed,
-                        fontSize = 7.sp
-                    )
-                }
-                NeonPanel(Modifier.weight(1f).clickable { selectedTab = "MARKETS" }.testTag("isaac-market-news"), contentPadding = 6.dp) {
-                    PanelTitle("MARKET NEWS", AiCyan)
-                    Text(
-                        if (automationDiagnostics?.newsClearanceReady == true)
-                            "HIGH-IMPACT NEWS FILTER · CLEAR"
-                        else
-                            "NEWS CLEARANCE UNAVAILABLE · NEW TRADES LOCKED",
-                        color = if (automationDiagnostics?.newsClearanceReady == true) AiGreen else AiGold,
-                        fontSize = 8.sp,
-                        lineHeight = 10.sp
-                    )
-                    Text("Economic calendar clearance is rechecked before every new DEMO entry.", color = AiMuted, fontSize = 7.sp, lineHeight = 9.sp)
-                }
-            }
-
-            if (selectedTab != "HOME") {
-                if (selectedTab == "SETTINGS") {
-                    IsaacTradingConnectionPanel(
-                        timeframe = timeframe,
-                        onTrustedBackendVerified = { trustedExecutionAuthorized = it },
-                        onReadOnlyVerified = { verifiedTimeframe, candles, snapshot ->
-                            brokerSnapshot = snapshot
-                            apiConnected = true
-                            verifiedChartTimeframe = verifiedTimeframe
-                            chartCandles = candles.mapIndexed { index, candle ->
-                                IsaacChartCandle(
-                                    time = index + 1L,
-                                    open = candle.open,
-                                    high = candle.high,
-                                    low = candle.low,
-                                    close = candle.close
-                                )
-                            }
-                            marketFeedStatus = "Verified ${candles.size} EURUSD $verifiedTimeframe candles"
-                            robotMessage = "Signed DEMO feed verified · order execution remains disabled"
-                        }
-                    )
-                } else TradingTabContent(selectedTab, apiConnected, marketFeedStatus, tradingHistory, historyLoadError, automationDiagnostics, diagnosticsLoadError)
-            }
-
-            Text(robotMessage, Modifier.fillMaxWidth().testTag("isaac-robot-status"), color = AiMuted, fontSize = 8.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onBack) { Text("BACK", color = AiMuted, fontSize = 8.sp) }
-            }
-        }
-
-        // Persistent compact navigation, every destination is switchable.
-        Row(
-            Modifier.fillMaxWidth().background(Color(0xFF030B18))
-                .border(width = 1.dp, color = AiBlue.copy(alpha = .55f))
-                .padding(horizontal = 3.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            tabs.forEach { tab ->
-                Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
-                        .background(if (selectedTab == tab) Brush.verticalGradient(listOf(Color(0xFF243D18), Color(0xFF101B12))) else Brush.verticalGradient(listOf(Color(0xFF0A1B31), Color(0xFF040C19))))
-                        .border(1.dp, if (selectedTab == tab) AiGold else AiBlue.copy(alpha = .7f), RoundedCornerShape(9.dp))
-                        .clickable { selectedTab = tab }.testTag("isaac-tab-$tab")
-                        .padding(vertical = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(1.dp)
-                ) {
-                    Text(when (tab) { "HOME" -> "⌂"; "MARKETS" -> "▥"; "STRATEGY" -> "♧"; "HISTORY" -> "◷"; else -> "⚙" }, color = if (selectedTab == tab) AiGold else AiCyan, fontSize = 16.sp)
-                    Text(tab, color = if (selectedTab == tab) Color.White else AiMuted, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { selectedTab = "SETTINGS" }) { Text("⚙ SETTINGS", color = AiGold, fontSize = 9.sp) }
                 }
             }
         }
