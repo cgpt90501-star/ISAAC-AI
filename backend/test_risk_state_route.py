@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import httpx
 import backend.app as backend_module
+from backend.shared_exness_cache import clear_shared_exness_cache
 
 TOKEN = "b" * 48
 
@@ -28,6 +29,12 @@ class _Journal:
                 "max_open_positions":2,"risk_percent":kwargs["risk_percent"],"reasons":[]}
 
 class RiskStateRouteTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        clear_shared_exness_cache()
+
+    async def asyncTearDown(self):
+        clear_shared_exness_cache()
+
     async def _request(self, *, enabled=True):
         journal=_Journal()
         config=SimpleNamespace(exness=SimpleNamespace(account_id="123456789"))
