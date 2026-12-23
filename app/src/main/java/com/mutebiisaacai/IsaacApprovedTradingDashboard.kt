@@ -230,7 +230,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 val entryText = String.format(Locale.US, "%.5f", entry)
                 val requestId = UUID.randomUUID().toString().replace("-", "")
                 val request = DemoPositionRequest(
-                    intentId = "manual-$requestId", idempotencyKey = "manual-order-$requestId",
+                    intentId = "manual-$requestId", idempotencyKey = "isaac-order-$requestId",
                     plan = plan, requestedVolume = manualLot, entryPrice = entryText,
                     deviation = "20", executionMode = "manual"
                 )

@@ -363,7 +363,7 @@ async def run_ai_trading_tick(env, journal, *, clock_ms=None) -> dict:
                 closed = await close_runtime["coordinator"].close_position(
                     intent_id=managed_position["intent_id"],
                     position_id=str(managed_position["position_id"]),
-                    idempotency_key="isaac-ai-close-" + close_identity,
+                    idempotency_key="isaac-close-" + close_identity,
                     close_price=format(Decimal(str(close_price)), "f"),
                     deviation="20",
                     execution_mode="ai",
@@ -468,7 +468,7 @@ async def run_ai_trading_tick(env, journal, *, clock_ms=None) -> dict:
         f"EURUSD|AI|{candle_key}|{side}".encode("utf-8")
     ).hexdigest()[:32]
     intent_id = "isaac-ai-" + identity
-    idempotency_key = "isaac-ai-order-" + identity
+    idempotency_key = "isaac-order-" + identity
     if await journal.get_intent(intent_id) is not None:
         return {"state": "SCANNING", "reason": "AI already has a durable intent for this closed M15 candle."}
 
