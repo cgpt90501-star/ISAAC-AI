@@ -541,9 +541,6 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     }
                 }
                 Text(manualMessage, color = AiMuted, fontSize = 8.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { selectedTab = "SETTINGS" }) { Text("⚙ SETTINGS", color = AiGold, fontSize = 9.sp) }
-                }
             }
         } else {
             Column(
