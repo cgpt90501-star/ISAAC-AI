@@ -12,7 +12,7 @@
     "enabled": true,
     "head_sampling_rate": 1
   },
-   "vars": {
+  "vars": {
     "EXN_DISCOVERY_BASE_URL": "https://api.exness.com",
     "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
     "ISAAC_WORKER_MODE": "READ_ONLY_DEMO_DIAGNOSTICS"

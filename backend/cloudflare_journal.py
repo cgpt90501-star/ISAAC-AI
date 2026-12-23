@@ -29,6 +29,20 @@ _FORBIDDEN_KEY_FRAGMENTS = (
     "bearertoken", "accesstoken", "signature", "credential",
 )
 
+def _demo_execution_authorized(env) -> bool:
+    """Reject DEMO execution on the dedicated read-only diagnostics Worker."""
+    def value(name):
+        result = getattr(env, name, None)
+        if result is None and isinstance(env, dict):
+            result = env.get(name)
+        return result
+    if str(value("ISAAC_DEMO_EXECUTION_ENABLED")) != "true":
+        return False
+    worker_name = str(value("ISAAC_WORKER_NAME") or "").strip().lower()
+    worker_mode = str(value("ISAAC_WORKER_MODE") or "").strip().upper()
+    return worker_name != "isaac-exness-diagnostics" and worker_mode != "READ_ONLY_DEMO_DIAGNOSTICS"
+
+
 
 def _is_credential_key(key: object) -> bool:
     """Reject credential names across snake_case, camelCase and punctuation variants."""
@@ -321,7 +335,8 @@ class IsaacExecutionJournal(DurableObject):
         try:
             names = ("ISAAC_DIAGNOSTIC_TOKEN", "ISAAC_BACKEND_BEARER_TOKEN", "EXN_API_KEY", "EXN_PRIVATE_KEY",
                      "EXN_ACCOUNT_ID", "EXN_DEMO_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL",
-                     "ISAAC_DEMO_EXECUTION_ENABLED", "GROQ_KEY")
+                     "ISAAC_DEMO_EXECUTION_ENABLED", "ISAAC_WORKER_NAME",
+                      "ISAAC_WORKER_MODE", "GROQ_KEY")
             values = {}
             for name in names:
                 value = getattr(self._isaac_env, name, None)
@@ -356,7 +371,7 @@ class IsaacExecutionJournal(DurableObject):
                     or quote_at <= 0 or quote_at > now or now - quote_at > 3000):
                 raise ValueError("A fresh signed EURUSD quote is unavailable to the position monitor.")
             positions = snapshot.get("positions", [])
-            execution_authorized = values.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
+            execution_authorized = _demo_execution_authorized(values)
             for task in tasks:
                 intent_record = await self.get_intent(task.intent_id)
                 if isinstance(intent_record, dict) and intent_record.get("state") in {"CLOSE_PENDING", "PARTIAL_CLOSE_PENDING"}:
@@ -594,10 +609,7 @@ class IsaacExecutionJournal(DurableObject):
             if (isinstance(previous_at, int) and not isinstance(previous_at, bool)
                     and 0 <= now_ms - previous_at < 30_000):
                 return
-            env_flag = getattr(self._isaac_env, "ISAAC_DEMO_EXECUTION_ENABLED", None)
-            if env_flag is None and isinstance(self._isaac_env, dict):
-                env_flag = self._isaac_env.get("ISAAC_DEMO_EXECUTION_ENABLED")
-            if str(env_flag) != "true":
+            if not _demo_execution_authorized(self._isaac_env):
                 await write_automation_state(self, "pause", execution_authorized=False)
                 result = {"state": "LOCKED", "reason": "DEMO authorization was removed from Worker settings."}
             else:
@@ -628,13 +640,10 @@ class IsaacExecutionJournal(DurableObject):
             if (isinstance(previous_at, int) and not isinstance(previous_at, bool)
                     and 0 <= now_ms - previous_at < 30_000):
                 return
-            env_flag = getattr(self._isaac_env, "ISAAC_DEMO_EXECUTION_ENABLED", None)
-            if env_flag is None and isinstance(self._isaac_env, dict):
-                env_flag = self._isaac_env.get("ISAAC_DEMO_EXECUTION_ENABLED")
             api_key = getattr(self._isaac_env, "GROQ_KEY", None)
             if api_key is None and isinstance(self._isaac_env, dict):
                 api_key = self._isaac_env.get("GROQ_KEY")
-            if str(env_flag) != "true" or not isinstance(api_key, str) or len(api_key) < 20:
+            if not _demo_execution_authorized(self._isaac_env) or not isinstance(api_key, str) or len(api_key) < 20:
                 await write_ai_state(self, "pause", execution_authorized=False)
                 result = {"state": "LOCKED", "reason": "DEMO authorization or server-side AI provider is unavailable."}
             else:

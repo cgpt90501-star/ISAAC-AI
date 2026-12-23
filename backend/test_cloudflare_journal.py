@@ -19,7 +19,7 @@ if "workers" not in sys.modules:
     workers_stub.DurableObject = _DurableObject
     sys.modules["workers"] = workers_stub
 
-from backend.cloudflare_journal import IsaacExecutionJournal, _verified_monitor_protection, _CLOSE_GATES
+from backend.cloudflare_journal import IsaacExecutionJournal, _verified_monitor_protection, _CLOSE_GATES, _demo_execution_authorized
 
 
 class _Rows:
@@ -54,6 +54,27 @@ class _Sql:
 
 
 class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
+    def test_read_only_diagnostics_worker_never_authorizes_journal_execution(self):
+        self.assertFalse(_demo_execution_authorized({
+            "ISAAC_DEMO_EXECUTION_ENABLED": "true",
+            "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
+            "ISAAC_WORKER_MODE": "READ_ONLY_DEMO_DIAGNOSTICS",
+        }))
+        self.assertFalse(_demo_execution_authorized(SimpleNamespace(
+            ISAAC_DEMO_EXECUTION_ENABLED="true",
+            ISAAC_WORKER_NAME="isaac-exness-diagnostics",
+            ISAAC_WORKER_MODE="TRUSTED_DEMO_EXECUTION",
+        )))
+        self.assertTrue(_demo_execution_authorized({
+            "ISAAC_DEMO_EXECUTION_ENABLED": "true",
+            "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
+            "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+        }))
+        self.assertFalse(_demo_execution_authorized({
+            "ISAAC_DEMO_EXECUTION_ENABLED": "false",
+            "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+        }))
+
     async def asyncSetUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.journal = object.__new__(IsaacExecutionJournal)
