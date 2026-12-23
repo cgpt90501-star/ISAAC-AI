@@ -152,14 +152,31 @@ class AutomationDiagnosticsTests(unittest.TestCase):
             async def append_event(self, event_id, *args):
                 return {"recorded": True, "event_id": event_id}
 
+        class _ReconciledStream:
+            ready_for_strategy = True
+            reconciliation_required = False
+            async def close(self):
+                self.closed = True
+
+        async def runtime_factory(**_kwargs):
+            return {
+                "source": "ISAAC_TRUSTED_DEMO_RUNTIME",
+                "execution_enabled": False,
+                "coordinator": SimpleNamespace(enabled=False),
+                "stream": _ReconciledStream(),
+            }
+
+        market_client = _MarketClient()
         with (
             patch.object(backend_module, "_load_config", return_value=config),
             patch.object(backend_module, "_read_only_client", return_value=_ReadClient()),
-            patch.object(backend_module, "_market_data_client", return_value=_MarketClient()),
+            patch.object(backend_module, "_market_data_client", return_value=market_client),
             patch.object(backend_module, "_journal_ready", return_value=True),
             patch.object(backend_module, "_execution_journal", return_value=_Journal()),
             patch.object(backend_module, "_calendar_gate", return_value=_Calendar()),
-            patch("exness_api.cloudflare_stream_client.CloudflareExnessStream", _TickStream),        ):
+            patch("backend.demo_runtime.create_demo_execution_coordinator", runtime_factory),
+            patch("exness_api.cloudflare_stream_client.CloudflareExnessStream", _TickStream),
+        ):
             response = asyncio.run(request())
 
         self.assertEqual(response.status_code, 200)
@@ -175,6 +192,10 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertIsInstance(result["signed_tick_timestamp_ms"], int)
         self.assertEqual(result["signed_bid"], 1.08000)
         self.assertEqual(result["signed_ask"], 1.08010)
+        self.assertEqual(
+            [(frame, count) for _symbol, frame, count, _price in market_client.candle_requests],
+            [("M15", 60), ("H1", 205), ("H4", 205)],
+        )
         self.assertTrue(result["strategy_context_ready"])
         self.assertEqual(
             {frame: len(result["market_candles"][frame]) for frame in ("M15", "H1", "H4")},
