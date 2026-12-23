@@ -60,5 +60,25 @@ class SharedExnessCacheTests(unittest.TestCase):
         asyncio.run(scenario())
 
 
+    def test_rate_limit_enters_local_cooldown_without_retrying(self):
+        async def scenario():
+            class RateLimited(Exception):
+                http_status = 429
+
+            calls = 0
+
+            async def load():
+                nonlocal calls
+                calls += 1
+                raise RateLimited("too many requests")
+
+            with self.assertRaises(RateLimited):
+                await cached_read(("rate-limit",), 1.0, load)
+            with self.assertRaises(RuntimeError):
+                await cached_read(("rate-limit",), 1.0, load)
+            self.assertEqual(calls, 1)
+
+        asyncio.run(scenario())
+
 if __name__ == "__main__":
     unittest.main()
