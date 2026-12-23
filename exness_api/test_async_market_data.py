@@ -102,6 +102,31 @@ class AsyncExnessMarketDataTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_multiple_timeframes_reuse_one_market_limit_request(self):
+        async def scenario():
+            limits = {"operations": [{
+                "path": "/v1/market-data/accounts/{account_id}/candles",
+                "limits": {"max_candles_per_request": 10},
+            }]}
+            candle = {"candles": [{
+                "time": "2026-12-12T10:00:00Z",
+                "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.15,
+                "volume": 10,
+            }]}
+            client = _FakeAsyncClient([limits, candle, candle, candle])
+            market = AsyncExnessMarketData(client)
+            for frame in ("M15", "H1", "H4"):
+                await market.read_candles(
+                    instrument="EURUSD", timeframe=frame,
+                    from_time="2026-12-12T10:00:00Z", count=1,
+                )
+            limit_calls = [path for _, path in client.calls if path.endswith("/limits")]
+            candle_calls = [path for _, path in client.calls if "/candles?" in path]
+            self.assertEqual(len(limit_calls), 1)
+            self.assertEqual(len(candle_calls), 3)
+
+        asyncio.run(scenario())
+
     def test_missing_candle_limit_fails_closed(self):
         async def scenario():
             client = _FakeAsyncClient([{"operations": []}])
