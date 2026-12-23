@@ -93,10 +93,14 @@ def _request_environment(request: Request) -> dict[str, str] | None:
 
 
 def _is_read_only_diagnostics_worker(env) -> bool:
-    if not isinstance(env, dict):
+    if env is None:
         return False
-    worker_name = str(env.get("ISAAC_WORKER_NAME", "")).strip().lower()
-    worker_mode = str(env.get("ISAAC_WORKER_MODE", "")).strip().upper()
+    if isinstance(env, dict):
+        get_value = env.get
+    else:
+        get_value = lambda name, default="": getattr(env, name, default)
+    worker_name = str(get_value("ISAAC_WORKER_NAME", "")).strip().lower()
+    worker_mode = str(get_value("ISAAC_WORKER_MODE", "")).strip().upper()
     return worker_name == "isaac-exness-diagnostics" or worker_mode == "READ_ONLY_DEMO_DIAGNOSTICS"
 
 

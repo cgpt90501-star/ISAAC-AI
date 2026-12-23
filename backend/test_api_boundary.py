@@ -2,6 +2,7 @@
 import asyncio
 import unittest
 from types import SimpleNamespace
+from types import SimpleNamespace
 
 from fastapi import HTTPException
 from starlette.requests import Request
@@ -104,6 +105,9 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertTrue(_is_read_only_diagnostics_worker({
             "ISAAC_WORKER_MODE": "READ_ONLY_DEMO_DIAGNOSTICS",
         }))
+        self.assertTrue(_is_read_only_diagnostics_worker(
+            SimpleNamespace(ISAAC_WORKER_MODE="READ_ONLY_DEMO_DIAGNOSTICS")
+        ))
         self.assertFalse(_is_read_only_diagnostics_worker({
             "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
             "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
