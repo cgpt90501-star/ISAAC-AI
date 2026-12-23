@@ -106,9 +106,9 @@ class SharedExnessCacheTests(unittest.TestCase):
                 raise RateLimited("too many requests")
 
             with self.assertRaises(RateLimited):
-                await cached_read(("rate-limit",), 1.0, load)
+                await cached_read(("candles", "demo-account-1"), 1.0, load)
             with self.assertRaises(RuntimeError):
-                await cached_read(("rate-limit",), 1.0, load)
+                await cached_read(("snapshot", "demo-account-1"), 1.0, load)
             self.assertEqual(calls, 1)
 
         asyncio.run(scenario())
