@@ -27,8 +27,14 @@ private val ConnectionMuted = Color(0xFFB7C9DF)
 
 @Composable
 internal fun IsaacTradingConnectionPanel(
-    timeframe: String = "M15",
-    onReadOnlyVerified: (Map<String, List<BrokerCandle>>, JSONObject) -> Unit = { _, _ -> },
+    onReadOnlyVerified: (
+        AutomationDiagnostics,
+        DemoRiskSnapshot,
+        JSONObject,
+        AutomationControlState,
+        AutomationControlState,
+        JSONObject
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onTrustedBackendVerified: (Boolean) -> Unit = {},
     onTrustedMonitorReady: (Boolean) -> Unit = {}
 ) {
@@ -275,7 +281,7 @@ internal fun IsaacTradingConnectionPanel(
                                 val candleSets = connection.optJSONObject("market_candles")
                                     ?: throw IllegalStateException("Verified strategy candle data is unavailable.")
                                 val candleData = linkedMapOf<String, List<BrokerCandle>>()
-                                for (frame in listOf("M5", "M15", "H1", "H4")) {
+                                for (frame in listOf("M15", "H1", "H4")) {
                                     val candleArray = candleSets.optJSONArray(frame) ?: continue
                                     val candles = with(IsaacTrustedBackendClient) {
                                         candleArray.toCandles()
@@ -288,17 +294,17 @@ internal fun IsaacTradingConnectionPanel(
                                 check(candleData.keys.containsAll(listOf("M15", "H1", "H4"))) {
                                     "Signed M15, H1 and H4 strategy candles failed validation."
                                 }
-                                val selectedCandles = candleData[timeframe] ?: candleData["M15"]
-                                    ?: throw IllegalStateException("Verified M15 candle data is unavailable.")
                                 val brokerSnapshot = connection.optJSONObject("broker_snapshot")
                                     ?: throw IllegalStateException("Verified broker snapshot is unavailable.")
                                 val snapshot = JSONObject()
                                     .put("snapshot", brokerSnapshot)
                                     .put("source", "EXNESS_SIGNED_READ_ONLY")
                                 val controller = tradingClient.parseAutomationDiagnostics(connection)
-                                onReadOnlyVerified(candleData, snapshot)
-                                market = "Verified " + selectedCandles.size + " signed EURUSD " +
-                                    (if (candleData.containsKey(timeframe)) timeframe else "M15") + " candles"
+                                onReadOnlyVerified(
+                                    controller, riskSnapshot, managedPositions,
+                                    trustedControl, aiControl, snapshot
+                                )
+                                market = "Shared signed market data and strategy context verified"
                                 val ruleRunning = trustedControl.state == "RUNNING"
                                 val authorizationPending = !trustedControl.demoExecutionAuthorized
                                 automation = when {
@@ -313,7 +319,7 @@ internal fun IsaacTradingConnectionPanel(
                                         .joinToString(" · ").takeIf { it.isNotBlank() },
                                     if (!positionMonitorReady) "Trusted position monitor is not ready; new entries are locked." else null
                                 ).joinToString(" · ").ifBlank { "Both Workers and all required dependencies verified" }
-                                readiness = "Diagnostics Worker, trusted execution Worker, DEMO account, signed candles, independent controllers, durable journal and trusted position monitor checked"
+                                readiness = "Diagnostics Worker, trusted execution Worker, DEMO account, shared market data, independent controllers, durable journal and trusted position monitor checked"
                                 when {
                                     !positionMonitorReady ->
                                         "Workers connected, but the trusted DEMO position monitor is not ready. New entries remain locked; existing positions can still be closed."
