@@ -150,7 +150,7 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         }
         with (
             patch.object(backend_module, "_load_config", return_value=self.config),
-            patch.object(backend_module, "_request_environment", return_value={}),
+            patch.object(backend_module, "_demo_execution_authorized", return_value=False),
         ):
             response = self.request(
                 "POST", "/v1/demo/positions/open",
