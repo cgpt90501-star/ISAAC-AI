@@ -86,7 +86,7 @@ async def get_automation_control(
     try:
         state = await journal.read_automation_state()
         heartbeat = await journal.read_automation_heartbeat()
-        monitor_health = await journal.monitor_health()
+        monitor_health = await journal.ensure_monitor_scheduler()
     except Exception:
         raise HTTPException(status_code=503, detail="Persistent automation state could not be read safely.") from None
     env = _request_environment(request) or {}
@@ -136,7 +136,7 @@ async def set_automation_control(
     monitor_health = None
     if payload["action"] == "start":
         try:
-            monitor_health = await journal.monitor_health()
+            monitor_health = await journal.ensure_monitor_scheduler()
         except Exception:
             raise HTTPException(status_code=503, detail="Position monitor scheduler could not be verified; no new entries enabled.") from None
         if monitor_health.get("scheduler_ready") is not True:
@@ -149,7 +149,7 @@ async def set_automation_control(
         raise HTTPException(status_code=503, detail="Automation controller state or alarm could not be persisted safely.") from None
     if monitor_health is None:
         try:
-            monitor_health = await journal.monitor_health()
+            monitor_health = await journal.ensure_monitor_scheduler()
         except Exception:
             monitor_health = {"scheduler_ready": False, "active_positions": 0, "issues": ["MONITOR_HEALTH_UNAVAILABLE"]}
     return {
@@ -239,7 +239,7 @@ async def get_ai_trading_control(
     try:
         state = await journal.read_ai_state()
         heartbeat = await journal.read_ai_heartbeat()
-        monitor_health = await journal.monitor_health()
+        monitor_health = await journal.ensure_monitor_scheduler()
     except Exception:
         raise HTTPException(status_code=503, detail="AI trading state could not be read safely.") from None
     env = _request_environment(request) or {}
@@ -292,7 +292,7 @@ async def set_ai_trading_control(
     monitor_health = None
     if payload["action"] == "start":
         try:
-            monitor_health = await journal.monitor_health()
+            monitor_health = await journal.ensure_monitor_scheduler()
         except Exception:
             raise HTTPException(status_code=503, detail="Position monitor scheduler could not be verified; AI entries remain disabled.") from None
         if monitor_health.get("scheduler_ready") is not True:
@@ -305,7 +305,7 @@ async def set_ai_trading_control(
         raise HTTPException(status_code=503, detail="AI trading state or alarm could not be persisted safely.") from None
     if monitor_health is None:
         try:
-            monitor_health = await journal.monitor_health()
+            monitor_health = await journal.ensure_monitor_scheduler()
         except Exception:
             monitor_health = {"scheduler_ready": False, "active_positions": 0, "issues": ["MONITOR_HEALTH_UNAVAILABLE"]}
     return {

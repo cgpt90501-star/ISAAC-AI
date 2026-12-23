@@ -289,8 +289,31 @@ class IsaacExecutionJournal(DurableObject):
             "active_positions": active_positions,
             "protection_or_reconciliation_issues": protection_or_reconciliation_issues,
             "alarm_scheduled": alarm is not None,
+            "alarm_api_ready": alarm_api_ready,
             "storage": "SQLITE_ALARM",
         }
+
+    async def ensure_monitor_scheduler(self) -> dict:
+        """Repair a missing alarm for active protected positions; never clear unresolved issues."""
+        health = await self.monitor_health()
+        if health.get("scheduler_ready") is True:
+            return health
+        if (
+            health.get("active_positions", 0) <= 0
+            or health.get("protection_or_reconciliation_issues", 0) > 0
+            or health.get("alarm_api_ready") is not True
+            or health.get("alarm_scheduled") is True
+        ):
+            return health
+        storage = getattr(getattr(self, "ctx", None), "storage", None)
+        set_alarm = getattr(storage, "setAlarm", None)
+        if not callable(set_alarm):
+            return health
+        try:
+            set_alarm(time.time_ns() // 1_000_000 + 1_000)
+        except Exception:
+            return health
+        return await self.monitor_health()
 
     async def alarm(self, alarm_info=None):
         """Reconcile every persisted watch against a fresh signed broker snapshot.

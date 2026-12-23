@@ -645,6 +645,9 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
                VALUES ('intent-001', '12345', 'ACTIVE', 9999999999999)"""
         )
         self.assertFalse((await self.journal.monitor_health())["scheduler_ready"])
+        repaired = await self.journal.ensure_monitor_scheduler()
+        self.assertTrue(repaired["scheduler_ready"])
+        self.assertTrue(repaired["alarm_scheduled"])
 
         self.journal.ctx = SimpleNamespace(storage=AlarmStorage(alarm=9999999999999))
         scheduled = await self.journal.monitor_health()
