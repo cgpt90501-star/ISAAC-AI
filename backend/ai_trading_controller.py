@@ -26,7 +26,6 @@ from backend.automation_controller import (
 )
 from exness_api.async_market_data import AsyncExnessMarketData
 from exness_api.async_read_only_client import AsyncExnessReadOnlyClient
-from exness_api.cloudflare_stream_client import CloudflareExnessStream
 from exness_api.stream_validation import validate_trading_state_snapshot
 from strategy.strategy_engine import derive_strategy_context
 from backend.shared_exness_cache import (
@@ -35,6 +34,7 @@ from backend.shared_exness_cache import (
     read_instrument_conditions as cached_conditions,
     read_trading_snapshot as cached_snapshot,
     read_candles as cached_candles,
+    read_signed_quote as cached_quote,
 )
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -293,12 +293,7 @@ async def run_ai_trading_tick(env, journal, *, clock_ms=None) -> dict:
         p for p in positions if isinstance(p, dict)
         and p.get("instrument") == "EURUSD" and p.get("state") == "open"
     ]
-    stream = CloudflareExnessStream(client)
-    try:
-        await stream.connect_ticks(("EURUSD",))
-        quote = await stream.receive_strategy_quote("EURUSD", timeout_seconds=5)
-    finally:
-        await stream.close()
+    quote = await cached_quote(client, config.exness.account_id, "EURUSD")
     quote_at = quote.get("timestamp_ms") if isinstance(quote, dict) else None
     if (not isinstance(quote, dict) or quote.get("source") != "EXNESS_SIGNED_TICKS"
             or not isinstance(quote_at, int) or isinstance(quote_at, bool)
