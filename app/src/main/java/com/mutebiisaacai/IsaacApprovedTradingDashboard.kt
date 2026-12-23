@@ -93,7 +93,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var riskSnapshot by remember { mutableStateOf<DemoRiskSnapshot?>(null) }
     var diagnosticsLoadError by remember { mutableStateOf<String?>(null) }
     var safeRefreshBusy by remember { mutableStateOf(false) }
-    var safeRefreshMessage by remember { mutableStateOf("Auto-refresh every 60 seconds · no orders sent") }
+    var safeRefreshMessage by remember { mutableStateOf("Manual safe refresh · no orders sent") }
     val tabs = listOf("HOME", "MARKETS", "STRATEGY", "HISTORY", "SETTINGS")
 
     // Load signed broker deal history only when the user opens History.
@@ -107,42 +107,6 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             } catch (error: Exception) {
                 tradingHistory = null
                 historyLoadError = error.message?.take(140) ?: "Signed broker history could not be loaded."
-            }
-        }
-    }
-
-    // Dashboard telemetry is refreshed as one read-only report. The dashboard
-    // never downloads or renders candle history.
-    LaunchedEffect(apiConnected) {
-        if (apiConnected) {
-            while (true) {
-                delay(60_000L)
-                try {
-                    val backend = dashboardBackendClient(appContext)
-                    automationDiagnostics = backend.readAutomationDiagnostics()
-                    diagnosticsLoadError = null
-                    if (currentTrustedExecutionAuthorized) {
-                        try { managedPositions = backend.readManagedDemoPositions() } catch (_: Exception) { }
-                        var ruleMonitorReady = false
-                        var aiMonitorReady = false
-                        try {
-                            val control = backend.readAutomationControl()
-                            robotState = control.state
-                            robotMessage = "Rule-based automation: " + control.state
-                            ruleMonitorReady = control.monitorSchedulerReady
-                        } catch (_: Exception) { robotMessage = "Rule-based control status is unavailable." }
-                        try {
-                            val aiControl = backend.readAiTradingControl()
-                            aiState = aiControl.state
-                            aiMessage = "Independent AI trader: " + aiControl.state
-                            aiMonitorReady = aiControl.monitorSchedulerReady
-                        } catch (_: Exception) { aiMessage = "AI trader control status is unavailable." }
-                        executionMonitorReady = ruleMonitorReady && aiMonitorReady
-                        try { riskSnapshot = backend.readRiskState(currentManualLot) } catch (_: Exception) { }
-                    }
-                } catch (error: Exception) {
-                    diagnosticsLoadError = error.message?.take(120) ?: "Read-only dashboard refresh is unavailable."
-                }
             }
         }
     }
@@ -303,53 +267,19 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 IsaacTradingConnectionPanel(
                     onTrustedBackendVerified = { trustedExecutionAuthorized = it },
                     onTrustedMonitorReady = { executionMonitorReady = it },
-                    onReadOnlyVerified = { _, snapshot ->
+                    onReadOnlyVerified = { diagnostics, risk, positions, ruleControl, aiControl, snapshot ->
                         brokerSnapshot = snapshot
+                        automationDiagnostics = diagnostics
+                        riskSnapshot = risk
+                        managedPositions = positions
+                        robotState = ruleControl.state
+                        robotMessage = "Rule-based automation: " + ruleControl.state
+                        aiState = aiControl.state
+                        aiMessage = "Independent AI trader: " + aiControl.state
+                        executionMonitorReady = ruleControl.monitorSchedulerReady && aiControl.monitorSchedulerReady
                         apiConnected = true
                         marketFeedStatus = "Shared signed market data connected"
-                        controlScope.launch {
-                            val backend = try {
-                                dashboardBackendClient(appContext)
-                            } catch (error: Exception) {
-                                diagnosticsLoadError = error.message?.take(140) ?: "Trusted backend credentials are unavailable."
-                                return@launch
-                            }
-                            try {
-                                automationDiagnostics = backend.readAutomationDiagnostics()
-                                diagnosticsLoadError = null
-                            } catch (error: Exception) {
-                                diagnosticsLoadError = error.message?.take(140) ?: "Read-only diagnostics could not be refreshed."
-                            }
-                            try {
-                                riskSnapshot = backend.readRiskState(manualLot)
-                            } catch (_: Exception) {
-                                // Preserve the last risk snapshot; a telemetry failure does not invalidate market diagnostics.
-                            }
-                            try {
-                                managedPositions = backend.readManagedDemoPositions()
-                            } catch (_: Exception) {
-                                // Preserve the last broker-confirmed position ownership view.
-                            }
-                            var ruleMonitorReady = false
-                            var aiMonitorReady = false
-                            try {
-                                val control = backend.readAutomationControl()
-                                robotState = control.state
-                                robotMessage = "Rule-based automation: " + control.state
-                                ruleMonitorReady = control.monitorSchedulerReady
-                            } catch (_: Exception) {
-                                robotMessage = "Rule-based control status is unavailable."
-                            }
-                            try {
-                                val aiControl = backend.readAiTradingControl()
-                                aiState = aiControl.state
-                                aiMessage = "Independent AI trader: " + aiControl.state
-                                aiMonitorReady = aiControl.monitorSchedulerReady
-                            } catch (_: Exception) {
-                                aiMessage = "AI trader control status is unavailable."
-                            }
-                            executionMonitorReady = ruleMonitorReady && aiMonitorReady
-                        }
+                        diagnosticsLoadError = null
                     }
                 )
                 BotBPanel {
