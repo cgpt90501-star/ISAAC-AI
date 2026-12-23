@@ -320,7 +320,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         Column(horizontalAlignment = Alignment.End) {
                             BotBControlButton("● LIVE", AiGreen, enabled = true) { selectedTab = "SETTINGS" }
                             Text("v2.4 PRO", color = AiGold, fontSize = 9.sp)
-                            Text("FOREX · GOLD · XAUUSD", color = AiMuted, fontSize = 8.sp)
+                            Text("FOREX · EUR/USD", color = AiMuted, fontSize = 8.sp)
                             TextButton(onClick = { safeRefresh() }, enabled = apiConnected && !safeRefreshBusy) {
                                 Text(if (safeRefreshBusy) "REFRESHING…" else "SAFE REFRESH", color = if (safeRefreshBusy) AiMuted else AiCyan, fontSize = 8.sp)
                             }
@@ -394,7 +394,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         val bid = d?.currentBid
                         val ask = d?.currentAsk
                         val mid = if (bid != null && ask != null) (bid + ask) / 2.0 else null
-                        BotBInfoRow("Symbol", "XAUUSD · GOLD")
+                        BotBInfoRow("Symbol", "EUR/USD")
                         BotBInfoRow("Price", mid?.let { "%.5f".format(Locale.US, it) } ?: "—")
                         BotBInfoRow("Spread", d?.spreadPips?.let { "%.1f pips".format(Locale.US, it) } ?: "—")
                         BotBInfoRow("Session", d?.sessionAllowed?.let { if (it) "London / New York · Active" else "Outside session" } ?: "Awaiting AI feed")
@@ -584,7 +584,7 @@ private fun TradingTabContent(
         when (selectedTab) {
             "MARKETS" -> {
                 NeonPanel(Modifier.fillMaxWidth()) {
-                    Text("MARKETS · XAUUSD", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("MARKETS · EURUSD", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text(
                         if (!apiConnected) "MARKET DATA: NOT CONNECTED"
                         else if (automationDiagnostics == null) "CONNECTED · CHECKING LIVE DIAGNOSTICS"
@@ -613,7 +613,7 @@ private fun TradingTabContent(
             }
             "STRATEGY" -> {
                 NeonPanel(Modifier.fillMaxWidth()) {
-                    Text("APPROVED GOLD BASELINE", color = AiGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("APPROVED EURUSD BASELINE", color = AiGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     InfoLine("Entry timeframe", "M15")
                     InfoLine("Trend confirmation", "H1 + H4")
                     InfoLine("Trend indicators", "EMA 50 / EMA 200")
