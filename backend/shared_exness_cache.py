@@ -81,12 +81,12 @@ async def read_account(client, account_id: str) -> dict:
 
 
 async def read_instruments(market, account_id: str) -> list[str]:
-    return await cached_read(("instruments", account_id), 60.0, market.read_instruments)
+    return await cached_read(("instruments", account_id), 5.0, market.read_instruments)
 
 
 async def read_instrument_conditions(market, account_id: str, instrument: str) -> dict:
     return await cached_read(
-        ("conditions", account_id, instrument), 60.0,
+        ("conditions", account_id, instrument), 5.0,
         lambda: market.read_instrument_conditions(instrument),
     )
 
