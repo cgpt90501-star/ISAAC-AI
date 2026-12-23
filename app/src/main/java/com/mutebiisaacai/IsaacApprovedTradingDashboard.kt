@@ -71,6 +71,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var selectedTab by remember { mutableStateOf("HOME") }
     var timeframe by remember { mutableStateOf("M15") }
     var robotState by remember { mutableStateOf("UNKNOWN") }
+    var executionMonitorReady by remember { mutableStateOf(false) }
     var robotMessage by remember { mutableStateOf("Broker feed not connected · trading locked") }
     var apiConnected by remember { mutableStateOf(false) }
     var trustedExecutionAuthorized by remember { mutableStateOf(false) }
@@ -160,6 +161,13 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     }
                     if (currentTrustedExecutionAuthorized) {
                         try {
+                            val control = backend.readAutomationControl()
+                            robotState = control.state
+                            executionMonitorReady = control.monitorSchedulerReady
+                        } catch (_: Exception) {
+                            executionMonitorReady = false
+                        }
+                        try {
                             riskSnapshot = backend.readRiskState(currentManualLot)
                         } catch (_: Exception) {
                             // Risk telemetry never authorizes an order.
@@ -173,8 +181,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     }
 
     fun submitManualOrder(side: String) {
-        if (manualBusy || !apiConnected || !trustedExecutionAuthorized) {
-            manualMessage = "Connect Everything and verify trusted DEMO execution authorization first."
+        if (manualBusy || !apiConnected || !trustedExecutionAuthorized || !executionMonitorReady) {
+            manualMessage = "Connect Everything and verify the trusted DEMO position monitor before opening a position."
             return
         }
         val diagnostic = automationDiagnostics
@@ -226,7 +234,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     }
 
     fun toggleAiTrading() {
-        if (aiBusy || !apiConnected || !trustedExecutionAuthorized) {
+        if (aiBusy || !apiConnected || !trustedExecutionAuthorized || (aiState != "RUNNING" && !executionMonitorReady)) {
             aiMessage = "Connect Everything and verify trusted DEMO execution authorization first."
             return
         }
@@ -238,6 +246,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 val action = if (aiState == "RUNNING") "stop" else "start"
                 val state = dashboardBackendClient(appContext).setAiTradingControl(action)
                 aiState = state.state
+                executionMonitorReady = state.monitorSchedulerReady
                 aiMessage = if (state.state == "RUNNING")
                     "Independent AI DEMO trader is running. It chooses its own direction and lot; shared risk checks still apply."
                 else "AI new entries stopped. Existing positions remain protected and monitored."
@@ -320,12 +329,16 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                                 // Preserve the last broker-confirmed position ownership view.
                             }
                             try {
-                                robotState = backend.readAutomationControl().state
+                                val control = backend.readAutomationControl()
+                                robotState = control.state
+                                executionMonitorReady = control.monitorSchedulerReady
                             } catch (_: Exception) {
                                 robotMessage = "Rule-based control status is unavailable."
                             }
                             try {
-                                aiState = backend.readAiTradingControl().state
+                                val aiControl = backend.readAiTradingControl()
+                                aiState = aiControl.state
+                                executionMonitorReady = aiControl.monitorSchedulerReady
                             } catch (_: Exception) {
                                 aiMessage = "AI trader control status is unavailable."
                             }
@@ -334,7 +347,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 )
                 BotBPanel {
                     Text("RULE-BASED AUTOMATION · DEMO", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    BotBControlButton(if (robotState == "RUNNING") "Stop Automatic" else "Start Automatic", if (robotState == "RUNNING") AiRed else AiGreen, enabled = !controlBusy && apiConnected && trustedExecutionAuthorized && robotState != "UNKNOWN") {
+                    BotBControlButton(if (robotState == "RUNNING") "Stop Automatic" else "Start Automatic", if (robotState == "RUNNING") AiRed else AiGreen, enabled = !controlBusy && apiConnected && trustedExecutionAuthorized && robotState != "UNKNOWN" && (robotState == "RUNNING" || executionMonitorReady)) {
                         controlScope.launch {
                             controlBusy = true
                             try {
@@ -342,6 +355,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                                 val action = if (robotState == "RUNNING") "stop" else "start"
                                 val state = dashboardBackendClient(appContext).setAutomationControl(action)
                                 robotState = state.state
+                                executionMonitorReady = state.monitorSchedulerReady
                                 robotMessage = "Rule-based automation: " + state.state
                             } catch (error: Exception) {
                                 robotMessage = error.message?.take(140) ?: "Automation control failed."
@@ -350,7 +364,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     }
                     Text(robotMessage, color = AiMuted, fontSize = 9.sp)
                     Text("INDEPENDENT AI TRADER", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    BotBControlButton(if (aiState == "RUNNING") "Stop AI Trader" else "Start AI Trader", if (aiState == "RUNNING") AiRed else AiGreen, enabled = !aiBusy && apiConnected && trustedExecutionAuthorized && aiState != "UNKNOWN") { toggleAiTrading() }
+                    BotBControlButton(if (aiState == "RUNNING") "Stop AI Trader" else "Start AI Trader", if (aiState == "RUNNING") AiRed else AiGreen, enabled = !aiBusy && apiConnected && trustedExecutionAuthorized && aiState != "UNKNOWN" && (aiState == "RUNNING" || executionMonitorReady)) { toggleAiTrading() }
                     Text(aiMessage, color = AiMuted, fontSize = 9.sp)
                     Text("DEMO ONLY · Manual, rule-based and AI decisions remain independent and share the trusted execution pipeline.", color = AiGold, fontSize = 9.sp)
                 }
@@ -487,7 +501,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     InfoLine("Daily losses", risk?.let { "${it.dailyLosses} / 2" } ?: "—")
                     InfoLine("Consecutive losses", risk?.let { "${it.consecutiveLosses} / 4" } ?: "—")
                     InfoLine("Open positions", risk?.let { "${it.openPositions} / ${it.maxOpenPositions}" } ?: "${managedCount} / 2")
-                    InfoLine("Position monitor", if (automationDiagnostics?.monitorSchedulerReady == true) "ACTIVE" else "NOT VERIFIED", if (automationDiagnostics?.monitorSchedulerReady == true) AiGreen else AiRed)
+                    InfoLine("Position monitor", if (executionMonitorReady) "ACTIVE" else "NOT VERIFIED", if (executionMonitorReady) AiGreen else AiRed)
                     InfoLine("Per-trade risk", risk?.let { "%.2f%% maximum".format(Locale.US, it.riskPercent) } ?: "1.00% maximum")
                     if (managedCount > 0) {
                         for (index in 0 until minOf(managedCount, 2)) {
@@ -542,8 +556,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     }
                     BotBPanel(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            BotBManualButton(Modifier.weight(1f), "▲", "BUY", "OPEN LONG", AiGreen, enabled = !manualBusy && apiConnected && trustedExecutionAuthorized) { submitManualOrder("buy") }
-                            BotBManualButton(Modifier.weight(1f), "▼", "SELL", "OPEN SHORT", AiRed, enabled = !manualBusy && apiConnected && trustedExecutionAuthorized) { submitManualOrder("sell") }
+                            BotBManualButton(Modifier.weight(1f), "▲", "BUY", "OPEN LONG", AiGreen, enabled = !manualBusy && apiConnected && trustedExecutionAuthorized && executionMonitorReady) { submitManualOrder("buy") }
+                            BotBManualButton(Modifier.weight(1f), "▼", "SELL", "OPEN SHORT", AiRed, enabled = !manualBusy && apiConnected && trustedExecutionAuthorized && executionMonitorReady) { submitManualOrder("sell") }
                         }
                         Text("LOT", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {

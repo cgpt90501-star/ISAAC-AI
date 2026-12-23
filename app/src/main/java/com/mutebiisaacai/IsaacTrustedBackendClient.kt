@@ -173,6 +173,10 @@ class IsaacTrustedBackendClient(
         val execution = json.optBoolean("execution_enabled", false)
         val submissions = json.optBoolean("order_submission_enabled", false)
         val demoAuthorized = json.optBoolean("demo_execution_authorized", false)
+        val monitor = json.optJSONObject("monitor_health")
+        val monitorReady = monitor?.optBoolean("scheduler_ready", false) ?: false
+        val monitorActivePositions = monitor?.optInt("active_positions", 0) ?: 0
+        val monitorIssues = monitor?.optJSONArray("issues")?.length() ?: 0
         require(json.optString("account_mode") == "DEMO_ONLY") {
             "Automation controller did not confirm DEMO-only account mode."
         }
@@ -198,7 +202,10 @@ class IsaacTrustedBackendClient(
             orderSubmissionEnabled = submissions,
             source = json.optString("source"),
             accountMode = json.optString("account_mode"),
-            demoExecutionAuthorized = demoAuthorized
+            demoExecutionAuthorized = demoAuthorized,
+            monitorSchedulerReady = monitorReady,
+            monitorActivePositions = monitorActivePositions,
+            monitorIssues = monitorIssues
         )
     }
 
@@ -229,6 +236,10 @@ class IsaacTrustedBackendClient(
         val execution = json.optBoolean("execution_enabled", false)
         val submissions = json.optBoolean("order_submission_enabled", false)
         val demoAuthorized = json.optBoolean("demo_execution_authorized", false)
+        val monitor = json.optJSONObject("monitor_health")
+        val monitorReady = monitor?.optBoolean("scheduler_ready", false) ?: false
+        val monitorActivePositions = monitor?.optInt("active_positions", 0) ?: 0
+        val monitorIssues = monitor?.optJSONArray("issues")?.length() ?: 0
         require(json.optString("account_mode") == "DEMO_ONLY") {
             "AI controller did not confirm DEMO-only account mode."
         }
@@ -251,7 +262,10 @@ class IsaacTrustedBackendClient(
             state = state, revision = json.optInt("revision", 0),
             executionEnabled = execution, orderSubmissionEnabled = submissions,
             source = json.optString("source"), accountMode = json.optString("account_mode"),
-            demoExecutionAuthorized = demoAuthorized
+            demoExecutionAuthorized = demoAuthorized,
+            monitorSchedulerReady = monitorReady,
+            monitorActivePositions = monitorActivePositions,
+            monitorIssues = monitorIssues
         )
     }
 
@@ -616,7 +630,10 @@ data class AutomationControlState(
     val orderSubmissionEnabled: Boolean,
     val source: String,
     val accountMode: String,
-    val demoExecutionAuthorized: Boolean
+    val demoExecutionAuthorized: Boolean,
+    val monitorSchedulerReady: Boolean = false,
+    val monitorActivePositions: Int = 0,
+    val monitorIssues: Int = 0
 )
 
 data class AutomationDiagnostics(

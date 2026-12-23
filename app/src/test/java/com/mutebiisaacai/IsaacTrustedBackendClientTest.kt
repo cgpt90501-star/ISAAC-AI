@@ -194,11 +194,19 @@ class IsaacTrustedBackendClientTest {
             put("demo_execution_authorized", true)
             put("account_mode", "DEMO_ONLY")
             put("source", "ISAAC_PERSISTENT_DEMO_CONTROLLER")
+            put("monitor_health", JSONObject().apply {
+                put("scheduler_ready", true)
+                put("active_positions", 1)
+                put("issues", org.json.JSONArray())
+            })
         }
         val parsed = client.parseAutomationControlState(running, expectedState = "RUNNING")
         assertEquals("RUNNING", parsed.state)
         assertEquals(true, parsed.executionEnabled)
         assertEquals("DEMO_ONLY", parsed.accountMode)
+        assertEquals(true, parsed.monitorSchedulerReady)
+        assertEquals(1, parsed.monitorActivePositions)
+        assertEquals(0, parsed.monitorIssues)
 
         val liveMode = JSONObject(running.toString()).put("account_mode", "LIVE")
         assertThrows(IllegalArgumentException::class.java) {
