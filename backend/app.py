@@ -92,6 +92,15 @@ def _request_environment(request: Request) -> dict[str, str] | None:
     return values
 
 
+def _demo_execution_authorized(env) -> bool:
+    """Keep the diagnostics Worker permanently read-only, even if a flag is added."""
+    if not isinstance(env, dict) or env.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+        return False
+    worker_name = str(env.get("ISAAC_WORKER_NAME", "")).strip().lower()
+    worker_mode = str(env.get("ISAAC_WORKER_MODE", "")).strip().upper()
+    return worker_name != "isaac-exness-diagnostics" and worker_mode != "READ_ONLY_DEMO_DIAGNOSTICS"
+
+
 def _load_config(request: Request | None = None):
     try:
         env = _request_environment(request) if request is not None else None
@@ -247,7 +256,7 @@ async def health(request: Request):
     journal_ready = await _journal_ready(request)
     runtime_env = _request_environment(request) or {}
     demo_execution_authorized = (
-        config is not None and runtime_env.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
+        config is not None and _demo_execution_authorized(runtime_env)
     )
     worker_name = runtime_env.get("ISAAC_WORKER_NAME", "isaac-exness-diagnostics")
     worker_mode = runtime_env.get("ISAAC_WORKER_MODE", "READ_ONLY_DEMO_DIAGNOSTICS")
@@ -608,7 +617,7 @@ async def automation_diagnostics(
     # The deployment flag and persisted RUNNING state together determine
     # whether the durable controller is authorized to submit DEMO orders.
     env_values = _request_environment(request) or {}
-    demo_authorized = env_values.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
+    demo_authorized = _demo_execution_authorized(env_values)
     controller_state = "PAUSED"
     try:
         persisted_control = await journal.read_automation_state() if journal is not None else {}
@@ -751,7 +760,7 @@ async def open_demo_position(
     """Submit a manual or rule-based plan through the same trusted DEMO broker path."""
     config = _require_config(request, authorization)
     env = _request_environment(request) or {}
-    if env.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+    if not _demo_execution_authorized(env):
         raise HTTPException(status_code=403, detail="DEMO execution is disabled; no broker order was sent.")
     journal = _execution_journal(request)
     if journal is None or not await _journal_ready(request):
@@ -823,7 +832,7 @@ async def trusted_assistant_chat(
     """Proxy app assistant requests through the trusted Worker; provider keys never reach Android."""
     _require_config(request, authorization)
     env = _request_environment(request) or {}
-    if env.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+    if not _demo_execution_authorized(env):
         raise HTTPException(status_code=403, detail="Trusted assistant service is unavailable on this read-only Worker.")
     api_key = env.get("GROQ_KEY", "")
     if not isinstance(api_key, str) or len(api_key.strip()) < 20:
@@ -917,7 +926,7 @@ async def read_demo_risk_state(
     """Refresh and return DEMO risk telemetry; reads broker state and writes only the local risk snapshot."""
     config = _require_config(request, authorization)
     env = _request_environment(request) or {}
-    if env.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+    if not _demo_execution_authorized(env):
         raise HTTPException(status_code=403, detail="Trusted DEMO risk telemetry is not authorized on this Worker.")
     journal = _execution_journal(request)
     if journal is None or not await _journal_ready(request):
@@ -1016,7 +1025,7 @@ async def close_managed_demo_position(
 ):
     config = _require_config(request, authorization)
     env = _request_environment(request) or {}
-    if env.get("ISAAC_DEMO_EXECUTION_ENABLED") != "true":
+    if not _demo_execution_authorized(env):
         raise HTTPException(status_code=403, detail="DEMO execution is disabled; no close request was sent.")
     journal = _execution_journal(request)
     if journal is None or not await _journal_ready(request):

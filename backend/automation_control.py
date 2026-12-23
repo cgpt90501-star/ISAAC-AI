@@ -78,7 +78,7 @@ async def get_automation_control(
     request: Request,
     authorization: str | None = Header(default=None),
 ):
-    from backend.app import _execution_journal, _journal_ready, _request_environment, _require_config
+    from backend.app import _demo_execution_authorized, _execution_journal, _journal_ready, _request_environment, _require_config
     _require_config(request, authorization)
     journal = _execution_journal(request)
     if journal is None or not await _journal_ready(request):
@@ -92,7 +92,7 @@ async def get_automation_control(
     return {
         **state,
         "heartbeat": heartbeat if isinstance(heartbeat, dict) else None,
-        "demo_execution_authorized": env.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true",
+        "demo_execution_authorized": _demo_execution_authorized(env),
         "account_mode": "DEMO_ONLY",
         "source": "ISAAC_PERSISTENT_DEMO_CONTROLLER",
         "note": (
@@ -108,7 +108,7 @@ async def set_automation_control(
     request: Request,
     authorization: str | None = Header(default=None),
 ):
-    from backend.app import _execution_journal, _journal_ready, _request_environment, _require_config
+    from backend.app import _demo_execution_authorized, _execution_journal, _journal_ready, _request_environment, _require_config
     _require_config(request, authorization)
     journal = _execution_journal(request)
     if journal is None or not await _journal_ready(request):
@@ -120,7 +120,7 @@ async def set_automation_control(
     if not isinstance(payload, dict) or payload.get("action") not in {"start", "pause", "stop"}:
         raise HTTPException(status_code=400, detail="Action must be 'start', 'pause', or 'stop'.")
     env = _request_environment(request) or {}
-    authorized = env.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
+    authorized = _demo_execution_authorized(env)
     if payload["action"] == "start" and not authorized:
         raise HTTPException(
             status_code=403,
@@ -210,7 +210,7 @@ async def get_ai_trading_control(
     request: Request,
     authorization: str | None = Header(default=None),
 ):
-    from backend.app import _execution_journal, _journal_ready, _request_environment, _require_config
+    from backend.app import _demo_execution_authorized, _execution_journal, _journal_ready, _request_environment, _require_config
     _require_config(request, authorization)
     journal = _execution_journal(request)
     if journal is None or not await _journal_ready(request):
@@ -223,7 +223,7 @@ async def get_ai_trading_control(
     env = _request_environment(request) or {}
     return {
         **state, "heartbeat": heartbeat if isinstance(heartbeat, dict) else None,
-        "demo_execution_authorized": env.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true",
+        "demo_execution_authorized": _demo_execution_authorized(env),
         "account_mode": "DEMO_ONLY",
         "source": "ISAAC_PERSISTENT_DEMO_AI_CONTROLLER",
         "note": (
@@ -238,7 +238,7 @@ async def set_ai_trading_control(
     request: Request,
     authorization: str | None = Header(default=None),
 ):
-    from backend.app import _execution_journal, _journal_ready, _request_environment, _require_config
+    from backend.app import _demo_execution_authorized, _execution_journal, _journal_ready, _request_environment, _require_config
     _require_config(request, authorization)
     journal = _execution_journal(request)
     if journal is None or not await _journal_ready(request):
@@ -250,7 +250,7 @@ async def set_ai_trading_control(
     if not isinstance(payload, dict) or payload.get("action") not in {"start", "pause", "stop"}:
         raise HTTPException(status_code=400, detail="AI action must be start, pause or stop.")
     env = _request_environment(request) or {}
-    authorized = env.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
+    authorized = _demo_execution_authorized(env)
     if payload["action"] == "start" and not authorized:
         raise HTTPException(
             status_code=403,
