@@ -28,7 +28,7 @@ internal object IsaacFeaturePackStore {
     private const val JSON_KEY = "active_pack_json"
     private const val VERSION_KEY = "active_pack_version"
     private const val ENTRY_NAME = "feature-pack.json"
-    private const val MAX_PACK_BYTES = 128 * 1024
+    private const val MAX_PACK_BYTES = 256 * 1024
 
     fun currentInfo(context: Context): IsaacFeaturePackInfo? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
