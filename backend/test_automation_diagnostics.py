@@ -42,7 +42,7 @@ class _MarketClient:
     async def read_candles(self, *, instrument, timeframe, from_time, count, price_type):
         self.candle_requests.append((instrument, timeframe, count, price_type))
         now = __import__("time").time_ns() // 1_000_000
-        interval = {"M5": 5, "M15": 15, "H1": 60, "H4": 240}[timeframe] * 60_000
+        interval = {"M15": 15, "H1": 60, "H4": 240}[timeframe] * 60_000
         last_open = now - interval - 60_000
         return [{
             "time": __import__("datetime").datetime.fromtimestamp(
