@@ -322,45 +322,28 @@ async def status(
     request: Request,
     authorization: str | None = Header(default=None),
 ):
+    """Return configuration-only status without probing Exness.
+
+    Live broker verification is performed only by the explicit connection and
+    diagnostics workflows. Polling this lightweight endpoint must never fan out
+    into account, instrument, tick, candle or transaction requests.
+    """
     config = _require_config(request, authorization)
-    # Reuse the authoritative live probes instead of reporting permanent
-    # hard-coded values. Diagnostics are read-only and never start a controller;
-    # the operator must use the separate explicit control action.
-    diagnostic = await automation_diagnostics(request, authorization)
-    env = _request_environment(request) or {}
-    custom_calendar_configured = all(env.get(name) for name in _CALENDAR_NAMES)
-    calendar_configured = custom_calendar_configured or not any(
-        env.get(name) for name in _CALENDAR_NAMES
-    )
-    calendar_source = (
-        env.get("ECONOMIC_CALENDAR_SOURCE")
-        if custom_calendar_configured else PUBLIC_CALENDAR_SOURCE
-    )
-    broker_connected = diagnostic.get("broker_demo_account_verified") is True
-    market_data_ready = (
-        diagnostic.get("eurusd_instrument_ready") is True
-        and diagnostic.get("signed_tick_probe_ready") is True
-        and diagnostic.get("strategy_context_ready") is True
-    )
     return {
         "service": "ISAAC-AI",
         "backend_configured": True,
         "demo_account_binding_configured": config.demo_account_verified,
-        "broker_connected": broker_connected,
-        "market_data_ready": market_data_ready,
-        "news_clearance_ready": diagnostic.get("news_clearance_ready") is True,
-        "economic_calendar_provider_configured": calendar_configured,
-        "economic_calendar_source": calendar_source if calendar_configured else None,
-        "execution_preflight_ready": diagnostic.get("trusted_execution_runtime_ready") is True,
-        "automated_trading_enabled": diagnostic.get("automated_trading_enabled") is True,
-        "durable_journal_ready": diagnostic.get("durable_journal_ready") is True,
+        "broker_connected": False,
+        "market_data_ready": False,
+        "news_clearance_ready": False,
+        "economic_calendar_provider_configured": False,
+        "economic_calendar_source": None,
+        "execution_preflight_ready": False,
+        "automated_trading_enabled": False,
+        "durable_journal_ready": False,
         "account_mode": "DEMO_ONLY",
-        "reason": (
-            "Live DEMO broker and market checks passed."
-            if broker_connected and market_data_ready
-            else "Live DEMO readiness checks are incomplete; see diagnostic blockers."
-        ),
-        "blockers": diagnostic.get("blockers", []),
+        "reason": "Configuration is available; explicit live DEMO verification is still required.",
+        "blockers": ["explicit_demo_connection_verification_required"],
     }
 
 
