@@ -89,6 +89,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var marketFeedStatus by remember { mutableStateOf("Not connected") }
     var chartCandlesByTimeframe by remember { mutableStateOf<Map<String, List<IsaacChartCandle>>>(emptyMap()) }
     var chartCandles by remember { mutableStateOf<List<IsaacChartCandle>>(emptyList()) }
+    val currentTimeframe by rememberUpdatedState(timeframe)
+    val currentChartCandlesByTimeframe by rememberUpdatedState(chartCandlesByTimeframe)
     var brokerSnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var tradingHistory by remember { mutableStateOf<JSONObject?>(null) }
     var historyLoadError by remember { mutableStateOf<String?>(null) }
@@ -145,10 +147,10 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         }
                     }
                     if (refreshed.keys.containsAll(listOf("M15", "H1", "H4"))) {
-                        val merged = chartCandlesByTimeframe.toMutableMap().apply { putAll(refreshed) }
+                        val merged = currentChartCandlesByTimeframe.toMutableMap().apply { putAll(refreshed) }
                         chartCandlesByTimeframe = merged
-                        chartCandles = merged[timeframe]?.takeLast(5).orEmpty()
-                        marketFeedStatus = "Auto-refreshed " + chartCandles.size + " EURUSD " + timeframe + " candles"
+                        chartCandles = merged[currentTimeframe]?.takeLast(5).orEmpty()
+                        marketFeedStatus = "Auto-refreshed " + chartCandles.size + " EURUSD " + currentTimeframe + " candles"
                     }
                 } catch (error: Exception) {
                     diagnosticsLoadError = error.message?.take(120) ?: "Signed candle refresh is unavailable."
