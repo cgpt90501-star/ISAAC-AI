@@ -70,7 +70,7 @@ private fun dashboardBackendClient(context: android.content.Context): IsaacTrust
 fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var selectedTab by remember { mutableStateOf("HOME") }
     var timeframe by remember { mutableStateOf("M15") }
-    var robotState by remember { mutableStateOf("STOPPED") }
+    var robotState by remember { mutableStateOf("UNKNOWN") }
     var robotMessage by remember { mutableStateOf("Broker feed not connected · trading locked") }
     var apiConnected by remember { mutableStateOf(false) }
     var trustedExecutionAuthorized by remember { mutableStateOf(false) }
@@ -78,7 +78,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     val controlScope = rememberCoroutineScope()
     var controlBusy by remember { mutableStateOf(false) }
     var aiBusy by remember { mutableStateOf(false) }
-    var aiState by remember { mutableStateOf("STOPPED") }
+    var aiState by remember { mutableStateOf("UNKNOWN") }
     var aiMessage by remember { mutableStateOf("Independent AI trader is stopped.") }
     var manualBusy by remember { mutableStateOf(false) }
     var manualLot by remember { mutableStateOf("0.02") }
@@ -297,25 +297,44 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         chartCandles = chartCandlesByTimeframe[timeframe]?.takeLast(5).orEmpty()
                         marketFeedStatus = "Verified " + chartCandles.size + " EURUSD " + timeframe + " candles"
                         controlScope.launch {
-                            try {
-                                val token = IsaacBackendTokenVault(appContext).read()
-                                    ?: throw IllegalStateException("Trusted backend token is not saved.")
-                                val backend = dashboardBackendClient(appContext)
-                                automationDiagnostics = backend.readAutomationDiagnostics()
-                                riskSnapshot = backend.readRiskState(manualLot)
-                                managedPositions = backend.readManagedDemoPositions()
-                                robotState = backend.readAutomationControl().state
-                                aiState = backend.readAiTradingControl().state
+                            val backend = try {
+                                dashboardBackendClient(appContext)
                             } catch (error: Exception) {
-                                diagnosticsLoadError = error.message?.take(140) ?: "AI market evidence is unavailable."
-                                automationDiagnostics = null
+                                diagnosticsLoadError = error.message?.take(140) ?: "Trusted backend credentials are unavailable."
+                                return@launch
+                            }
+                            try {
+                                automationDiagnostics = backend.readAutomationDiagnostics()
+                                diagnosticsLoadError = null
+                            } catch (error: Exception) {
+                                diagnosticsLoadError = error.message?.take(140) ?: "Read-only diagnostics could not be refreshed."
+                            }
+                            try {
+                                riskSnapshot = backend.readRiskState(manualLot)
+                            } catch (_: Exception) {
+                                // Preserve the last risk snapshot; a telemetry failure does not invalidate market diagnostics.
+                            }
+                            try {
+                                managedPositions = backend.readManagedDemoPositions()
+                            } catch (_: Exception) {
+                                // Preserve the last broker-confirmed position ownership view.
+                            }
+                            try {
+                                robotState = backend.readAutomationControl().state
+                            } catch (_: Exception) {
+                                robotMessage = "Rule-based control status is unavailable."
+                            }
+                            try {
+                                aiState = backend.readAiTradingControl().state
+                            } catch (_: Exception) {
+                                aiMessage = "AI trader control status is unavailable."
                             }
                         }
                     }
                 )
                 BotBPanel {
                     Text("RULE-BASED AUTOMATION · DEMO", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    BotBControlButton(if (robotState == "RUNNING") "STOP AUTOMATIC" else "START AUTOMATIC", if (robotState == "RUNNING") AiRed else AiGreen, enabled = !controlBusy && apiConnected && trustedExecutionAuthorized) {
+                    BotBControlButton(if (robotState == "RUNNING") "STOP AUTOMATIC" else "START AUTOMATIC", if (robotState == "RUNNING") AiRed else AiGreen, enabled = !controlBusy && apiConnected && trustedExecutionAuthorized && robotState != "UNKNOWN") {
                         controlScope.launch {
                             controlBusy = true
                             try {
@@ -331,7 +350,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     }
                     Text(robotMessage, color = AiMuted, fontSize = 9.sp)
                     Text("INDEPENDENT AI TRADER", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    BotBControlButton(if (aiState == "RUNNING") "STOP AI TRADER" else "START AI TRADER", if (aiState == "RUNNING") AiRed else AiGreen, enabled = !aiBusy && apiConnected && trustedExecutionAuthorized) { toggleAiTrading() }
+                    BotBControlButton(if (aiState == "RUNNING") "STOP AI TRADER" else "START AI TRADER", if (aiState == "RUNNING") AiRed else AiGreen, enabled = !aiBusy && apiConnected && trustedExecutionAuthorized && aiState != "UNKNOWN") { toggleAiTrading() }
                     Text(aiMessage, color = AiMuted, fontSize = 9.sp)
                     Text("DEMO ONLY · Manual, rule-based and AI decisions remain independent and share the trusted execution pipeline.", color = AiGold, fontSize = 9.sp)
                 }
