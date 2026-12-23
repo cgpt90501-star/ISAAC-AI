@@ -69,6 +69,8 @@ class TradingWorkspaceRenderingTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
         composeRule.onNodeWithText("BOT B · CONNECTION & SETTINGS", substring = false).assertIsDisplayed()
+        composeRule.onNodeWithText("Connect Everything", substring = false).assertIsDisplayed()
+        composeRule.onNodeWithText("Start Automatic", substring = false).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("INDEPENDENT AI TRADER").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("RULE-BASED AUTOMATION · DEMO").performScrollTo().assertIsDisplayed()
     }
