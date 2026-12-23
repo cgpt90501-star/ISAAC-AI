@@ -29,7 +29,11 @@ from exness_api.async_trading_client import AsyncExnessTradingClient
 from exness_api.cloudflare_stream_client import CloudflareExnessStream
 from exness_api.stream_validation import validate_trading_state_snapshot
 from strategy.strategy_engine import build_trade_plan, derive_strategy_context
-from backend.shared_exness_cache import read_candles as cached_candles
+from backend.shared_exness_cache import (
+    read_candles as cached_candles,
+    read_instruments as cached_instruments,
+    read_instrument_conditions as cached_instrument_conditions,
+)
 
 
 def _eurusd_proposed_risk_percent(*, account, conditions, intent, equity):
@@ -211,9 +215,16 @@ class SignedExnessPreflightEvidence:
         now = self.clock_ms()
         account = await self.read_client.read_account()
         account_at = self.clock_ms()
-        conditions = await self.market.read_instrument_conditions("EURUSD")
+        # Broker account and position snapshots below remain fresh for every
+        # execution preflight. Static instrument metadata is shared briefly to
+        # avoid duplicate specification requests from the independent controllers.
+        conditions = await cached_instrument_conditions(
+            self.market, self.expected_account_id, "EURUSD",
+        )
         conditions_at = self.clock_ms()
-        instruments = await self.market.read_instruments()
+        instruments = await cached_instruments(
+            self.market, self.expected_account_id,
+        )
         if not isinstance(instruments, list) or "EURUSD" not in instruments:
             raise ValueError("EURUSD is not present in the signed broker instrument list.")
         snapshot = await self.read_client.read_trading_snapshot()
