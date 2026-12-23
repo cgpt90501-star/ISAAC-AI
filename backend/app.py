@@ -18,6 +18,14 @@ from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from backend.config import BackendConfig
+from backend.shared_exness_cache import (
+    read_account as cached_account,
+    read_instruments as cached_instruments,
+    read_instrument_conditions as cached_conditions,
+    read_trading_snapshot as cached_snapshot,
+    read_candles as cached_candles,
+    read_signed_quote as cached_quote,
+)
 from backend.calendar_client import (
     CalendarProviderError, PublicEconomicCalendar, PUBLIC_CALENDAR_SOURCE,
     TrustedEconomicCalendar,
@@ -370,7 +378,7 @@ async def automation_diagnostics(
     candles = {}
 
     try:
-        account = await _read_only_client(config).read_account()
+        account = await cached_account(_read_only_client(config), config.exness.account_id)
         settings = account.get("settings") if isinstance(account, dict) else None
         demo_identity_verified = (
             isinstance(account, dict)
@@ -394,7 +402,7 @@ async def automation_diagnostics(
         blockers.append("broker_demo_account_not_verified")
 
     try:
-        snapshot = await _read_only_client(config).read_trading_snapshot()
+        snapshot = await cached_snapshot(_read_only_client(config), config.exness.account_id)
         from exness_api.stream_validation import validate_trading_state_snapshot
         validate_trading_state_snapshot({
             "event_type": "trading_state_snapshot",
@@ -410,8 +418,8 @@ async def automation_diagnostics(
 
     try:
         market = _market_data_client(config)
-        instruments = await market.read_instruments()
-        conditions = await market.read_instrument_conditions("EURUSD")
+        instruments = await cached_instruments(market, config.exness.account_id)
+        conditions = await cached_conditions(market, config.exness.account_id, "EURUSD")
         instrument_ready = (
             isinstance(instruments, list)
             and "EURUSD" in instruments
@@ -432,20 +440,12 @@ async def automation_diagnostics(
     signed_tick_ready = False
     signed_tick_timestamp_ms = None
     signed_quote = None
-    tick_stream = None
     try:
-        from exness_api.cloudflare_stream_client import CloudflareExnessStream
-        tick_stream = CloudflareExnessStream(_read_only_client(config))
-        await tick_stream.connect_ticks(("EURUSD",))
-        quote = await tick_stream.receive_strategy_quote(
-            "EURUSD", timeout_seconds=5,
-        )
+        quote = await cached_quote(_read_only_client(config), config.exness.account_id, "EURUSD")
         signed_quote = quote
         signed_tick_ready = (
             isinstance(quote, dict)
             and quote.get("source") == "EXNESS_SIGNED_TICKS"
-            # receive_strategy_quote validates the subscribed instrument before
-            # normalization; the normalized quote intentionally omits that field.
             and isinstance(quote.get("timestamp_ms"), int)
             and not isinstance(quote.get("timestamp_ms"), bool)
             and 0 < quote["timestamp_ms"] <= time.time_ns() // 1_000_000
@@ -456,12 +456,6 @@ async def automation_diagnostics(
     except Exception as exc:
         signed_tick_ready = False
         probe_errors["signed_market_tick"] = _safe_probe_error(exc, config)
-    finally:
-        if tick_stream is not None:
-            try:
-                await tick_stream.close()
-            except Exception:
-                pass
     if not signed_tick_ready:
         blockers.append("fresh_signed_eurusd_tick_unavailable")
 
@@ -486,9 +480,9 @@ async def automation_diagnostics(
                 start_time = datetime.fromtimestamp(
                     start_ms / 1000.0, tz=timezone.utc,
                 ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-                candles[timeframe] = await market.read_candles(
-                    instrument="EURUSD", timeframe=timeframe,
-                    from_time=start_time, count=count, price_type="bid",
+                candles[timeframe] = await cached_candles(
+                    market, config.exness.account_id, instrument="EURUSD",
+                    timeframe=timeframe, from_time=start_time, count=count, price_type="bid",
                 )
             strategy_snapshot = {
                 "symbol": "EURUSD", "account_mode": "DEMO",
