@@ -63,7 +63,7 @@ class SharedExnessCacheTests(unittest.TestCase):
     def test_rate_limit_enters_local_cooldown_without_retrying(self):
         async def scenario():
             class RateLimited(Exception):
-                http_status = 429
+                status_code = 429
 
             calls = 0
 
