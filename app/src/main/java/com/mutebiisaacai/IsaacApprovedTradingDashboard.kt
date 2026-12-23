@@ -462,7 +462,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     val risk = riskSnapshot
                     val managed = managedPositions?.optJSONArray("positions")
                     val managedCount = managed?.length() ?: 0
-                    InfoLine("Account", if (automationDiagnostics?.demoAccountVerified == true && automationDiagnostics.accountMode == "DEMO_ONLY") "VERIFIED DEMO" else "NOT VERIFIED · LOCKED", if (automationDiagnostics?.demoAccountVerified == true) AiGreen else AiRed)
+                    InfoLine("Account", if (automationDiagnostics?.demoAccountVerified == true && automationDiagnostics?.accountMode == "DEMO_ONLY") "VERIFIED DEMO" else "NOT VERIFIED · LOCKED", if (automationDiagnostics?.demoAccountVerified == true) AiGreen else AiRed)
                     InfoLine("Balance", risk?.balance?.let { "%.2f".format(Locale.US, it) } ?: "—")
                     InfoLine("Equity", risk?.equity?.let { "%.2f".format(Locale.US, it) } ?: "—")
                     InfoLine("Free margin", risk?.freeMargin?.let { "%.2f".format(Locale.US, it) } ?: "—")
@@ -496,18 +496,6 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             ?: "Risk data not yet verified",
                         color = AiMuted, fontSize = 8.sp
                     )
-                }
-                BotBPanel(Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column { Text("BUY STRENGTH", color = AiGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold); Text("— %", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black) }
-                        Text("»", color = AiGold, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                        Column(horizontalAlignment = Alignment.End) { Text("SELL STRENGTH", color = AiRed, fontSize = 10.sp, fontWeight = FontWeight.Bold); Text("— %", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black) }
-                    }
-                    Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(8.dp))) {
-                        Box(Modifier.weight(1f).fillMaxHeight().background(AiGreen))
-                        Box(Modifier.weight(1f).fillMaxHeight().background(AiRed))
-                    }
-                    Text("Strength values appear only when supplied by verified AI analysis.", color = AiMuted, fontSize = 8.sp)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Top) {
                     BotBPanel(Modifier.weight(1.05f)) {
