@@ -28,7 +28,7 @@ private val ConnectionMuted = Color(0xFFB7C9DF)
 @Composable
 internal fun IsaacTradingConnectionPanel(
     timeframe: String = "M15",
-    onReadOnlyVerified: (String, List<BrokerCandle>, JSONObject) -> Unit = { _, _, _ -> },
+    onReadOnlyVerified: (Map<String, List<BrokerCandle>>, JSONObject) -> Unit = { _, _ -> },
     onTrustedBackendVerified: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -262,34 +262,31 @@ internal fun IsaacTradingConnectionPanel(
                                 val connection = report
                                 val candleSets = connection.optJSONObject("market_candles")
                                     ?: throw IllegalStateException("Verified strategy candle data is unavailable.")
-                                val candleArray = candleSets.optJSONArray(timeframe)
-                                    ?: throw IllegalStateException("Verified $timeframe candle data is unavailable.")
-                                val candles = buildList {
-                                    for (index in 0 until candleArray.length()) {
-                                        val item = candleArray.optJSONObject(index)
-                                            ?: throw IllegalStateException("Verified candle record is malformed.")
-                                        val bid = item.optJSONObject("bid") ?: item
-                                        add(BrokerCandle(
-                                            time = item.optString("time"),
-                                            open = bid.optDouble("open", Double.NaN),
-                                            high = bid.optDouble("high", Double.NaN),
-                                            low = bid.optDouble("low", Double.NaN),
-                                            close = bid.optDouble("close", Double.NaN),
-                                            volume = item.optDouble("volume", 0.0)
-                                        ))
+                                val candleData = linkedMapOf<String, List<BrokerCandle>>()
+                                for (frame in listOf("M5", "M15", "H1", "H4")) {
+                                    val candleArray = candleSets.optJSONArray(frame) ?: continue
+                                    val candles = with(IsaacTrustedBackendClient) {
+                                        candleArray.toCandles()
                                     }
+                                    check(candles.zipWithNext().all { (previous, next) ->
+                                        previous.time < next.time
+                                    }) { "Signed $frame candle timestamps are not strictly increasing." }
+                                    if (candles.isNotEmpty()) candleData[frame] = candles
                                 }
-                                check(candles.isNotEmpty() && candles.all {
-                                    it.isValid()
-                                }) { "Signed $timeframe candle data failed validation." }
+                                check(candleData.keys.containsAll(listOf("M15", "H1", "H4"))) {
+                                    "Signed M15, H1 and H4 strategy candles failed validation."
+                                }
+                                val selectedCandles = candleData[timeframe] ?: candleData["M15"]
+                                    ?: throw IllegalStateException("Verified M15 candle data is unavailable.")
                                 val brokerSnapshot = connection.optJSONObject("broker_snapshot")
                                     ?: throw IllegalStateException("Verified broker snapshot is unavailable.")
                                 val snapshot = JSONObject()
                                     .put("snapshot", brokerSnapshot)
                                     .put("source", "EXNESS_SIGNED_READ_ONLY")
                                 val controller = tradingClient.parseAutomationDiagnostics(connection)
-                                onReadOnlyVerified(timeframe, candles, snapshot)
-                                market = "Verified " + candles.size + " signed EURUSD " + timeframe + " candles"
+                                onReadOnlyVerified(candleData, snapshot)
+                                market = "Verified " + selectedCandles.size + " signed EURUSD " +
+                                    (if (candleData.containsKey(timeframe)) timeframe else "M15") + " candles"
                                 val ruleRunning = trustedControl.state == "RUNNING"
                                 val authorizationPending = !trustedControl.demoExecutionAuthorized
                                 automation = when {

@@ -470,6 +470,20 @@ async def automation_diagnostics(
                     instrument="EURUSD", timeframe=timeframe,
                     from_time=start_time, count=count, price_type="bid",
                 )
+            # M5 is display-only context. Its failure must not block the
+            # M15/H1/H4 evidence used by the approved strategy.
+            try:
+                m5_start_ms = stamp - 7 * 5 * 60_000
+                m5_start_time = datetime.fromtimestamp(
+                    m5_start_ms / 1000.0, tz=timezone.utc,
+                ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                candles["M5"] = await market.read_candles(
+                    instrument="EURUSD", timeframe="M5",
+                    from_time=m5_start_time, count=5, price_type="bid",
+                )
+            except Exception as exc:
+                probe_errors["m5_candles"] = _safe_probe_error(exc, config)
+
             strategy_snapshot = {
                 "symbol": "EURUSD", "account_mode": "DEMO",
                 "source": "EXNESS_SIGNED_READ_ONLY",

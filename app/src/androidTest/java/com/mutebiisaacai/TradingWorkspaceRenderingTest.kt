@@ -28,6 +28,7 @@ class TradingWorkspaceRenderingTest {
             "BOT B", "OPTION A", "v2.4 PRO", "FOREX · EUR/USD",
             "◉ RSI", "IRS", "INTELLIGENT SIGNAL", "⌁ MA White", "⌁ MA Yellow",
             "BUY STRENGTH", "SELL STRENGTH", "▥ Market Data Info",
+            "EUR/USD · LIVE CANDLES", "5 BARS", "M5", "M15", "H1", "H4",
             "EUR/USD", "OPEN LONG", "OPEN SHORT", "LOT"
         ).forEach { label ->
             composeRule.onNodeWithText(label, substring = false).performScrollTo().assertIsDisplayed()
