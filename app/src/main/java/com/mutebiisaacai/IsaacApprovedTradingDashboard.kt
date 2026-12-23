@@ -100,7 +100,6 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var riskSnapshot by remember { mutableStateOf<DemoRiskSnapshot?>(null) }
     var diagnosticsLoadError by remember { mutableStateOf<String?>(null) }
     val tabs = listOf("HOME", "MARKETS", "STRATEGY", "HISTORY", "SETTINGS")
-    val dashboardScrollState = rememberScrollState()
 
     // Load signed broker deal history only when the user opens History.
     LaunchedEffect(selectedTab, apiConnected) {
@@ -174,20 +173,6 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     diagnosticsLoadError = error.message?.take(120) ?: "Signed candle refresh is unavailable."
                 }
             }
-        }
-    }
-
-    // Selecting a destination takes the user to its content while the bottom
-    // navigation remains fixed and immediately available.
-    LaunchedEffect(selectedTab) {
-        if (selectedTab == "HOME") {
-            dashboardScrollState.animateScrollTo(0)
-        } else {
-            // Wait for the selected tab's content to enter composition and layout
-            // before reading maxValue; otherwise the first navigation can stop
-            // at the old HOME height and leave the destination below the viewport.
-            withFrameNanos { }
-            dashboardScrollState.animateScrollTo(dashboardScrollState.maxValue)
         }
     }
 
@@ -296,7 +281,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         Modifier.fillMaxSize().background(Color.Black).testTag("isaac-approved-trading-screen")
     ) {
         if (selectedTab == "SETTINGS") {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("BOT B · CONNECTION & SETTINGS", color = AiGold, fontSize = 15.sp, fontWeight = FontWeight.Black)
                     TextButton(onClick = { selectedTab = "HOME" }) { Text("BACK", color = Color.White) }
@@ -355,8 +340,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     Text("DEMO ONLY · Manual, rule-based and AI decisions remain independent and share the trusted execution pipeline.", color = AiGold, fontSize = 9.sp)
                 }
             }
-        } else {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        } else if (selectedTab == "HOME") {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 BotBPanel(Modifier.fillMaxWidth().testTag("isaac-account-summary")) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -564,6 +549,41 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     TextButton(onClick = { selectedTab = "SETTINGS" }) { Text("⚙ SETTINGS", color = AiGold, fontSize = 9.sp) }
                 }
             }
+        } else {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TradingTabContent(
+                    selectedTab = selectedTab,
+                    apiConnected = apiConnected,
+                    marketFeedStatus = marketFeedStatus,
+                    tradingHistory = tradingHistory,
+                    historyLoadError = historyLoadError,
+                    automationDiagnostics = automationDiagnostics,
+                    diagnosticsLoadError = diagnosticsLoadError,
+                    riskSnapshot = riskSnapshot
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xFF050505)).padding(horizontal = 3.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                TextButton(
+                    onClick = { selectedTab = tab },
+                    modifier = Modifier.weight(1f).testTag("isaac-tab-$tab")
+                ) {
+                    Text(
+                        tab,
+                        color = if (selectedTab == tab) AiGold else AiMuted,
+                        fontSize = 8.sp,
+                        fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
         }
     }
 }
@@ -683,7 +703,8 @@ private fun TradingTabContent(
     tradingHistory: JSONObject?,
     historyLoadError: String?,
     automationDiagnostics: AutomationDiagnostics?,
-    diagnosticsLoadError: String?
+    diagnosticsLoadError: String?,
+    riskSnapshot: DemoRiskSnapshot?
 ) {
     Column(Modifier.fillMaxWidth().testTag("isaac-tab-page-$selectedTab"), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         when (selectedTab) {
@@ -700,17 +721,19 @@ private fun TradingTabContent(
                     InfoLine("Verified candle history", if (apiConnected) marketFeedStatus else "Unavailable")
                     InfoLine("H1 structure", automationDiagnostics?.h1Structure ?: "Unavailable")
                     InfoLine("M15 RSI 14", automationDiagnostics?.rsi14M15?.let { "%.1f".format(java.util.Locale.US, it) } ?: "Unavailable")
+                    InfoLine("MACD histogram", automationDiagnostics?.macdHistogramM15?.let { "%.5f".format(java.util.Locale.US, it) } ?: "Unavailable")
+                    InfoLine("ATR14", automationDiagnostics?.atr14M15?.let { "%.1f pips".format(java.util.Locale.US, it / 0.0001) } ?: "Unavailable")
                     InfoLine("Spread", automationDiagnostics?.spreadPips?.let { "%.2f pips".format(java.util.Locale.US, it) } ?: "Unavailable")
                     InfoLine("Approved session", automationDiagnostics?.sessionAllowed?.let { if (it) "Allowed" else "Outside session" } ?: "Not verified")
                     if (diagnosticsLoadError != null) Text(diagnosticsLoadError!!, color = AiGold, fontSize = 8.sp)
                     Text("No chart prices or candles are fabricated. New entries remain blocked until the full preflight and position-protection checks pass.", color = AiMuted, fontSize = 10.sp)
-                    Text("CURRENT DECISION: NO TRADE", color = AiRed, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                    Text("CURRENT DECISION: " + (automationDiagnostics?.signalLabel ?: "NOT VERIFIED"), color = if (automationDiagnostics?.signalLabel == "BUY") AiGreen else if (automationDiagnostics?.signalLabel == "SELL") AiRed else AiMuted, fontSize = 10.sp, fontWeight = FontWeight.Black)
                 }
                 NeonPanel(Modifier.fillMaxWidth()) {
                     Text("MARKET NEWS & SESSION FILTER", color = AiCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    InfoLine("Economic calendar", "Not connected")
-                    InfoLine("News clearance", "Not verified")
-                    InfoLine("Session validation", "Not connected")
+                    InfoLine("Economic calendar", if (automationDiagnostics?.newsClearanceReady == true) "Verified" else "Not verified")
+                    InfoLine("News clearance", if (automationDiagnostics?.newsClearanceReady == true) "CLEAR" else "BLOCKED / NOT VERIFIED")
+                    InfoLine("Session validation", automationDiagnostics?.sessionAllowed?.let { if (it) "Allowed" else "Outside session" } ?: "Not verified")
                     Text("The bot must stand aside whenever news or session evidence is missing or stale.", color = AiMuted, fontSize = 10.sp)
                 }
             }
@@ -736,8 +759,8 @@ private fun TradingTabContent(
                     Text("AUTOMATION RELEASE GATES", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     InfoLine("Authenticated broker feed", if (automationDiagnostics?.brokerSnapshotReady == true) "Verified" else "Not verified")
                     InfoLine("Objective structure / retest evidence", if (automationDiagnostics?.strategySignalReady == true) "Setup verified · analysis only" else if (automationDiagnostics?.strategyContextReady == true) "Context checked · no valid setup" else "Incomplete")
-                    InfoLine("News clearance", "Not connected")
-                    InfoLine("Broker-specific risk preflight", "Not verified")
+                    InfoLine("News clearance", if (automationDiagnostics?.newsClearanceReady == true) "CLEAR" else "BLOCKED / NOT VERIFIED")
+                    InfoLine("Broker-specific risk preflight", if (riskSnapshot?.baselineOrderAllowed == true) "PASSED" else if (riskSnapshot == null) "NOT VERIFIED" else "BLOCKED")
                     InfoLine("Order execution", if (automationDiagnostics?.orderExecutionEnabled == true) "Enabled" else "Disabled")
                     Text("A missing mandatory condition means NO TRADE. Synthetic tests are not proof of a profitable or live-ready strategy.", color = AiRed, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }

@@ -26,11 +26,11 @@ class TradingWorkspaceRenderingTest {
         composeRule.onNodeWithTag("isaac-approved-trading-screen").assertIsDisplayed()
         listOf(
             "BOT B", "OPTION A", "v2.4 PRO", "FOREX · EUR/USD",
-            "◉ RSI", "IRS", "INTELLIGENT SIGNAL", "⌁ MA White", "⌁ MA Yellow",
+            "◉ RSI", "IRS", "INTELLIGENT SIGNAL", "⌁ EMA50 H1", "⌁ EMA200 H1",
             "BUY STRENGTH", "SELL STRENGTH", "▥ Market Data Info",
             "EUR/USD · LIVE CANDLES", "5 BARS",
             "LIVE DEMO RISK · POSITION HEALTH", "Free margin", "Daily loss", "Equity drawdown", "Position monitor",
-            "H1 EMA50", "H1 EMA200", "H4 EMA50", "H4 EMA200", "MACD hist", "ATR14", "H1 support", "H1 resistance",
+            "MACD hist", "ATR14",
             "EUR/USD", "OPEN LONG", "OPEN SHORT", "LOT"
         ).forEach { label ->
             composeRule.onNodeWithText(label, substring = false).performScrollTo().assertIsDisplayed()
@@ -41,6 +41,25 @@ class TradingWorkspaceRenderingTest {
     }
 
     @Test
+    fun bottomTabsNavigateToTheirOwnContent() {
+        composeRule.setContent {
+            androidx.compose.material3.MaterialTheme {
+                IsaacApprovedTradingDashboard(onBack = {})
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("isaac-tab-MARKETS").performClick()
+        composeRule.onNodeWithText("MARKETS · EURUSD", substring = false).assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-tab-STRATEGY").performClick()
+        composeRule.onNodeWithText("APPROVED EURUSD BASELINE", substring = false).assertIsDisplayed()
+        composeRule.onNodeWithText("H1 EMA50", substring = false).assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-tab-HISTORY").performClick()
+        composeRule.onNodeWithText("HISTORY · BROKER-VERIFIED RECORDS", substring = false).assertIsDisplayed()
+        composeRule.onNodeWithTag("isaac-tab-HOME").performClick()
+        composeRule.onNodeWithTag("isaac-approved-trading-screen").assertIsDisplayed()
+    }
+
+    @Test
     fun settingsRemainAccessibleAndTradingModesStaySeparate() {
         composeRule.setContent {
             androidx.compose.material3.MaterialTheme {
@@ -48,7 +67,7 @@ class TradingWorkspaceRenderingTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("SETTINGS", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithTag("isaac-tab-SETTINGS").performClick()
         composeRule.onNodeWithText("BOT B · CONNECTION & SETTINGS", substring = false).assertIsDisplayed()
         composeRule.onNodeWithText("INDEPENDENT AI TRADER").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("RULE-BASED AUTOMATION · DEMO").performScrollTo().assertIsDisplayed()
