@@ -294,6 +294,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 IsaacTradingConnectionPanel(
                     timeframe = timeframe,
                     onTrustedBackendVerified = { trustedExecutionAuthorized = it },
+                    onTrustedMonitorReady = { executionMonitorReady = it },
                     onReadOnlyVerified = { candleSets, snapshot ->
                         brokerSnapshot = snapshot
                         apiConnected = true
