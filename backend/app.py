@@ -337,6 +337,9 @@ async def status(
     into account, instrument, tick, candle or transaction requests.
     """
     config = _require_config(request, authorization)
+    # The journal health probe is local to the bound Durable Object; it does
+    # not contact Exness or trigger market-data, account, or transaction reads.
+    journal_ready = await _journal_ready(request)
     return {
         "service": "ISAAC-AI",
         "backend_configured": True,
@@ -348,7 +351,7 @@ async def status(
         "economic_calendar_source": None,
         "execution_preflight_ready": False,
         "automated_trading_enabled": False,
-        "durable_journal_ready": False,
+        "durable_journal_ready": journal_ready,
         "account_mode": "DEMO_ONLY",
         "reason": "Configuration is available; explicit live DEMO verification is still required.",
         "blockers": ["explicit_demo_connection_verification_required"],
