@@ -425,7 +425,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                                     chartCandles = chartCandlesByTimeframe[frame]?.takeLast(5).orEmpty()
                                     marketFeedStatus = "Verified " + chartCandles.size + " EURUSD " + frame + " candles"
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).testTag("isaac-timeframe-$frame")
                             ) {
                                 Text(frame, color = if (timeframe == frame) AiGold else AiMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                             }
