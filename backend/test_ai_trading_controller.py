@@ -41,6 +41,7 @@ class AiDecisionValidationTests(unittest.IsolatedAsyncioTestCase):
             "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
             "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
         }))
+        self.assertFalse(_execution_authorized({"ISAAC_DEMO_EXECUTION_ENABLED": "true"}))
 
     async def test_ai_tick_is_locked_without_explicit_demo_authorization(self):
         self.assertEqual((await run_ai_trading_tick({},SimpleNamespace()))["state"],"LOCKED")

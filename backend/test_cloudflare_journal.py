@@ -70,6 +70,7 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
             "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
             "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
         }))
+        self.assertFalse(_demo_execution_authorized({"ISAAC_DEMO_EXECUTION_ENABLED": "true"}))
         self.assertFalse(_demo_execution_authorized({
             "ISAAC_DEMO_EXECUTION_ENABLED": "false",
             "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",

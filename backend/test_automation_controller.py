@@ -45,6 +45,7 @@ class AutomationControllerTests(unittest.TestCase):
             "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
             "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
         }))
+        self.assertFalse(_execution_authorized({"ISAAC_DEMO_EXECUTION_ENABLED": "true"}))
 
     def test_volume_is_broker_step_valid_and_within_one_percent(self):
         volume = calculate_demo_volume(
