@@ -430,11 +430,11 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         BotBPanel {
-                            Text("⌁ EMA50 H1", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("⌁ MA White", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             Text(automationDiagnostics?.ema50H1?.let { "%.5f".format(Locale.US, it) } ?: "—", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         }
                         BotBPanel {
-                            Text("⌁ EMA200 H1", color = AiGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("⌁ MA Yellow", color = AiGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             Text(automationDiagnostics?.ema200H1?.let { "%.5f".format(Locale.US, it) } ?: "—", color = AiGold, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         }
                     }
