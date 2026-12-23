@@ -70,7 +70,7 @@ class IsaacTrustedBackendClientTest {
         val json=JSONObject().apply {
             put("source","ISAAC_TRUSTED_DEMO_RISK_SNAPSHOT")
             put("account_mode","DEMO_ONLY"); put("demo_account_verified",true)
-            put("read_only",true); put("checked_at_ms",123456L)
+            put("read_only",true); put("checked_at_ms",System.currentTimeMillis())
             put("balance","10000.00"); put("equity","9900.00"); put("free_margin","9500.00")
             put("open_eurusd_positions",1); put("max_open_positions",2)
             put("risk_state",JSONObject().apply {
@@ -88,6 +88,44 @@ class IsaacTrustedBackendClientTest {
         assertTrue(state.demoAccountVerified)
         val live=JSONObject(json.toString()).put("account_mode","LIVE")
         assertThrows(IllegalArgumentException::class.java) { client.parseRiskState(live) }
+    }
+
+    @Test
+    fun incompleteRiskJournalNeverDisplaysMissingCountersAsZero() {
+        val client = IsaacTrustedBackendClient(bearerToken = "a".repeat(40))
+        val json = JSONObject().apply {
+            put("source", "ISAAC_TRUSTED_DEMO_RISK_SNAPSHOT")
+            put("account_mode", "DEMO_ONLY")
+            put("demo_account_verified", true)
+            put("read_only", true)
+            put("checked_at_ms", System.currentTimeMillis())
+            put("balance", "10000.00")
+            put("equity", "9900.00")
+            put("free_margin", "9500.00")
+            put("risk_state", JSONObject().apply {
+                put("allowed", false)
+                put("reason", "Persistent account risk snapshot is stale.")
+            })
+        }
+        val state = client.parseRiskState(json)
+        assertEquals(null, state.tradesToday)
+        assertEquals(null, state.dailyLosses)
+        assertEquals(null, state.consecutiveLosses)
+        assertEquals(null, state.openPositions)
+        assertEquals(null, state.riskPercent)
+        assertEquals(false, state.baselineOrderAllowed)
+        assertTrue(state.blockers.any { it.contains("stale") })
+    }
+
+    @Test
+    fun signalPanelsRequireBothVerifiedStrategyAndAllowedTradePlan() {
+        assertEquals(false, isVerifiedStrategySignal(false, false, "BUY SETUP", "BUY"))
+        assertEquals(false, isVerifiedStrategySignal(true, false, "BUY SETUP", "BUY"))
+        assertEquals(false, isVerifiedStrategySignal(false, true, "SELL SETUP", "SELL"))
+        assertEquals(false, isVerifiedStrategySignal(true, true, "BUY SETUP", "SELL"))
+        assertEquals(true, isVerifiedStrategySignal(true, true, "BUY SETUP", "BUY"))
+        assertEquals(true, isVerifiedStrategySignal(true, true, "SELL SETUP", "SELL"))
+        assertEquals(false, isVerifiedStrategySignal(true, true, "BUYING", "BUY"))
     }
 
     @Test

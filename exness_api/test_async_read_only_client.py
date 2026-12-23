@@ -98,6 +98,30 @@ class AsyncExnessReadOnlyClientTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_deal_history_cursor_request_uses_only_cursor_and_limit(self):
+        async def scenario():
+            calls = []
+
+            async def transport(method, url, headers, body, timeout):
+                calls.append((method, url, headers, body))
+                if "access-point?" in url:
+                    return b'{"access_point":"https://ap-f0933b56.exness.com","account_id":"123456"}'
+                return b'{"items":[],"has_more":false}'
+
+            client = AsyncExnessReadOnlyClient(self.config, transport)
+            await client.read_deals_history(cursor="opaque cursor + token", limit=200)
+            request_url = calls[-1][1]
+            self.assertIn("cursor=opaque+cursor+%2B+token", request_url)
+            self.assertIn("limit=200", request_url)
+            self.assertNotIn("from=", request_url)
+            self.assertNotIn("instrument=", request_url)
+            with self.assertRaises(ValueError):
+                await client.read_deals_history(
+                    cursor="opaque", from_time="2026-12-11T00:00:00Z",
+                )
+
+        asyncio.run(scenario())
+
     def test_deal_history_rejects_invalid_range_and_limit(self):
         async def scenario():
             client = AsyncExnessReadOnlyClient(self.config)

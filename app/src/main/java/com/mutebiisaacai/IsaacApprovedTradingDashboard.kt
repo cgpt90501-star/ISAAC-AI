@@ -42,6 +42,18 @@ private val AiGreen = Color(0xFF16F36B)
 private val AiRed = Color(0xFFFF263C)
 private val AiMuted = Color(0xFFB7C9DF)
 
+internal fun isVerifiedStrategySignal(
+    strategySignalReady: Boolean,
+    planAllowed: Boolean,
+    signalLabel: String?,
+    direction: String
+): Boolean {
+    val expected = direction.trim().uppercase(Locale.US)
+    if (expected !in setOf("BUY", "SELL") || !strategySignalReady || !planAllowed) return false
+    val label = signalLabel?.trim()?.uppercase(Locale.US).orEmpty()
+    return label == expected || label.startsWith("$expected ")
+}
+
 /**
  * Dashboard calls both Workers: diagnostics must use its own token, while
  * execution/control/history calls use the trusted DEMO backend token.
@@ -87,6 +99,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var m5FeedStatus by remember { mutableStateOf("NOT VERIFIED") }
     val currentManualLot by rememberUpdatedState(manualLot)
     val currentTrustedExecutionAuthorized by rememberUpdatedState(trustedExecutionAuthorized)
+    val safeRefreshBusyState = rememberUpdatedState(safeRefreshBusy)
     var brokerSnapshot by remember { mutableStateOf<JSONObject?>(null) }
     var tradingHistory by remember { mutableStateOf<JSONObject?>(null) }
     var historyLoadError by remember { mutableStateOf<String?>(null) }
@@ -113,7 +126,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     }
 
     fun safeRefresh() {
-        if (safeRefreshBusy) return
+        if (safeRefreshBusyState.value) return
         if (!apiConnected) {
             safeRefreshMessage = "Connect Everything first."
             return
@@ -121,23 +134,35 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         controlScope.launch {
             safeRefreshBusy = true
             safeRefreshMessage = "Refreshing shared read-only data…"
+            val refreshFailures = mutableListOf<String>()
             try {
                 val backend = dashboardBackendClient(appContext)
                 automationDiagnostics = backend.readAutomationDiagnostics()
+                diagnosticsLoadError = null
                 try {
                     val m5Start = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
                         timeZone = TimeZone.getTimeZone("UTC")
                     }.format(Date(System.currentTimeMillis() - 5 * 5 * 60_000L))
                     val m5Candles = backend.readCandles("M5", m5Start, count = 5)
-                    m5FeedStatus = if (m5Candles.isNotEmpty()) {
-                        "${m5Candles.size} verified · latest ${m5Candles.last().time}"
-                    } else "NOT VERIFIED"
+                    if (m5Candles.isNotEmpty()) {
+                        m5FeedStatus = "${m5Candles.size} signed · latest ${m5Candles.last().time}"
+                    } else {
+                        m5FeedStatus = "NOT VERIFIED"
+                        refreshFailures += "M5 candles"
+                    }
                 } catch (_: Exception) {
                     m5FeedStatus = "NOT VERIFIED"
+                    refreshFailures += "M5 candles"
                 }
-                diagnosticsLoadError = null
+
                 if (currentTrustedExecutionAuthorized) {
-                    try { managedPositions = backend.readManagedDemoPositions() } catch (_: Exception) { }
+                    try {
+                        managedPositions = backend.readManagedDemoPositions()
+                    } catch (_: Exception) {
+                        managedPositions = null
+                        refreshFailures += "managed positions"
+                    }
+
                     var ruleMonitorReady = false
                     var aiMonitorReady = false
                     try {
@@ -145,20 +170,59 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         robotState = control.state
                         robotMessage = "Rule-based automation: " + control.state
                         ruleMonitorReady = control.monitorSchedulerReady
-                    } catch (_: Exception) { robotMessage = "Rule-based control status is unavailable." }
+                    } catch (_: Exception) {
+                        robotState = "UNKNOWN"
+                        robotMessage = "Rule-based control status is unavailable."
+                        refreshFailures += "rule-based control"
+                    }
                     try {
                         val aiControl = backend.readAiTradingControl()
                         aiState = aiControl.state
                         aiMessage = "Independent AI trader: " + aiControl.state
                         aiMonitorReady = aiControl.monitorSchedulerReady
-                    } catch (_: Exception) { aiMessage = "AI trader control status is unavailable." }
-                    executionMonitorReady = ruleMonitorReady
-                    try { riskSnapshot = backend.readRiskState(currentManualLot) } catch (_: Exception) { }
+                    } catch (_: Exception) {
+                        aiState = "UNKNOWN"
+                        aiMessage = "AI trader control status is unavailable."
+                        refreshFailures += "AI control"
+                    }
+                    executionMonitorReady = ruleMonitorReady && aiMonitorReady
+                    if (!ruleMonitorReady || !aiMonitorReady) {
+                        refreshFailures += "trusted position monitor"
+                    }
+                    try {
+                        riskSnapshot = backend.readRiskState(currentManualLot)
+                    } catch (_: Exception) {
+                        riskSnapshot = null
+                        refreshFailures += "risk telemetry"
+                    }
+                } else {
+                    managedPositions = null
+                    riskSnapshot = null
+                    executionMonitorReady = false
+                    robotState = "UNKNOWN"
+                    aiState = "UNKNOWN"
+                    refreshFailures += "trusted DEMO execution telemetry locked"
                 }
-                safeRefreshMessage = "SAFE REFRESH COMPLETE · NO ORDERS SENT"
+                marketFeedStatus = "Shared signed diagnostics refreshed"
+                safeRefreshMessage = if (refreshFailures.isEmpty()) {
+                    "SAFE REFRESH COMPLETE · NO ORDERS SENT"
+                } else {
+                    "SAFE REFRESH PARTIAL · " + refreshFailures.distinct().joinToString(", ")
+                }
             } catch (error: Exception) {
                 diagnosticsLoadError = error.message?.take(120) ?: "Safe refresh failed."
-                safeRefreshMessage = "SAFE REFRESH FAILED · last verified values kept"
+                automationDiagnostics = null
+                m5FeedStatus = "NOT VERIFIED"
+                marketFeedStatus = "Not verified"
+                managedPositions = null
+                riskSnapshot = null
+                brokerSnapshot = null
+                executionMonitorReady = false
+                robotState = "UNKNOWN"
+                aiState = "UNKNOWN"
+                robotMessage = "Rule-based control status is unavailable."
+                aiMessage = "AI trader control status is unavailable."
+                safeRefreshMessage = "SAFE REFRESH FAILED · stale verified values cleared"
             } finally {
                 safeRefreshBusy = false
             }
@@ -166,7 +230,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     }
 
     LaunchedEffect(apiConnected, selectedTab) {
-        if (apiConnected && (selectedTab == "HOME" || selectedTab == "MARKETS")) {
+        if (apiConnected && (selectedTab == "HOME" || selectedTab == "MARKETS" || selectedTab == "STRATEGY"))
             while (true) {
                 safeRefresh()
                 delay(30_000)
@@ -287,7 +351,21 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     TextButton(onClick = { selectedTab = "HOME" }) { Text("BACK", color = Color.White) }
                 }
                 IsaacTradingConnectionPanel(
-                    onTrustedBackendVerified = { trustedExecutionAuthorized = it },
+                    onTrustedBackendVerified = {
+                        trustedExecutionAuthorized = it
+                        if (!it) {
+                            executionMonitorReady = false
+                            apiConnected = false
+                            automationDiagnostics = null
+                            riskSnapshot = null
+                            managedPositions = null
+                            brokerSnapshot = null
+                            m5FeedStatus = "NOT VERIFIED"
+                            marketFeedStatus = "Not connected"
+                            robotState = "UNKNOWN"
+                            aiState = "UNKNOWN"
+                        }
+                    },
                     onTrustedMonitorReady = { executionMonitorReady = it },
                     onReadOnlyVerified = { diagnostics, risk, positions, ruleControl, aiControl, snapshot ->
                         brokerSnapshot = snapshot
@@ -298,7 +376,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         robotMessage = "Rule-based automation: " + ruleControl.state
                         aiState = aiControl.state
                         aiMessage = "Independent AI trader: " + aiControl.state
-                        executionMonitorReady = ruleControl.monitorSchedulerReady
+                        executionMonitorReady = ruleControl.monitorSchedulerReady && aiControl.monitorSchedulerReady
                         apiConnected = true
                         marketFeedStatus = "Shared signed market data connected"
                         diagnosticsLoadError = null
@@ -336,9 +414,18 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 }
             }
         } else if (selectedTab == "HOME") {
-            val normalizedSignal = automationDiagnostics?.signalLabel?.trim()?.uppercase(Locale.US).orEmpty()
-            val buySetupVerified = normalizedSignal.startsWith("BUY")
-            val sellSetupVerified = normalizedSignal.startsWith("SELL")
+            val buySetupVerified = isVerifiedStrategySignal(
+                automationDiagnostics?.strategySignalReady == true,
+                automationDiagnostics?.planAllowed == true,
+                automationDiagnostics?.signalLabel,
+                "BUY"
+            )
+            val sellSetupVerified = isVerifiedStrategySignal(
+                automationDiagnostics?.strategySignalReady == true,
+                automationDiagnostics?.planAllowed == true,
+                automationDiagnostics?.signalLabel,
+                "SELL"
+            )
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 BotBPanel(Modifier.fillMaxWidth().testTag("isaac-account-summary")) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -358,6 +445,16 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             }
                         }
                     }
+                    Text(
+                        safeRefreshMessage,
+                        color = when {
+                            safeRefreshMessage.startsWith("SAFE REFRESH FAILED") -> AiRed
+                            safeRefreshMessage.startsWith("SAFE REFRESH PARTIAL") -> AiGold
+                            safeRefreshBusy -> AiCyan
+                            else -> AiMuted
+                        },
+                        fontSize = 8.sp
+                    )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     BotBSignalBox(Modifier.weight(1f), if (buySetupVerified) "BUY" else "WAIT", if (buySetupVerified) "▲ LONG SETUP" else "NO BUY SETUP", if (buySetupVerified) AiGreen else AiMuted, if (buySetupVerified) "↗" else "—")
@@ -641,7 +738,18 @@ private fun TradingTabContent(
                     InfoLine("Approved session", automationDiagnostics?.sessionAllowed?.let { if (it) "Allowed" else "Outside session" } ?: "Not verified")
                     if (diagnosticsLoadError != null) Text(diagnosticsLoadError!!, color = AiGold, fontSize = 8.sp)
                     Text("No chart prices or candles are fabricated. New entries remain blocked until the full preflight and position-protection checks pass.", color = AiMuted, fontSize = 10.sp)
-                    Text("CURRENT DECISION: " + (automationDiagnostics?.signalLabel ?: "NOT VERIFIED"), color = if (automationDiagnostics?.signalLabel?.startsWith("BUY", true) == true) AiGreen else if (automationDiagnostics?.signalLabel?.startsWith("SELL", true) == true) AiRed else AiMuted, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                    val currentDecision = when {
+                        isVerifiedStrategySignal(automationDiagnostics?.strategySignalReady == true, automationDiagnostics?.planAllowed == true, automationDiagnostics?.signalLabel, "BUY") -> "BUY SETUP"
+                        isVerifiedStrategySignal(automationDiagnostics?.strategySignalReady == true, automationDiagnostics?.planAllowed == true, automationDiagnostics?.signalLabel, "SELL") -> "SELL SETUP"
+                        automationDiagnostics?.strategyContextReady == true -> "NO TRADE"
+                        else -> "NOT VERIFIED"
+                    }
+                    val currentDecisionColor = when (currentDecision) {
+                        "BUY SETUP" -> AiGreen
+                        "SELL SETUP" -> AiRed
+                        else -> AiMuted
+                    }
+                    Text("CURRENT DECISION: $currentDecision", color = currentDecisionColor, fontSize = 10.sp, fontWeight = FontWeight.Black)
                 }
                 NeonPanel(Modifier.fillMaxWidth()) {
                     Text("MARKET NEWS & SESSION FILTER", color = AiCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -693,7 +801,11 @@ private fun TradingTabContent(
                     InfoLine("Daily losses", riskSnapshot?.dailyLosses?.toString() ?: "NOT VERIFIED")
                     InfoLine("Consecutive losses", riskSnapshot?.consecutiveLosses?.toString() ?: "NOT VERIFIED")
                     InfoLine("Open positions", riskSnapshot?.openPositions?.toString() ?: "NOT VERIFIED")
-                    InfoLine("Position capacity", riskSnapshot?.let { "${it.openPositions} / ${it.maxOpenPositions}" } ?: "NOT VERIFIED")
+                    InfoLine("Position capacity", riskSnapshot?.let {
+                        if (it.openPositions != null && it.maxOpenPositions != null)
+                            "${it.openPositions} / ${it.maxOpenPositions}"
+                        else "NOT VERIFIED"
+                    } ?: "NOT VERIFIED")
                     InfoLine("Position monitor", if (automationDiagnostics?.monitorSchedulerReady == true) "READY" else "NOT VERIFIED")
                     InfoLine("Managed position records", managedPositions?.optInt("count", -1)?.takeIf { it >= 0 }?.toString() ?: "NOT VERIFIED")
                     InfoLine("Risk authorization", if (riskSnapshot?.baselineOrderAllowed == true) "PASSED" else if (riskSnapshot == null) "NOT VERIFIED" else "BLOCKED")

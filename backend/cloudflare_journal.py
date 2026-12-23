@@ -263,9 +263,12 @@ class IsaacExecutionJournal(DurableObject):
 
     async def monitor_health(self):
         rows = self.sql.exec(
-            """SELECT COUNT(*) AS active,
-                      SUM(CASE WHEN last_error IS NOT NULL THEN 1 ELSE 0 END) AS issues
-               FROM position_monitor_tasks WHERE state = 'ACTIVE'"""
+            """SELECT
+                   SUM(CASE WHEN state = 'ACTIVE' THEN 1 ELSE 0 END) AS active,
+                   SUM(CASE WHEN (state = 'ACTIVE' AND last_error IS NOT NULL)
+                            OR state = 'RECONCILIATION_REQUIRED' THEN 1 ELSE 0 END) AS issues,
+                   SUM(CASE WHEN state = 'RECONCILIATION_REQUIRED' THEN 1 ELSE 0 END) AS reconciliation_required
+               FROM position_monitor_tasks"""
         ).one()
         storage = getattr(getattr(self, "ctx", None), "storage", None)
         get_alarm = getattr(storage, "getAlarm", None)
@@ -279,6 +282,7 @@ class IsaacExecutionJournal(DurableObject):
                 alarm_api_ready = False
         active_positions = int(rows.active or 0)
         protection_or_reconciliation_issues = int(rows.issues or 0)
+        reconciliation_required = int(rows.reconciliation_required or 0)
         scheduler_ready = (
             alarm_api_ready
             and (active_positions == 0 or alarm is not None)
@@ -288,6 +292,7 @@ class IsaacExecutionJournal(DurableObject):
             "scheduler_ready": scheduler_ready,
             "active_positions": active_positions,
             "protection_or_reconciliation_issues": protection_or_reconciliation_issues,
+            "reconciliation_required_positions": reconciliation_required,
             "alarm_scheduled": alarm is not None,
             "alarm_api_ready": alarm_api_ready,
             "storage": "SQLITE_ALARM",
@@ -300,7 +305,6 @@ class IsaacExecutionJournal(DurableObject):
             return health
         if (
             health.get("active_positions", 0) <= 0
-            or health.get("protection_or_reconciliation_issues", 0) > 0
             or health.get("alarm_api_ready") is not True
             or health.get("alarm_scheduled") is True
         ):
@@ -394,7 +398,14 @@ class IsaacExecutionJournal(DurableObject):
                 await self._run_automation_controller_tick(now)
             if ai_running:
                 await self._run_ai_controller_tick(now)
-            self.ctx.storage.setAlarm(now + 30_000)
+            upcoming = self.sql.exec(
+                "SELECT MIN(next_check_ms) AS next_ms FROM position_monitor_tasks WHERE state = 'ACTIVE'"
+            ).one()
+            next_alarm = upcoming.next_ms
+            scan_due = now + 30_000
+            if next_alarm is None or scan_due < next_alarm:
+                next_alarm = scan_due
+            self.ctx.storage.setAlarm(next_alarm)
             return
         try:
             names = ("ISAAC_DIAGNOSTIC_TOKEN", "ISAAC_BACKEND_BEARER_TOKEN", "EXN_API_KEY", "EXN_PRIVATE_KEY",
@@ -1241,6 +1252,23 @@ class IsaacExecutionJournal(DurableObject):
         weekly_loss_pct = max(Decimal(0), (week_start - equity) / week_start * 100)
         drawdown_pct = max(Decimal(0), (peak - equity) / peak * 100)
         reasons = []
+        unresolved = self.sql.exec(
+            """SELECT COUNT(*) AS unresolved FROM (
+                   SELECT intent_id FROM execution_intents
+                    WHERE state IN ('RECONCILIATION_REQUIRED', 'CLOSE_PENDING', 'PARTIAL_CLOSE_PENDING')
+                   UNION
+                   SELECT intent_id FROM execution_reservations
+                    WHERE state = 'RECONCILIATION_REQUIRED'
+                   UNION
+                   SELECT intent_id FROM position_monitor_tasks
+                    WHERE state = 'RECONCILIATION_REQUIRED'
+               )"""
+        ).one()
+        unresolved_count = int(unresolved.unresolved or 0)
+        if unresolved_count:
+            reasons.append(
+                "Unresolved broker reconciliation or close operation exists; all new entries are blocked."
+            )
         if daily_loss_pct >= Decimal("3"): reasons.append("Daily equity loss limit reached.")
         if daily_profit_pct >= Decimal("4"): reasons.append("Daily profit target reached.")
         if weekly_loss_pct >= Decimal("6"): reasons.append("Weekly equity loss limit reached.")
@@ -1280,7 +1308,8 @@ class IsaacExecutionJournal(DurableObject):
             "weekly_loss_pct": format(weekly_loss_pct, "f"),
             "drawdown_pct": format(drawdown_pct, "f"),
             "risk_pct": float(risk_percent), "martingale_detected": martingale_detected,
-            "open_positions": open_positions, "reasons": reasons,
+            "open_positions": open_positions, "unresolved_reconciliation_items": unresolved_count,
+            "reasons": reasons,
             "balance": row.balance, "equity": row.equity,
         }
 

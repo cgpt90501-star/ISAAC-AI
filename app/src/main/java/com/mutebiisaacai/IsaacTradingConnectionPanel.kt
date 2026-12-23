@@ -165,7 +165,8 @@ internal fun IsaacTradingConnectionPanel(
                         val report = tradingClient.readConnectionBundle()
                         val trustedControl = tradingClient.readAutomationControl()
                         val aiControl = tradingClient.readAiTradingControl()
-                        val positionMonitorReady = trustedControl.monitorSchedulerReady
+                        val positionMonitorReady = trustedControl.monitorSchedulerReady && aiControl.monitorSchedulerReady
+                        onTrustedMonitorReady(positionMonitorReady)
                         val managedPositions = tradingClient.readManagedDemoPositions()
                         val managedArray = managedPositions.optJSONArray("positions")
                             ?: throw IllegalStateException("Trusted backend position journal is unavailable.")

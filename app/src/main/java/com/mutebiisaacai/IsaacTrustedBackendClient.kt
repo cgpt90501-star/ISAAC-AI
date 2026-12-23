@@ -324,12 +324,37 @@ class IsaacTrustedBackendClient(
             json.optBoolean("read_only")) {
             "Trusted DEMO risk snapshot could not be verified."
         }
+        val checkedAt = json.optLong("checked_at_ms", 0L)
+        val now = System.currentTimeMillis()
+        require(checkedAt > 0L && checkedAt <= now + 2_000L && now - checkedAt <= 15_000L) {
+            "Trusted DEMO risk snapshot is stale or has an invalid timestamp."
+        }
+        fun optionalInt(source: JSONObject, key: String): Int? =
+            if (source.has(key) && !source.isNull(key)) source.opt(key)?.toString()?.toIntOrNull() else null
+        fun optionalDouble(source: JSONObject, key: String): Double? =
+            if (source.has(key) && !source.isNull(key))
+                source.optDouble(key, Double.NaN).takeIf { it.isFinite() }
+            else null
+
+        val requiredMetrics = listOf(
+            "daily_loss_pct", "daily_profit_pct", "weekly_loss_pct", "drawdown_pct",
+            "trades_today", "daily_losses", "consecutive_losses", "open_positions", "risk_pct"
+        )
+        val metricsComplete = requiredMetrics.all { risk.has(it) && !risk.isNull(it) } &&
+            requiredMetrics.filter { it.endsWith("_pct") || it == "risk_pct" }
+                .all { optionalDouble(risk, it) != null } &&
+            requiredMetrics.filterNot { it.endsWith("_pct") || it == "risk_pct" }
+                .all { optionalInt(risk, it) != null }
+
         val reasons = buildList {
             val array = risk.optJSONArray("reasons")
             if (array != null) for (index in 0 until array.length()) {
                 array.optString(index).takeIf { it.isNotBlank() }?.let(::add)
             }
             risk.optString("reason").takeIf { it.isNotBlank() && it != "null" }?.let(::add)
+            if (!metricsComplete && isEmpty()) {
+                add("Risk telemetry is incomplete; new entries remain blocked.")
+            }
         }
         return DemoRiskSnapshot(
             accountMode = json.optString("account_mode"),
@@ -337,19 +362,20 @@ class IsaacTrustedBackendClient(
             balance = json.optString("balance").toDoubleOrNull(),
             equity = json.optString("equity").toDoubleOrNull(),
             freeMargin = json.optString("free_margin").toDoubleOrNull(),
-            dailyLossPct = risk.optDouble("daily_loss_pct", Double.NaN).takeIf { it.isFinite() },
-            dailyProfitPct = risk.optDouble("daily_profit_pct", Double.NaN).takeIf { it.isFinite() },
-            weeklyLossPct = risk.optDouble("weekly_loss_pct", Double.NaN).takeIf { it.isFinite() },
-            drawdownPct = risk.optDouble("drawdown_pct", Double.NaN).takeIf { it.isFinite() },
-            tradesToday = risk.optInt("trades_today", 0),
-            dailyLosses = risk.optInt("daily_losses", 0),
-            consecutiveLosses = risk.optInt("consecutive_losses", 0),
-            openPositions = risk.optInt("open_positions", json.optInt("open_eurusd_positions", 0)),
-            maxOpenPositions = json.optInt("max_open_positions", 2),
-            riskPercent = risk.optDouble("risk_pct", 1.0),
-            baselineOrderAllowed = risk.optBoolean("allowed", false),
+            dailyLossPct = optionalDouble(risk, "daily_loss_pct"),
+            dailyProfitPct = optionalDouble(risk, "daily_profit_pct"),
+            weeklyLossPct = optionalDouble(risk, "weekly_loss_pct"),
+            drawdownPct = optionalDouble(risk, "drawdown_pct"),
+            tradesToday = optionalInt(risk, "trades_today"),
+            dailyLosses = optionalInt(risk, "daily_losses"),
+            consecutiveLosses = optionalInt(risk, "consecutive_losses"),
+            openPositions = optionalInt(risk, "open_positions")
+                ?: optionalInt(json, "open_eurusd_positions"),
+            maxOpenPositions = optionalInt(json, "max_open_positions"),
+            riskPercent = optionalDouble(risk, "risk_pct"),
+            baselineOrderAllowed = risk.optBoolean("allowed", false) && metricsComplete,
             blockers = reasons,
-            checkedAtMs = json.optLong("checked_at_ms", 0L)
+            checkedAtMs = checkedAt
         )
     }
 
@@ -691,12 +717,12 @@ data class DemoRiskSnapshot(
     val dailyProfitPct: Double?,
     val weeklyLossPct: Double?,
     val drawdownPct: Double?,
-    val tradesToday: Int,
-    val dailyLosses: Int,
-    val consecutiveLosses: Int,
-    val openPositions: Int,
-    val maxOpenPositions: Int,
-    val riskPercent: Double,
+    val tradesToday: Int?,
+    val dailyLosses: Int?,
+    val consecutiveLosses: Int?,
+    val openPositions: Int?,
+    val maxOpenPositions: Int?,
+    val riskPercent: Double?,
     val baselineOrderAllowed: Boolean,
     val blockers: List<String>,
     val checkedAtMs: Long

@@ -360,7 +360,7 @@ async def create_demo_execution_coordinator(*, config, journal, enabled=False,
         demo_account_id=config.exness.account_id,
         preflight=preflight.broker_approval,
     )
-    verifier = ExnessBrokerSnapshotVerifier(read_client, clock_ms=clock_ms)
+    verifier = ExnessBrokerSnapshotVerifier(read_client, market_client=market, clock_ms=clock_ms)
     coordinator = DemoExecutionCoordinator(
         journal=journal,
         trading_client=trading,

@@ -184,13 +184,39 @@ def extract_position_remaining(response, position_id, *, checked_at_ms, now_ms):
 
 
 
+def _find_deal_history_limits(value):
+    """Find only the documented getDealsHistory operation-level limits."""
+    if isinstance(value, dict):
+        limits = value.get("limits")
+        operation = value.get("api_operation_id")
+        path = value.get("path")
+        if (isinstance(limits, dict)
+                and (operation == "getDealsHistory"
+                     or (isinstance(path, str) and path.rstrip("/").endswith("/deals")))):
+            return limits
+        for child in value.values():
+            found = _find_deal_history_limits(child)
+            if found is not None:
+                return found
+    elif isinstance(value, list):
+        for child in value:
+            found = _find_deal_history_limits(child)
+            if found is not None:
+                return found
+    return None
+
+
 class ExnessBrokerSnapshotVerifier:
     """Concrete verifier backed by the signed Exness read-only client."""
 
-    def __init__(self, read_only_client, *, clock_ms=None):
+    def __init__(self, read_only_client, *, market_client=None, clock_ms=None):
         if not callable(getattr(read_only_client, "read_trading_snapshot", None)):
             raise ValueError("A signed Exness read-only trading snapshot client is required.")
         self.read_only_client = read_only_client
+        if market_client is None:
+            from exness_api.async_market_data import AsyncExnessMarketData
+            market_client = AsyncExnessMarketData(read_only_client)
+        self.market_client = market_client
         self.clock_ms = clock_ms or (lambda: time.time_ns() // 1_000_000)
 
     async def _read(self):
@@ -222,13 +248,14 @@ class ExnessBrokerSnapshotVerifier:
             response, position_id,
             checked_at_ms=checked_at, now_ms=self.clock_ms(),
         )
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timezone
         from decimal import Decimal, InvalidOperation
         read_deals = getattr(self.read_only_client, "read_deals_history", None)
         read_account = getattr(self.read_only_client, "read_account", None)
-        if not callable(read_deals) or not callable(read_account):
+        read_limits = getattr(self.market_client, "read_limits", None)
+        if not callable(read_deals) or not callable(read_account) or not callable(read_limits):
             raise BrokerReconciliationError(
-                "Signed deal history is required to verify final realized P&L."
+                "Signed deal history and current account history limits are required for final P&L reconciliation."
             )
         account = await read_account()
         settings = account.get("settings") if isinstance(account, dict) else None
@@ -236,7 +263,7 @@ class ExnessBrokerSnapshotVerifier:
         if (not isinstance(account, dict) or account.get("is_demo") is not True
                 or not isinstance(currency, str) or not currency):
             raise BrokerReconciliationError("DEMO account currency could not be verified.")
-        now_dt = datetime.now(timezone.utc)
+
         opened_at_ms = (_transaction_event.get("opened_at_ms")
                         if isinstance(_transaction_event, dict) else None)
         if (not isinstance(opened_at_ms, int) or isinstance(opened_at_ms, bool)
@@ -244,35 +271,143 @@ class ExnessBrokerSnapshotVerifier:
             raise BrokerReconciliationError(
                 "The durable broker-confirmed opening timestamp is required for deal-history reconciliation."
             )
-        # Include a one-minute guard before the durable fill timestamp so the
-        # opening deal is not lost to event/ledger clock ordering.
-        from_dt = datetime.fromtimestamp(
-            max(0, opened_at_ms - 60_000) / 1000.0, tz=timezone.utc,
-        )
-        # Omit "to" so Exness applies its own current server time; local clock
-        # skew must not turn a just-created closing deal into a future-range error.
-        history = await read_deals(
-            from_time=from_dt.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-            instrument="EURUSD", limit=200,
-        )
-        items = history.get("items") if isinstance(history, dict) else None
-        if (not isinstance(items, list) or history.get("next_cursor")
-                or history.get("has_more") is True):
+
+        limits_response = await read_limits()
+        limits = _find_deal_history_limits(limits_response)
+        if not isinstance(limits, dict):
             raise BrokerReconciliationError(
-                "Deal history is missing, incomplete or requires pagination."
+                "Exness did not provide current deal-history age and range limits."
             )
+
+        def positive_days(name):
+            raw = limits.get(name)
+            try:
+                value = Decimal(str(raw))
+            except (InvalidOperation, TypeError, ValueError):
+                value = Decimal(0)
+            if (isinstance(raw, bool) or not value.is_finite()
+                    or value <= 0 or value != value.to_integral_value()):
+                raise BrokerReconciliationError(
+                    "Exness deal-history limits are missing or invalid."
+                )
+            return int(value)
+
+        history_age_days = positive_days("history_age_days")
+        history_range_days = positive_days("history_range_days")
+        now_ms = self.clock_ms()
+        if (not isinstance(now_ms, int) or isinstance(now_ms, bool)
+                or now_ms <= 0):
+            raise BrokerReconciliationError("The deal-history reconciliation clock is invalid.")
+        start_ms = max(0, opened_at_ms - 60_000)
+        age_cutoff_ms = now_ms - history_age_days * 86_400_000
+        if start_ms < age_cutoff_ms:
+            raise BrokerReconciliationError(
+                "The position opening is older than Exness' configured deal-history age limit."
+            )
+
+        def iso_utc(timestamp_ms):
+            return datetime.fromtimestamp(
+                timestamp_ms / 1000.0, tz=timezone.utc,
+            ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+        history_items = []
+        total_pages = 0
+        range_ms = history_range_days * 86_400_000
+
+        async def collect_window(window_start_ms, window_end_ms=None):
+            nonlocal total_pages
+            seen_cursors = set()
+            kwargs = {
+                "from_time": iso_utc(window_start_ms),
+                "instrument": "EURUSD",
+                "limit": 200,
+            }
+            if window_end_ms is not None:
+                kwargs["to_time"] = iso_utc(window_end_ms)
+            page = await read_deals(**kwargs)
+            while True:
+                total_pages += 1
+                if total_pages > 100:
+                    raise BrokerReconciliationError(
+                        "Deal history exceeds the safe pagination bound; reconciliation remains required."
+                    )
+                if not isinstance(page, dict) or not isinstance(page.get("items"), list):
+                    raise BrokerReconciliationError(
+                        "Signed deal history returned a malformed page."
+                    )
+                history_items.extend(page["items"])
+                if len(history_items) > 20_000:
+                    raise BrokerReconciliationError(
+                        "Deal history exceeds the safe reconciliation record bound."
+                    )
+                has_more = page.get("has_more")
+                if has_more is not None and not isinstance(has_more, bool):
+                    raise BrokerReconciliationError(
+                        "Signed deal history pagination metadata is malformed."
+                    )
+                next_cursor = page.get("next_cursor")
+                if next_cursor is None:
+                    if has_more is True:
+                        raise BrokerReconciliationError(
+                            "Deal history reports more pages but omitted its continuation cursor."
+                        )
+                    break
+                if not isinstance(next_cursor, str) or not next_cursor or len(next_cursor) > 8192:
+                    raise BrokerReconciliationError(
+                        "Signed deal history returned an invalid continuation cursor."
+                    )
+                if has_more is False:
+                    raise BrokerReconciliationError(
+                        "Deal history returned a continuation cursor while declaring that no more pages exist."
+                    )
+                if next_cursor in seen_cursors:
+                    raise BrokerReconciliationError(
+                        "Signed deal history repeated a continuation cursor."
+                    )
+                seen_cursors.add(next_cursor)
+                page = await read_deals(cursor=next_cursor, limit=200)
+
+        # Split long-lived positions into windows no larger than the current
+        # broker limit. The final window omits 'to' so Exness supplies server time.
+        window_start_ms = start_ms
+        while now_ms - window_start_ms > range_ms:
+            window_end_ms = window_start_ms + range_ms
+            await collect_window(window_start_ms, window_end_ms)
+            window_start_ms = window_end_ms
+        await collect_window(window_start_ms)
+
         related = []
-        for item in items:
-            deal = item.get("deal") if isinstance(item, dict) else None
-            if (isinstance(deal, dict)
-                    and str(deal.get("position_id", "")) == position_id
-                    and deal.get("instrument") == "EURUSD"):
+        seen_deal_ids = set()
+        previous_event_time = None
+        for item in history_items:
+            if not isinstance(item, dict) or not isinstance(item.get("event_time"), str):
+                raise BrokerReconciliationError("Signed deal history contains a malformed event.")
+            deal = item.get("deal")
+            if not isinstance(deal, dict):
+                raise BrokerReconciliationError("Signed deal history contains a malformed deal record.")
+            deal_id = deal.get("deal_id")
+            if not isinstance(deal_id, str) or not deal_id or deal_id in seen_deal_ids:
+                raise BrokerReconciliationError("Signed deal history contains a missing or duplicate deal ID.")
+            seen_deal_ids.add(deal_id)
+            try:
+                event_time = datetime.fromisoformat(item["event_time"].replace("Z", "+00:00"))
+                if event_time.tzinfo is None:
+                    raise ValueError
+            except (ValueError, OverflowError, OSError):
+                raise BrokerReconciliationError("Signed deal history event timestamp is invalid.") from None
+            if previous_event_time is not None and event_time < previous_event_time:
+                raise BrokerReconciliationError("Signed deal history pages are not in chronological order.")
+            previous_event_time = event_time
+            if str(deal.get("position_id", "")) == position_id:
+                instrument = deal.get("instrument")
+                if instrument not in (None, "EURUSD"):
+                    raise BrokerReconciliationError("A related position deal reports a different instrument.")
                 related.append((item, deal))
         opens = [pair for pair in related if pair[1].get("type") == "open"]
         closes = [pair for pair in related if pair[1].get("type") == "close"]
         if not opens or not closes:
             raise BrokerReconciliationError(
-                "Seven-day signed deal history does not prove both this position's opening and closing."
+                "Signed deal history does not prove both this position's opening and closing."
             )
         net = Decimal("0")
         close_times = []
@@ -294,14 +429,12 @@ class ExnessBrokerSnapshotVerifier:
                 net += parsed
             if deal.get("type") == "close":
                 stamp = item.get("event_time") or deal.get("create_time")
-                if not isinstance(stamp, str):
-                    raise BrokerReconciliationError("Closing deal timestamp is missing.")
                 try:
                     parsed_time = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
                     if parsed_time.tzinfo is None:
                         raise ValueError
                     close_times.append(int(parsed_time.astimezone(timezone.utc).timestamp() * 1000))
-                except (ValueError, OverflowError, OSError):
+                except (ValueError, AttributeError, OverflowError, OSError):
                     raise BrokerReconciliationError("Closing deal timestamp is invalid.") from None
         if not close_times or max(close_times) <= 0:
             raise BrokerReconciliationError("A valid final closing-deal timestamp is required.")

@@ -173,30 +173,47 @@ class AsyncExnessReadOnlyClient:
         path = f"/v1/trading/accounts/{self.config.account_id}/snapshot"
         return await self._get_json(host, path)
 
-    async def read_deals_history(self, *, from_time: str, to_time: str | None = None,
-                                 instrument: str = "EURUSD", limit: int = 200) -> dict:
-        """Read signed historical deals for strict position-lifetime P&L reconciliation."""
-        if (not isinstance(from_time, str)
-                or (to_time is not None and not isinstance(to_time, str))
-                or not isinstance(instrument, str)
-                or not instrument or len(instrument) > 11
-                or not isinstance(limit, int) or isinstance(limit, bool)
-                or not 1 <= limit <= 200):
-            raise ValueError("Deal history request parameters are invalid.")
-        try:
-            start = datetime.fromisoformat(from_time.replace("Z", "+00:00"))
-            end = (datetime.fromisoformat(to_time.replace("Z", "+00:00"))
-                   if to_time is not None else None)
-        except ValueError:
-            raise ValueError("Deal history timestamps must be ISO-8601.") from None
-        if (start.tzinfo is None or
-                (end is not None and (end.tzinfo is None or end <= start
-                                      or end > datetime.now().astimezone()))):
-            raise ValueError("Deal history time range is invalid.")
+    async def read_deals_history(self, *, from_time: str | None = None,
+                                 to_time: str | None = None,
+                                 instrument: str | None = None,
+                                 limit: int = 200,
+                                 cursor: str | None = None) -> dict:
+        """Read one bounded page of signed historical deals.
+
+        Exness continuation cursors are opaque and cannot be combined with
+        time or instrument filters. The first page carries those filters;
+        continuation pages carry only cursor and limit.
+        """
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 200:
+            raise ValueError("Deal history request limit must be between 1 and 200.")
+        if cursor is not None:
+            if (not isinstance(cursor, str) or not cursor or len(cursor) > 8192
+                    or from_time is not None or to_time is not None or instrument is not None):
+                raise ValueError("Deal history cursor requests cannot include filters.")
+            query_values = {"cursor": cursor, "limit": str(limit)}
+        else:
+            if (not isinstance(from_time, str) or not from_time
+                    or (to_time is not None and not isinstance(to_time, str))
+                    or (instrument is not None and (
+                        not isinstance(instrument, str) or not instrument or len(instrument) > 11
+                    ))):
+                raise ValueError("Deal history request parameters are invalid.")
+            try:
+                start = datetime.fromisoformat(from_time.replace("Z", "+00:00"))
+                end = (datetime.fromisoformat(to_time.replace("Z", "+00:00"))
+                       if to_time is not None else None)
+            except ValueError:
+                raise ValueError("Deal history timestamps must be ISO-8601.") from None
+            if (start.tzinfo is None or
+                    (end is not None and (end.tzinfo is None or end <= start
+                                          or end > datetime.now().astimezone()))):
+                raise ValueError("Deal history time range is invalid.")
+            query_values = {"from": from_time, "limit": str(limit)}
+            if instrument is not None:
+                query_values["instrument"] = instrument
+            if to_time is not None:
+                query_values["to"] = to_time
         host = self._access_point or await self.discover_access_point()
-        query_values = {"from": from_time, "instrument": instrument, "limit": str(limit)}
-        if to_time is not None:
-            query_values["to"] = to_time
         query = urlencode(query_values)
         path = f"/v1/history/accounts/{self.config.account_id}/deals?{query}"
         return await self._get_json(host, path)

@@ -135,6 +135,16 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
                 created_at_ms INTEGER NOT NULL
             )
         """)
+        self.journal.sql.exec("""
+            CREATE TABLE position_monitor_tasks (
+                intent_id TEXT PRIMARY KEY,
+                position_id TEXT NOT NULL,
+                state TEXT NOT NULL,
+                next_check_ms INTEGER NOT NULL,
+                last_check_ms INTEGER,
+                last_error TEXT
+            )
+        """)
         await self.journal.create_intent(
             "intent-001", "EURUSD", "DEMO", "idem-00001", {"strategy": "EURUSD"}
         )
@@ -548,6 +558,37 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["trades_today"], 0)
         self.assertEqual(state["daily_losses"], 0)
 
+    async def test_unresolved_broker_reconciliation_and_pending_closes_block_new_entries(self):
+        from datetime import datetime, timezone
+        stamp = int(datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        await self.journal.record_account_snapshot("snapshot-reconcile-block", stamp, "100", "100")
+        before = await self.journal.get_risk_state(
+            now_ms=stamp + 1000, open_positions=0, martingale_detected=False,
+            proposed_volume="0.01",
+        )
+        self.assertTrue(before["allowed"])
+        self.journal.sql.exec(
+            "UPDATE execution_intents SET state = 'CLOSE_PENDING' WHERE intent_id = ?",
+            "intent-001",
+        )
+        pending_close = await self.journal.get_risk_state(
+            now_ms=stamp + 1500, open_positions=0, martingale_detected=False,
+            proposed_volume="0.01",
+        )
+        self.assertFalse(pending_close["allowed"])
+        self.journal.sql.exec(
+            "UPDATE execution_intents SET state = 'RECONCILIATION_REQUIRED' WHERE intent_id = ?",
+            "intent-001",
+        )
+        blocked = await self.journal.get_risk_state(
+            now_ms=stamp + 2000, open_positions=0, martingale_detected=False,
+            proposed_volume="0.01",
+        )
+        self.assertFalse(blocked["allowed"])
+        self.assertEqual(blocked["unresolved_reconciliation_items"], 1)
+        self.assertTrue(any("Unresolved broker reconciliation" in reason
+                            for reason in blocked["reasons"]))
+
     async def test_persistent_risk_ledger_fails_closed_for_stale_or_unknown_state(self):
         from datetime import datetime, timezone
         stamp = int(datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
@@ -632,13 +673,6 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
             def setAlarm(self, timestamp):
                 self.alarm = timestamp
 
-        self.journal.sql.exec("""
-            CREATE TABLE position_monitor_tasks (
-                intent_id TEXT PRIMARY KEY, position_id TEXT NOT NULL,
-                state TEXT NOT NULL, next_check_ms INTEGER NOT NULL,
-                last_check_ms INTEGER, last_error TEXT
-            )
-        """)
         now = time.time_ns() // 1_000_000
         self.journal.sql.exec(
             "UPDATE execution_intents SET state = 'CLOSE_PENDING' WHERE intent_id = ?",
@@ -668,6 +702,48 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(row.next_check_ms, now)
         self.assertEqual(storage.alarm, row.next_check_ms)
 
+    async def test_alarm_keeps_new_position_monitor_deadline_after_controller_tick(self):
+        class AlarmStorage:
+            def __init__(self):
+                self.alarm = None
+            async def getAlarm(self):
+                return self.alarm
+            async def get(self, key):
+                if key == "isaac_automation_control_v1":
+                    return {
+                        "state": "RUNNING", "revision": 1,
+                        "updated_at_ms": time.time_ns() // 1_000_000,
+                        "execution_enabled": True, "order_submission_enabled": True,
+                    }
+                return None
+            async def put(self, key, value):
+                return None
+            def setAlarm(self, timestamp):
+                self.alarm = timestamp
+
+        now = time.time_ns() // 1_000_000
+        storage = AlarmStorage()
+        self.journal.ctx = SimpleNamespace(storage=storage)
+        self.journal._isaac_env = {}
+
+        async def controller_tick(now_ms):
+            self.journal.sql.exec(
+                """INSERT INTO position_monitor_tasks
+                   (intent_id, position_id, state, next_check_ms)
+                   VALUES (?, ?, 'ACTIVE', ?)""",
+                "intent-new", "99999", now_ms + 5000,
+            )
+            storage.setAlarm(now_ms + 5000)
+
+        self.journal._run_automation_controller_tick = controller_tick
+        await self.journal.alarm()
+        row = self.journal.sql.exec(
+            "SELECT next_check_ms FROM position_monitor_tasks WHERE intent_id = ?",
+            "intent-new",
+        ).one()
+        self.assertEqual(storage.alarm, row.next_check_ms)
+        self.assertLess(storage.alarm, now + 30_000)
+
     async def test_reconciliation_required_watch_stops_before_broker_polling(self):
         class AlarmStorage:
             def __init__(self):
@@ -677,13 +753,6 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
             def setAlarm(self, timestamp):
                 self.alarm = timestamp
 
-        self.journal.sql.exec("""
-            CREATE TABLE position_monitor_tasks (
-                intent_id TEXT PRIMARY KEY, position_id TEXT NOT NULL,
-                state TEXT NOT NULL, next_check_ms INTEGER NOT NULL,
-                last_check_ms INTEGER, last_error TEXT
-            )
-        """)
         now = time.time_ns() // 1_000_000
         self.journal.sql.exec(
             "UPDATE execution_intents SET state = 'RECONCILIATION_REQUIRED' WHERE intent_id = ?",
@@ -717,16 +786,6 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
             def setAlarm(self, timestamp):
                 self.alarm = timestamp
 
-        self.journal.sql.exec("""
-            CREATE TABLE position_monitor_tasks (
-                intent_id TEXT PRIMARY KEY,
-                position_id TEXT NOT NULL,
-                state TEXT NOT NULL,
-                next_check_ms INTEGER NOT NULL,
-                last_check_ms INTEGER,
-                last_error TEXT
-            )
-        """)
         self.journal.ctx = SimpleNamespace(storage=AlarmStorage())
         idle = await self.journal.monitor_health()
         self.assertTrue(idle["scheduler_ready"])
@@ -754,6 +813,19 @@ class CloudflareJournalTests(unittest.IsolatedAsyncioTestCase):
         issue = await self.journal.monitor_health()
         self.assertFalse(issue["scheduler_ready"])
         self.assertEqual(issue["protection_or_reconciliation_issues"], 1)
+        self.journal.ctx = SimpleNamespace(storage=AlarmStorage())
+        repaired_with_issue = await self.journal.ensure_monitor_scheduler()
+        self.assertTrue(repaired_with_issue["alarm_scheduled"])
+        self.assertFalse(repaired_with_issue["scheduler_ready"])
+
+        self.journal.sql.exec(
+            "UPDATE position_monitor_tasks SET state = 'RECONCILIATION_REQUIRED', last_error = NULL WHERE intent_id = ?",
+            "intent-001",
+        )
+        unresolved = await self.journal.monitor_health()
+        self.assertFalse(unresolved["scheduler_ready"])
+        self.assertEqual(unresolved["reconciliation_required_positions"], 1)
+        self.assertEqual(unresolved["protection_or_reconciliation_issues"], 1)
 
         self.journal.ctx = SimpleNamespace(storage=AlarmStorage(fail=True))
         self.assertFalse((await self.journal.monitor_health())["scheduler_ready"])
