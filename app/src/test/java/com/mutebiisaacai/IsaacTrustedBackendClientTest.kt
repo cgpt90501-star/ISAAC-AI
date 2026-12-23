@@ -114,6 +114,32 @@ class IsaacTrustedBackendClientTest {
     }
 
     @Test
+    fun acceptsIndependentDiagnosticAndTrustedExecutionTokens() {
+        val client = IsaacTrustedBackendClient(
+            bearerToken = "diagnostic-token-".padEnd(40, 'd'),
+            executionBearerToken = "trusted-execution-token-".padEnd(40, 'e')
+        )
+        assertEquals(
+            "https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
+            IsaacTrustedBackendClient.DEFAULT_BASE_URL
+        )
+        assertEquals(
+            "https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/",
+            IsaacTrustedBackendClient.DEFAULT_EXECUTION_BASE_URL
+        )
+    }
+
+    @Test
+    fun rejectsInvalidTrustedExecutionTokenIndependently() {
+        assertThrows(IllegalArgumentException::class.java) {
+            IsaacTrustedBackendClient(
+                bearerToken = "diagnostic-token-".padEnd(40, 'd'),
+                executionBearerToken = "short"
+            )
+        }
+    }
+
+    @Test
     fun rejectsShortOrWhitespaceBearerTokens() {
         assertThrows(IllegalArgumentException::class.java) {
             IsaacTrustedBackendClient(bearerToken = "short")

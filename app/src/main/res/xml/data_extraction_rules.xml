@@ -2,8 +2,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="isaac_backend_secure_store.xml" />
+        <exclude domain="sharedpref" path="isaac_exness_diagnostic_secure_store.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="isaac_backend_secure_store.xml" />
+        <exclude domain="sharedpref" path="isaac_exness_diagnostic_secure_store.xml" />
     </device-transfer>
 </data-extraction-rules>

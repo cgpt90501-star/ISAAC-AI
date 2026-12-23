@@ -28,6 +28,7 @@ class IsaacTrustedBackendClient(
     baseUrl: String = DEFAULT_BASE_URL,
     private val bearerToken: String,
     executionBaseUrl: String = DEFAULT_EXECUTION_BASE_URL,
+    private val executionBearerToken: String = bearerToken,
     private val http: OkHttpClient = defaultHttpClient(),
     private val assistantHttp: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -41,7 +42,10 @@ class IsaacTrustedBackendClient(
 
     init {
         require(bearerToken.length in 32..512 && bearerToken.none(Char::isWhitespace)) {
-            "A valid backend access token is required."
+            "A valid diagnostic access token is required."
+        }
+        require(executionBearerToken.length in 32..512 && executionBearerToken.none(Char::isWhitespace)) {
+            "A valid trusted execution access token is required."
         }
     }
 
@@ -451,7 +455,7 @@ class IsaacTrustedBackendClient(
         val url = executionRoot.newBuilder().addPathSegments(path).build()
         val request = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer $bearerToken")
+            .header("Authorization", "Bearer $executionBearerToken")
             .header("Accept", "application/json")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
@@ -470,18 +474,23 @@ class IsaacTrustedBackendClient(
     }
 
     private fun get(path: String, query: Map<String, String> = emptyMap()): JSONObject =
-        getFrom(root, path, query)
+        getFrom(root, path, query, bearerToken)
 
     private fun getExecution(path: String): JSONObject =
-        getFrom(executionRoot, path, emptyMap())
+        getFrom(executionRoot, path, emptyMap(), executionBearerToken)
 
-    private fun getFrom(base: HttpUrl, path: String, query: Map<String, String>): JSONObject {
+    private fun getFrom(
+        base: HttpUrl,
+        path: String,
+        query: Map<String, String>,
+        requestToken: String
+    ): JSONObject {
         val builder = base.newBuilder()
             .addPathSegments(path)
         query.forEach { (key, value) -> builder.addQueryParameter(key, value) }
         val request = Request.Builder()
             .url(builder.build())
-            .header("Authorization", "Bearer $bearerToken")
+            .header("Authorization", "Bearer $requestToken")
             .header("Accept", "application/json")
             .get()
             .build()

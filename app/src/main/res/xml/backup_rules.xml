@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="isaac_backend_secure_store.xml" />
+    <exclude domain="sharedpref" path="isaac_exness_diagnostic_secure_store.xml" />
 </full-backup-content>
