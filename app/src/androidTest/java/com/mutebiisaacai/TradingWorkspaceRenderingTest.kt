@@ -25,10 +25,10 @@ class TradingWorkspaceRenderingTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("isaac-approved-trading-screen").assertIsDisplayed()
         listOf(
-            "BOT B", "OPTION A", "v2.4 PRO", "FOREX · GOLD · XAUUSD",
+            "BOT B", "OPTION A", "v2.4 PRO", "FOREX · EUR/USD",
             "◉ RSI", "IRS", "INTELLIGENT SIGNAL", "⌁ MA White", "⌁ MA Yellow",
             "BUY STRENGTH", "SELL STRENGTH", "▥ Market Data Info",
-            "XAUUSD · GOLD", "OPEN LONG", "OPEN SHORT", "LOT"
+            "EUR/USD", "OPEN LONG", "OPEN SHORT", "LOT"
         ).forEach { label ->
             composeRule.onNodeWithText(label, substring = false).performScrollTo().assertIsDisplayed()
         }
@@ -44,9 +44,9 @@ class TradingWorkspaceRenderingTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("isaac-tab-MARKETS").performClick()
-        composeRule.onNodeWithText("MARKETS · XAUUSD", substring = false).assertIsDisplayed()
+        composeRule.onNodeWithText("MARKETS · EURUSD", substring = false).assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-STRATEGY").performClick()
-        composeRule.onNodeWithText("APPROVED GOLD BASELINE", substring = false).assertIsDisplayed()
+        composeRule.onNodeWithText("APPROVED EURUSD BASELINE", substring = false).assertIsDisplayed()
         composeRule.onNodeWithText("H1 EMA50", substring = false).assertIsDisplayed()
         composeRule.onNodeWithTag("isaac-tab-HISTORY").performClick()
         composeRule.onNodeWithText("HISTORY · BROKER-VERIFIED RECORDS", substring = false).assertIsDisplayed()
