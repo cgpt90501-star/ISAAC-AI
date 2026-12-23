@@ -158,6 +158,7 @@ internal fun IsaacTradingConnectionPanel(
                         val report = tradingClient.readConnectionBundle()
                         val trustedControl = tradingClient.readAutomationControl()
                         val aiControl = tradingClient.readAiTradingControl()
+                        val positionMonitorReady = trustedControl.monitorSchedulerReady && aiControl.monitorSchedulerReady
                         val managedPositions = tradingClient.readManagedDemoPositions()
                         val managedArray = managedPositions.optJSONArray("positions")
                             ?: throw IllegalStateException("Trusted backend position journal is unavailable.")
@@ -216,7 +217,9 @@ internal fun IsaacTradingConnectionPanel(
                             put("transaction_reconciliation", report.optBoolean("transaction_stream_reconciliation_ready", false))
                             put("execution_runtime", report.optBoolean("trusted_execution_runtime_ready", false))
                             put("automation_controller", report.optBoolean("automation_controller_ready", false))
-                            put("position_monitor", report.optBoolean("persistent_position_monitor_scheduler_ready", false))
+                            put("diagnostic_position_monitor", report.optBoolean("persistent_position_monitor_scheduler_ready", false))
+                            put("trusted_position_monitor", trustedControl.monitorSchedulerReady)
+                            put("ai_position_monitor", aiControl.monitorSchedulerReady)
                         }
                         val stageLines = mutableListOf<String>()
                         val keys = stages.keys()
@@ -234,26 +237,34 @@ internal fun IsaacTradingConnectionPanel(
                             "durable_journal_ready",
                             "transaction_stream_reconciliation_ready",
                             "trusted_execution_runtime_ready",
-                            "automation_controller_ready",
-                            "persistent_position_monitor_scheduler_ready"
+                            "automation_controller_ready"
                         )
                         val missing = requiredChecks.filter { !report.optBoolean(it, false) }
                         val verified = report.optString("account_mode") == "DEMO_ONLY" && missing.isEmpty() && riskStateReady
                         onTrustedBackendVerified(trustedControl.demoExecutionAuthorized && verified)
                         stageLines += "trusted_risk_state: $riskStateReady"
+                        stageLines += "trusted_position_monitor: $positionMonitorReady"
                         readiness = stageLines.joinToString(" · ").ifBlank { "No diagnostic stages returned." }
-                        blockers = report.optJSONArray("blockers")?.toString()
-                            ?: if (verified) "No failed read-only checks reported" else "Required live checks are incomplete."
+                        blockers = listOfNotNull(
+                            report.optJSONArray("blockers")?.toString(),
+                            if (!positionMonitorReady) "Trusted position monitor is not ready; new entries are locked." else null
+                        ).filter { it.isNotBlank() }.joinToString(" · ").ifBlank {
+                            if (verified) "No failed read-only checks reported" else "Required live checks are incomplete."
+                        }
                         account = if (report.optBoolean("broker_demo_account_verified", false)) {
                             "Verified DEMO · read-only"
                         } else "NOT VERIFIED · LOCKED"
-                        automation = if (verified) "ALL READ-ONLY CHECKS PASSED" else "LIVE CONNECTION CHECKS INCOMPLETE · SAFE"
+                        automation = when {
+                            !verified -> "LIVE CONNECTION CHECKS INCOMPLETE · SAFE"
+                            !positionMonitorReady -> "CONNECTED · TRUSTED POSITION MONITOR NOT READY"
+                            else -> "ALL READ-ONLY CHECKS PASSED"
+                        }
                         market = "Signed market data pending validation"
-                        automationControl = "READ-ONLY · order execution DISABLED"
+                        automationControl = "READ-ONLY · order execution DISABLED · TRUSTED POSITION MONITOR $positionMonitorReady"
                         report.put("overall", if (verified) "ALL_READ_ONLY_CHECKS_PASSED" else "READ_ONLY_CHECKS_INCOMPLETE")
                         report.put("orders_enabled", false)
                         report.put("stages", stages)
-                        IsaacSmartAppDataDiagnostics.publish(context, report, verified)
+                        IsaacSmartAppDataDiagnostics.publish(context, report, verified && positionMonitorReady)
                         status = if (verified) {
                             // Diagnostic success is not a market-feed pass. Only mark the
                             // dashboard connected after signed DEMO, candle and snapshot
@@ -290,16 +301,21 @@ internal fun IsaacTradingConnectionPanel(
                                 val ruleRunning = trustedControl.state == "RUNNING"
                                 val authorizationPending = !trustedControl.demoExecutionAuthorized
                                 automation = when {
+                                    !positionMonitorReady -> "CONNECTED · TRUSTED POSITION MONITOR NOT READY"
                                     ruleRunning -> "DEMO AUTOMATIC · RUNNING"
                                     authorizationPending -> "CONNECTED · DEMO EXECUTION LOCKED"
                                     else -> "CONNECTED · READY FOR DEMO START"
                                 }
-                                automationControl = "TRUSTED WORKER · DEMO AUTH ${trustedControl.demoExecutionAuthorized} · RULE ${trustedControl.state} · AI ${aiControl.state} · POSITIONS ${managedArray.length()}"
-                                blockers = controller.blockers
-                                    .filterNot { it == "demo_order_execution_disabled_pending_operator_authorization" }
-                                    .joinToString(" · ").ifBlank { "Both Workers and all required dependencies verified" }
-                                readiness = "Diagnostics Worker, trusted execution Worker, DEMO account, signed candles, independent controllers and durable journal verified"
+                                automationControl = "TRUSTED WORKER · DEMO AUTH ${trustedControl.demoExecutionAuthorized} · MONITOR $positionMonitorReady · RULE ${trustedControl.state} · AI ${aiControl.state} · POSITIONS ${managedArray.length()}"
+                                blockers = listOfNotNull(
+                                    controller.blockers.filterNot { it == "demo_order_execution_disabled_pending_operator_authorization" }
+                                        .joinToString(" · ").takeIf { it.isNotBlank() },
+                                    if (!positionMonitorReady) "Trusted position monitor is not ready; new entries are locked." else null
+                                ).joinToString(" · ").ifBlank { "Both Workers and all required dependencies verified" }
+                                readiness = "Diagnostics Worker, trusted execution Worker, DEMO account, signed candles, independent controllers, durable journal and trusted position monitor checked"
                                 when {
+                                    !positionMonitorReady ->
+                                        "Workers connected, but the trusted DEMO position monitor is not ready. New entries remain locked; existing positions can still be closed."
                                     ruleRunning ->
                                         "Everything connected. Rule-based DEMO automation is already running."
                                     authorizationPending ->
