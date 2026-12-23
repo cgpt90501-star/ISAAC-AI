@@ -242,9 +242,15 @@ class AutomationDiagnosticsTests(unittest.TestCase):
             async with httpx.AsyncClient(transport=transport, base_url="https://isaac.test") as client:
                 return await client.get("/v1/automation/diagnostics",
                     headers={"Authorization":f"Bearer {TOKEN}"})
+        class ReconciledRuntimeStream:
+            ready_for_strategy = True
+            reconciliation_required = False
+            async def close(self):
+                self.closed = True
         async def runtime_factory(**kwargs):
             return {"source":"ISAAC_TRUSTED_DEMO_RUNTIME","execution_enabled":False,
-                    "coordinator":SimpleNamespace(enabled=False),"stream":None}
+                    "coordinator":SimpleNamespace(enabled=False),
+                    "stream":ReconciledRuntimeStream()}
         with (
             patch.object(backend_module,"_load_config",return_value=config),
             patch.object(backend_module,"_read_only_client",return_value=_ReadClient()),
