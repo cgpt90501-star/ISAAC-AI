@@ -116,6 +116,8 @@ class AutomationDiagnosticsTests(unittest.TestCase):
             patch.object(backend_module, "_load_config", return_value=config),
             patch.object(backend_module, "_journal_ready", return_value=True),
             patch.object(backend_module, "_request_environment", return_value={
+                "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
+                "ISAAC_WORKER_MODE": "READ_ONLY_DEMO_DIAGNOSTICS",
                 "ISAAC_DEMO_EXECUTION_ENABLED": "true",
                 "ISAAC_DIAGNOSTIC_TOKEN": TOKEN,
             }),
