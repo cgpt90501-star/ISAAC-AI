@@ -271,7 +271,14 @@ class IsaacTrustedBackendClient(
             proposedVolume.length <= 16 && proposedVolume.toDoubleOrNull()?.let { it > 0.0 } == true) {
             "Risk preview lot size is invalid."
         }
-        parseRiskState(getFrom(executionRoot, "v1/risk/state", mapOf("proposed_volume" to proposedVolume)))
+        parseRiskState(
+            getFrom(
+                executionRoot,
+                "v1/risk/state",
+                mapOf("proposed_volume" to proposedVolume),
+                executionBearerToken
+            )
+        )
     }
 
     fun parseRiskState(json: JSONObject): DemoRiskSnapshot {
