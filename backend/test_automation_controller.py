@@ -5,7 +5,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from backend.automation_controller import calculate_demo_volume, run_automation_tick
+from backend.automation_controller import _execution_authorized, calculate_demo_volume, run_automation_tick
 
 
 class AutomationControllerTests(unittest.TestCase):
@@ -33,6 +33,18 @@ class AutomationControllerTests(unittest.TestCase):
         }
         self.quote = {"source": "EXNESS_SIGNED_TICKS", "timestamp_ms": 1000,
                       "bid": 1.07990, "ask": 1.08000}
+
+    def test_read_only_diagnostics_worker_cannot_authorize_automation_ticks(self):
+        self.assertFalse(_execution_authorized({
+            "ISAAC_DEMO_EXECUTION_ENABLED": "true",
+            "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
+            "ISAAC_WORKER_MODE": "READ_ONLY_DEMO_DIAGNOSTICS",
+        }))
+        self.assertTrue(_execution_authorized({
+            "ISAAC_DEMO_EXECUTION_ENABLED": "true",
+            "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
+            "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+        }))
 
     def test_volume_is_broker_step_valid_and_within_one_percent(self):
         volume = calculate_demo_volume(

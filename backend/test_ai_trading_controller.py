@@ -2,7 +2,7 @@
 import unittest
 from decimal import Decimal
 from types import SimpleNamespace
-from backend.ai_trading_controller import _validated_ai_decision, run_ai_trading_tick
+from backend.ai_trading_controller import _execution_authorized, _validated_ai_decision, run_ai_trading_tick
 
 class AiDecisionValidationTests(unittest.IsolatedAsyncioTestCase):
     def test_buy_decision_requires_plain_lot_and_approved_stop_distance(self):
@@ -29,6 +29,18 @@ class AiDecisionValidationTests(unittest.IsolatedAsyncioTestCase):
         for confidence,stop in ((True,15),(101,15),(70,11),(70,19)):
             with self.subTest(confidence=confidence,stop=stop), self.assertRaises(ValueError):
                 _validated_ai_decision({"decision":"BUY","confidence":confidence,"lot_size":"0.01","stop_loss_pips":stop,"reason":"Proposed setup."})
+
+    def test_read_only_diagnostics_worker_cannot_authorize_ai_ticks(self):
+        self.assertFalse(_execution_authorized({
+            "ISAAC_DEMO_EXECUTION_ENABLED": "true",
+            "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
+            "ISAAC_WORKER_MODE": "READ_ONLY_DEMO_DIAGNOSTICS",
+        }))
+        self.assertTrue(_execution_authorized({
+            "ISAAC_DEMO_EXECUTION_ENABLED": "true",
+            "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
+            "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+        }))
 
     async def test_ai_tick_is_locked_without_explicit_demo_authorization(self):
         self.assertEqual((await run_ai_trading_tick({},SimpleNamespace()))["state"],"LOCKED")

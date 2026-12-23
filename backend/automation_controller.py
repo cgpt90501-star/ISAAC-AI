@@ -33,7 +33,7 @@ def _env_values(env) -> dict[str, str]:
         "ISAAC_DIAGNOSTIC_TOKEN", "ISAAC_BACKEND_BEARER_TOKEN",
         "EXN_API_KEY", "EXN_PRIVATE_KEY", "EXN_ACCOUNT_ID",
         "EXN_DEMO_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL",
-        "ISAAC_DEMO_EXECUTION_ENABLED",
+        "ISAAC_DEMO_EXECUTION_ENABLED", "ISAAC_WORKER_NAME", "ISAAC_WORKER_MODE",
     )
     values = {}
     for name in names:
@@ -43,6 +43,15 @@ def _env_values(env) -> dict[str, str]:
         if value is not None:
             values[name] = str(value)
     return values
+
+
+def _execution_authorized(values: dict[str, str]) -> bool:
+    """Allow controller ticks only outside the dedicated read-only diagnostics Worker."""
+    if not _execution_authorized(values):
+        return False
+    worker_name = values.get("ISAAC_WORKER_NAME", "").strip().lower()
+    worker_mode = values.get("ISAAC_WORKER_MODE", "").strip().upper()
+    return worker_name != "isaac-exness-diagnostics" and worker_mode != "READ_ONLY_DEMO_DIAGNOSTICS"
 
 
 def _decimal(value, label: str) -> Decimal:
