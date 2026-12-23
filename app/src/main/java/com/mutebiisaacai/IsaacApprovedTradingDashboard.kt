@@ -475,7 +475,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     val risk = riskSnapshot
                     val managed = managedPositions?.optJSONArray("positions")
                     val managedCount = managed?.length() ?: 0
-                    InfoLine("Account", if (risk?.demoAccountVerified == true && risk.accountMode == "DEMO_ONLY") "VERIFIED DEMO" else "NOT VERIFIED · LOCKED", if (risk?.demoAccountVerified == true) AiGreen else AiRed)
+                    InfoLine("Account", if (automationDiagnostics?.demoAccountVerified == true && automationDiagnostics.accountMode == "DEMO_ONLY") "VERIFIED DEMO" else "NOT VERIFIED · LOCKED", if (automationDiagnostics?.demoAccountVerified == true) AiGreen else AiRed)
                     InfoLine("Balance", risk?.balance?.let { "%.2f".format(Locale.US, it) } ?: "—")
                     InfoLine("Equity", risk?.equity?.let { "%.2f".format(Locale.US, it) } ?: "—")
                     InfoLine("Free margin", risk?.freeMargin?.let { "%.2f".format(Locale.US, it) } ?: "—")
