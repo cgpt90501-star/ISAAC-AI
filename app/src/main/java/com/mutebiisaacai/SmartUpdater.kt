@@ -33,7 +33,7 @@ private const val RELEASE_API = "https://api.github.com/repos/$REPOSITORY/releas
 private const val COMMITS_API = "https://api.github.com/repos/$REPOSITORY/commits?sha=$UPDATE_BRANCH&per_page=8"
 private const val MAX_FEATURE_PACK_DOWNLOAD = 256L * 1024L
 private const val MAX_FEATURE_METADATA_DOWNLOAD = 64L * 1024L
-private const val RELEASE_ASSET_PREFIX = "https://github.com/$REPOSITORY/releases/download/"
+private const val RELEASE_ASSET_PREFIX = "https://github.com/cgpt90501-star/ISAAC-AI/releases/download/"
 
 private val updateHttp = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
