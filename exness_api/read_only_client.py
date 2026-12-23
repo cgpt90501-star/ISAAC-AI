@@ -132,9 +132,12 @@ class ExnessReadOnlyConfig:
         api_key = os.environ.get("EXN_API_KEY", "").strip()
         private_text = os.environ.get("EXN_PRIVATE_KEY", "")
         account_id = os.environ.get("EXN_ACCOUNT_ID", "").strip()
+        demo_account_id = os.environ.get("EXN_DEMO_ACCOUNT_ID", "").strip()
         gateway = os.environ.get("EXN_DISCOVERY_BASE_URL", "").strip()
-        if not api_key or not private_text or not account_id or not gateway:
-            raise ValueError("Missing required Exness backend environment configuration.")
+        if not api_key or not private_text or not account_id or not demo_account_id or not gateway:
+            raise ValueError("Missing required Exness DEMO backend environment configuration.")
+        if account_id != demo_account_id:
+            raise ValueError("EXN_ACCOUNT_ID must match EXN_DEMO_ACCOUNT_ID; live accounts are not permitted.")
         if not re.fullmatch(r"[1-9][0-9]{0,19}", account_id) or int(account_id) > 18446744073709551615:
             raise ValueError("EXN_ACCOUNT_ID must be a positive uint64 decimal string.")
         return cls(api_key, _load_private_key(private_text), account_id, _https_origin(gateway))

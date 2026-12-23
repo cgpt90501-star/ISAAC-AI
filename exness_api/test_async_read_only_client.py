@@ -35,8 +35,8 @@ class AsyncExnessReadOnlyClientTests(unittest.TestCase):
             self.assertEqual(len(calls), 2)
             self.assertTrue(all(c[0] == "GET" and c[3] is None for c in calls))
             self.assertTrue(all(c[4] == 3.0 for c in calls))
-            self.assertIn("gateway.example/v1/trading/access-point?", calls[0][1])
-            self.assertIn("account.example/v1/configuration/accounts/123456/account", calls[1][1])
+            self.assertIn("api.exness.com/v1/trading/access-point?", calls[0][1])
+            self.assertIn("ap-f0933b56.exness.com/v1/configuration/accounts/123456/account", calls[1][1])
 
         asyncio.run(scenario())
 

@@ -1,6 +1,8 @@
 import base64
+import os
 import json
 import unittest
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -96,9 +98,24 @@ class ExnessReadOnlyClientTests(unittest.TestCase):
         result = client.read_account()
         self.assertEqual(result["account_id"], "123456")
         self.assertEqual(len(calls), 2)
-        self.assertIn("gateway.example/v1/trading/access-point?", calls[0][1])
-        self.assertIn("account-ap.example/v1/configuration/accounts/123456/account", calls[1][1])
+        self.assertIn("api.exness.com/v1/trading/access-point?", calls[0][1])
+        self.assertIn("ap-f0933b56.exness.com/v1/configuration/accounts/123456/account", calls[1][1])
         self.assertTrue(all(call[0] == "GET" and call[3] is None for call in calls))
+
+    def test_environment_requires_matching_demo_account_id(self):
+        env = {
+            "EXN_API_KEY": "test-api-key",
+            "EXN_PRIVATE_KEY": self.hex_key,
+            "EXN_ACCOUNT_ID": "123456",
+            "EXN_DEMO_ACCOUNT_ID": "123456",
+            "EXN_DISCOVERY_BASE_URL": "https://api.exness.com",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            self.assertEqual(ExnessReadOnlyConfig.from_environment().account_id, "123456")
+        env["EXN_DEMO_ACCOUNT_ID"] = "999999"
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(ValueError):
+                ExnessReadOnlyConfig.from_environment()
 
     def test_invalid_access_point_is_rejected(self):
         client = ExnessReadOnlyClient(
