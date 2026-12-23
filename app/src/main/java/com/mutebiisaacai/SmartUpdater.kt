@@ -31,7 +31,9 @@ private const val REPOSITORY = "cgpt90501-star/ISAAC-AI"
 private const val UPDATE_BRANCH = "isaac-reliable-agent-dev-2026-12-09"
 private const val RELEASE_API = "https://api.github.com/repos/$REPOSITORY/releases/latest"
 private const val COMMITS_API = "https://api.github.com/repos/$REPOSITORY/commits?sha=$UPDATE_BRANCH&per_page=8"
-private const val MAX_FEATURE_PACK_DOWNLOAD = 2L * 1024L * 1024L
+private const val MAX_FEATURE_PACK_DOWNLOAD = 256L * 1024L
+private const val MAX_FEATURE_METADATA_DOWNLOAD = 64L * 1024L
+private const val RELEASE_ASSET_PREFIX = "https://github.com/$REPOSITORY/releases/download/"
 
 private val updateHttp = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
@@ -108,10 +110,16 @@ private suspend fun fetchSmartUpdateSnapshot(): SmartUpdateSnapshot = withContex
             if (metadataAsset != null && jarAsset != null) {
                 val metadataUrl = metadataAsset.optString("browser_download_url")
                 val jarUrl = jarAsset.optString("browser_download_url")
-                if (metadataUrl.startsWith("https://github.com/") && jarUrl.startsWith("https://github.com/")) {
+                if (metadataUrl.startsWith(RELEASE_ASSET_PREFIX) && jarUrl.startsWith(RELEASE_ASSET_PREFIX)) {
+                    val metadataSize = metadataAsset.optLong("size", 0L)
+                    if (metadataSize !in 1..MAX_FEATURE_METADATA_DOWNLOAD) throw IOException("Feature update metadata size is invalid.")
                     val metadata = updateHttp.newCall(githubRequest(metadataUrl)).execute().use { metaResponse ->
                         if (!metaResponse.isSuccessful) throw IOException("Feature update metadata could not be read.")
-                        JSONObject(metaResponse.body?.string() ?: "{}")
+                        val body = metaResponse.body ?: throw IOException("Feature update metadata was empty.")
+                        if (body.contentLength() > MAX_FEATURE_METADATA_DOWNLOAD) throw IOException("Feature update metadata exceeded the size limit.")
+                        val raw = body.string()
+                        if (raw.toByteArray(Charsets.UTF_8).size.toLong() != metadataSize) throw IOException("Feature update metadata size did not match GitHub release metadata.")
+                        JSONObject(raw)
                     }
                     val features = metadata.optJSONArray("features") ?: JSONArray()
                     val names = buildList {
@@ -145,6 +153,7 @@ private suspend fun downloadAndApplyFeaturePack(
     release: FeatureRelease,
     onProgress: suspend (Int) -> Unit
 ): IsaacFeaturePackInfo = withContext(Dispatchers.IO) {
+    if (!release.jarUrl.startsWith(RELEASE_ASSET_PREFIX)) throw IOException("Feature pack URL is not an ISAAC GitHub release asset.")
     val folder = File(context.filesDir, "feature-updates").apply { mkdirs() }
     val partial = File(folder, "feature-pack.part")
     val complete = File(folder, "feature-pack.jar")
@@ -158,7 +167,7 @@ private suspend fun downloadAndApplyFeaturePack(
         if (!response.isSuccessful) throw IOException("Feature download failed (HTTP ${response.code}).")
         val body = response.body ?: throw IOException("Feature download was empty.")
         val total = body.contentLength()
-        if (total <= 0L || total > MAX_FEATURE_PACK_DOWNLOAD) {
+        if (total <= 0L || total > MAX_FEATURE_PACK_DOWNLOAD || total != release.jarSize) {
             throw IOException("Feature pack size is invalid.")
         }
         body.byteStream().use { input ->
@@ -216,7 +225,7 @@ internal suspend fun smartUpdaterDailyCheck(context: Context) {
             6104,
             NotificationCompat.Builder(context, "isaac_feature_updates")
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("ISAAC features updated")
+                .setContentTitle("ISAAC feature update available")
                 .setContentText("Feature pack ${latest.version} is available inside Smart Updater.")
                 .setAutoCancel(true)
                 .setContentIntent(pending)
