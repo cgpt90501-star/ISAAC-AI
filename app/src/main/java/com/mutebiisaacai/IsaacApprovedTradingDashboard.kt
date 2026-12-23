@@ -457,46 +457,6 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     }
                     Text("Strength values appear only when supplied by verified AI analysis.", color = AiMuted, fontSize = 8.sp)
                 }
-                BotBPanel(Modifier.fillMaxWidth()) {
-                    Text("LIVE DEMO RISK · POSITION HEALTH", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    val risk = riskSnapshot
-                    val managed = managedPositions?.optJSONArray("positions")
-                    val managedCount = managed?.length() ?: 0
-                    InfoLine("Account", if (automationDiagnostics?.demoAccountVerified == true && automationDiagnostics?.accountMode == "DEMO_ONLY") "VERIFIED DEMO" else "NOT VERIFIED · LOCKED", if (automationDiagnostics?.demoAccountVerified == true) AiGreen else AiRed)
-                    InfoLine("Balance", risk?.balance?.let { "%.2f".format(Locale.US, it) } ?: "—")
-                    InfoLine("Equity", risk?.equity?.let { "%.2f".format(Locale.US, it) } ?: "—")
-                    InfoLine("Free margin", risk?.freeMargin?.let { "%.2f".format(Locale.US, it) } ?: "—")
-                    InfoLine("Daily loss", risk?.dailyLossPct?.let { "%.2f%% / 3%%".format(Locale.US, it) } ?: "—")
-                    InfoLine("Daily profit", risk?.dailyProfitPct?.let { "%.2f%% / 4%%".format(Locale.US, it) } ?: "—")
-                    InfoLine("Weekly loss", risk?.weeklyLossPct?.let { "%.2f%% / 6%%".format(Locale.US, it) } ?: "—")
-                    InfoLine("Equity drawdown", risk?.drawdownPct?.let { "%.2f%% / 10%%".format(Locale.US, it) } ?: "—")
-                    InfoLine("Trades today", risk?.let { "${it.tradesToday} / 3" } ?: "—")
-                    InfoLine("Daily losses", risk?.let { "${it.dailyLosses} / 2" } ?: "—")
-                    InfoLine("Consecutive losses", risk?.let { "${it.consecutiveLosses} / 4" } ?: "—")
-                    InfoLine("Open positions", risk?.let { "${it.openPositions} / ${it.maxOpenPositions}" } ?: "${managedCount} / 2")
-                    InfoLine("Position monitor", if (executionMonitorReady) "ACTIVE" else "NOT VERIFIED", if (executionMonitorReady) AiGreen else AiRed)
-                    InfoLine("Per-trade risk", risk?.let { "%.2f%% maximum".format(Locale.US, it.riskPercent) } ?: "1.00% maximum")
-                    if (managedCount > 0) {
-                        for (index in 0 until minOf(managedCount, 2)) {
-                            val item = managed?.optJSONObject(index) ?: continue
-                            InfoLine(
-                                "Position " + (index + 1),
-                                item.optString("execution_mode", "unknown").uppercase(Locale.US) +
-                                    " · " + item.optString("state", "UNKNOWN")
-                            )
-                        }
-                    }
-                    if (risk == null) {
-                        Text("Live risk telemetry will appear after trusted DEMO execution verification.", color = AiMuted, fontSize = 8.sp)
-                    } else if (risk.blockers.isNotEmpty()) {
-                        Text("Entry blockers: " + risk.blockers.take(3).joinToString(" · "), color = AiRed, fontSize = 8.sp)
-                    }
-                    Text(
-                        risk?.let { "Last verified: " + SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(it.checkedAtMs)) + " UTC" }
-                            ?: "Risk data not yet verified",
-                        color = AiMuted, fontSize = 8.sp
-                    )
-                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Top) {
                     BotBPanel(Modifier.weight(1.05f)) {
                         Text("▥ Market Data Info", color = AiGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -694,7 +654,7 @@ private fun TradingTabContent(
         when (selectedTab) {
             "MARKETS" -> {
                 NeonPanel(Modifier.fillMaxWidth()) {
-                    Text("MARKETS · EURUSD", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("MARKETS · XAUUSD", color = AiCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text(
                         if (!apiConnected) "MARKET DATA: NOT CONNECTED"
                         else if (automationDiagnostics == null) "CONNECTED · CHECKING LIVE DIAGNOSTICS"
@@ -702,7 +662,7 @@ private fun TradingTabContent(
                         color = if (apiConnected) AiGreen else AiGold,
                         fontSize = 11.sp, fontWeight = FontWeight.Bold
                     )
-                    InfoLine("Verified candle history", if (apiConnected) marketFeedStatus else "Unavailable")
+                    InfoLine("Shared market feed", if (apiConnected) marketFeedStatus else "Unavailable")
                     InfoLine("H1 structure", automationDiagnostics?.h1Structure ?: "Unavailable")
                     InfoLine("M15 RSI 14", automationDiagnostics?.rsi14M15?.let { "%.1f".format(java.util.Locale.US, it) } ?: "Unavailable")
                     InfoLine("MACD histogram", automationDiagnostics?.macdHistogramM15?.let { "%.5f".format(java.util.Locale.US, it) } ?: "Unavailable")
@@ -723,7 +683,7 @@ private fun TradingTabContent(
             }
             "STRATEGY" -> {
                 NeonPanel(Modifier.fillMaxWidth()) {
-                    Text("APPROVED EURUSD BASELINE", color = AiGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("APPROVED GOLD BASELINE", color = AiGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     InfoLine("Entry timeframe", "M15")
                     InfoLine("Trend confirmation", "H1 + H4")
                     InfoLine("Trend indicators", "EMA 50 / EMA 200")
