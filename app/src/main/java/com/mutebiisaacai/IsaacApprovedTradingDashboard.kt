@@ -334,7 +334,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 )
                 BotBPanel {
                     Text("RULE-BASED AUTOMATION · DEMO", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    BotBControlButton(if (robotState == "RUNNING") "STOP AUTOMATIC" else "START AUTOMATIC", if (robotState == "RUNNING") AiRed else AiGreen, enabled = !controlBusy && apiConnected && trustedExecutionAuthorized && robotState != "UNKNOWN") {
+                    BotBControlButton(if (robotState == "RUNNING") "Stop Automatic" else "Start Automatic", if (robotState == "RUNNING") AiRed else AiGreen, enabled = !controlBusy && apiConnected && trustedExecutionAuthorized && robotState != "UNKNOWN") {
                         controlScope.launch {
                             controlBusy = true
                             try {
@@ -350,7 +350,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                     }
                     Text(robotMessage, color = AiMuted, fontSize = 9.sp)
                     Text("INDEPENDENT AI TRADER", color = AiGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    BotBControlButton(if (aiState == "RUNNING") "STOP AI TRADER" else "START AI TRADER", if (aiState == "RUNNING") AiRed else AiGreen, enabled = !aiBusy && apiConnected && trustedExecutionAuthorized && aiState != "UNKNOWN") { toggleAiTrading() }
+                    BotBControlButton(if (aiState == "RUNNING") "Stop AI Trader" else "Start AI Trader", if (aiState == "RUNNING") AiRed else AiGreen, enabled = !aiBusy && apiConnected && trustedExecutionAuthorized && aiState != "UNKNOWN") { toggleAiTrading() }
                     Text(aiMessage, color = AiMuted, fontSize = 9.sp)
                     Text("DEMO ONLY · Manual, rule-based and AI decisions remain independent and share the trusted execution pipeline.", color = AiGold, fontSize = 9.sp)
                 }

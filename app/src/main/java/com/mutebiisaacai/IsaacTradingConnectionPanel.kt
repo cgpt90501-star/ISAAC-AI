@@ -331,7 +331,7 @@ internal fun IsaacTradingConnectionPanel(
                 }
             }
         }) {
-            Text(if (busy) "CONNECTING EVERYTHING…" else "CONNECT EVERYTHING", fontSize = 9.sp)
+            Text(if (busy) "Connecting Everything…" else "Connect Everything", fontSize = 9.sp)
         }
 
         Text("Backend: $status", color = ConnectionMuted, fontSize = 9.sp)
