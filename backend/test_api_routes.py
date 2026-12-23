@@ -126,7 +126,10 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         with (
             patch.object(backend_module, "_load_config", return_value=self.config),
             patch.object(backend_module, "automation_diagnostics", side_effect=diagnostic),
-            patch.object(backend_module, "_request_environment", return_value={}),
+            patch.object(backend_module, "_request_environment", return_value={
+                "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
+                "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+            }),
         ):
             response = self.request(
                 "GET", "/v1/status",
@@ -179,7 +182,11 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         }
         with (
             patch.object(backend_module, "_load_config", return_value=self.config),
-            patch.object(backend_module, "_request_environment", return_value={"ISAAC_DEMO_EXECUTION_ENABLED": "true"}),
+            patch.object(backend_module, "_request_environment", return_value={
+                "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
+                "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+                "ISAAC_DEMO_EXECUTION_ENABLED": "true",
+            }),
             patch.object(backend_module, "_execution_journal", return_value=journal),
             patch.object(backend_module, "_journal_ready", return_value=True),
         ):
