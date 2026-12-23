@@ -469,7 +469,7 @@ async def automation_diagnostics(
                 ("H4", 205, 4 * 60 * 60_000),
             )
             for timeframe, count, interval_ms in candle_requests:
-                start_ms = stamp - (count + 2) * interval_ms
+                start_ms = stamp - (count + 1) * interval_ms
                 start_time = datetime.fromtimestamp(
                     start_ms / 1000.0, tz=timezone.utc,
                 ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -480,7 +480,7 @@ async def automation_diagnostics(
             # M5 is display-only context. Its failure must not block the
             # M15/H1/H4 evidence used by the approved strategy.
             try:
-                m5_start_ms = stamp - 7 * 5 * 60_000
+                m5_start_ms = stamp - 6 * 5 * 60_000
                 m5_start_time = datetime.fromtimestamp(
                     m5_start_ms / 1000.0, tz=timezone.utc,
                 ).isoformat(timespec="milliseconds").replace("+00:00", "Z")

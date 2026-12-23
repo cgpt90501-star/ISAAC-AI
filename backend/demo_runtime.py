@@ -143,7 +143,7 @@ class SignedExnessPreflightEvidence:
                     ("H4", 205, 4 * 60 * 60_000))
         candles = {}
         for timeframe, count, interval_ms in requests:
-            start_ms = stamp - (count + 2) * interval_ms
+            start_ms = stamp - (count + 1) * interval_ms
             start = datetime.fromtimestamp(
                 start_ms / 1000.0, tz=timezone.utc,
             ).isoformat(timespec="milliseconds").replace("+00:00", "Z")

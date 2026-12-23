@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from strategy_engine import evaluate_eurusd, evaluate_account_risk, calculate_volume
 
 
@@ -177,6 +178,15 @@ class StrategyEngineTests(unittest.TestCase):
             "candles_h4": candles(205, 0.02, 4 * 60 * 60_000), "candles_closed": True,
             "bid": 1.0001, "ask": 1.0002, "timestamp_ms": stamp}
         context = derive_strategy_context(snapshot)
+        iso_snapshot = dict(snapshot)
+        for key in ("candles", "candles_h1", "candles_h4"):
+            iso_snapshot[key] = [
+                {**candle, "time": datetime.fromtimestamp(
+                    candle["time"] / 1000, tz=timezone.utc
+                ).isoformat().replace("+00:00", "Z")}
+                for candle in snapshot[key]
+            ]
+        self.assertIn("ema200_h1", derive_strategy_context(iso_snapshot))
         self.assertIn("ema200_h1", context)
         self.assertIn("ema200_h4", context)
         self.assertIn("rsi14_m15", context)
@@ -189,7 +199,9 @@ class StrategyEngineTests(unittest.TestCase):
         self.assertEqual(derive_strategy_context(snapshot), {})
         snapshot["candles_closed"] = True
         snapshot["candles"][-1]["time"] = snapshot["timestamp_ms"]
-        self.assertEqual(derive_strategy_context(snapshot), {})
+        closed_context = derive_strategy_context(snapshot)
+        self.assertIn("ema200_h1", closed_context)
+        self.assertTrue(closed_context["data_quality_ok"])
         snapshot["candles"][-1]["time"] -= 15 * 60_000
         snapshot["timestamp_ms"] += 12 * 60 * 60_000
         self.assertEqual(derive_strategy_context(snapshot), {})

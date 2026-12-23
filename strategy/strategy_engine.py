@@ -487,13 +487,22 @@ def derive_strategy_context(snapshot: dict, *, news_clearance: dict | None = Non
         return {}
     # A caller-supplied "closed" flag is not sufficient. Check the final
     # candle interval against the broker timestamp and reject stale/future bars.
+    # Remove any still-forming/future bar before deriving indicators.
     for candles, interval_ms in ((m15, 15 * 60_000), (h1, 60 * 60_000),
                                  (h4, 4 * 60 * 60_000)):
-        last_open = candles[-1].get("time")
-        if (not isinstance(last_open, int) or isinstance(last_open, bool)
-                or last_open + interval_ms > stamp
-                or stamp - (last_open + interval_ms) > interval_ms * 2):
+        candles[:] = [
+            candle for candle in candles
+            if isinstance(candle.get("time"), int)
+            and not isinstance(candle.get("time"), bool)
+            and candle["time"] + interval_ms <= stamp
+        ]
+        if not candles:
             return {}
+        last_open = candles[-1].get("time")
+        if stamp - (last_open + interval_ms) > interval_ms * 2:
+            return {}
+    if len(m15) < 15 or len(h1) < 200 or len(h4) < 200:
+        return {}
     for candles in (m15, h1, h4):
         times = [c.get("time") if isinstance(c, dict) else None for c in candles]
         if any(not isinstance(ts, int) or isinstance(ts, bool) or ts <= 0 for ts in times):
