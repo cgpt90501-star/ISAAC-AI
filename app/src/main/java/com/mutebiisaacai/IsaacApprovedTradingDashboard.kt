@@ -237,6 +237,21 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             IsaacChartCandle(index + 1L, candle.open, candle.high, candle.low, candle.close)
                         }
                         marketFeedStatus = "Verified " + candles.size + " EURUSD " + verifiedTimeframe + " candles"
+                        controlScope.launch {
+                            try {
+                                val token = IsaacBackendTokenVault(appContext).read()
+                                    ?: throw IllegalStateException("Trusted backend token is not saved.")
+                                val backend = IsaacTrustedBackendClient(bearerToken = token)
+                                automationDiagnostics = backend.readAutomationDiagnostics()
+                                riskSnapshot = backend.readRiskState(manualLot)
+                                managedPositions = backend.readManagedDemoPositions()
+                                robotState = backend.readAutomationControl().state
+                                aiState = backend.readAiTradingControl().state
+                            } catch (error: Exception) {
+                                diagnosticsLoadError = error.message?.take(140) ?: "AI market evidence is unavailable."
+                                automationDiagnostics = null
+                            }
+                        }
                     }
                 )
                 BotBPanel {
