@@ -83,7 +83,7 @@ async def read_candles(market, account_id: str, *, instrument: str,
     # Closed-bar history changes far less often than tick quotes. Reuse the
     # same recent history across concurrent strategy consumers for 12 seconds.
     return await cached_read(
-        ("candles", account_id, instrument, timeframe, count, price_type),
+        ("candles", account_id, instrument, timeframe, from_time, count, price_type),
         12.0,
         lambda: market.read_candles(
             instrument=instrument, timeframe=timeframe, from_time=from_time,
