@@ -142,7 +142,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             }
                         }
                     }
-                    if (refreshed.keys.containsAll(listOf("M15", "H1", "H4"))) {
+                    if (refreshed.keys.containsAll(listOf("M5", "M15", "H1", "H4"))) {
                         val merged = currentChartCandlesByTimeframe.toMutableMap().apply { putAll(refreshed) }
                         chartCandlesByTimeframe = merged
                         if (refreshed.containsKey(currentTimeframe)) {
