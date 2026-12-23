@@ -74,3 +74,16 @@ async def read_candles(market, account_id: str, *, instrument: str,
             count=count, price_type=price_type,
         ),
     )
+
+async def read_signed_quote(client, account_id: str, instrument: str) -> dict:
+    """Coalesce simultaneous short-lived tick probes into one signed stream read."""
+    async def load():
+        from exness_api.cloudflare_stream_client import CloudflareExnessStream
+        stream = CloudflareExnessStream(client)
+        try:
+            await stream.connect_ticks((instrument,))
+            return await stream.receive_strategy_quote(instrument, timeout_seconds=5)
+        finally:
+            await stream.close()
+
+    return await cached_read(("tick", account_id, instrument), 0.35, load)
