@@ -3971,7 +3971,26 @@ fun IsaacApp() {
             }
         )
     } else if (workspace == "TRADING") {
-        IsaacApprovedTradingDashboard(onBack = { workspace = "HOME" })
+        // The previous trading display dashboard is intentionally disconnected.
+        // Keep only its connection/security settings entry; no trading display is rendered here.
+        Column(
+            Modifier.fillMaxSize()
+                .background(Color(0xFF020711))
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "TRADING SETTINGS",
+                color = Color(0xFFFFD33D),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            IsaacTradingConnectionPanel()
+            TextButton(onClick = { workspace = "HOME" }) {
+                Text("BACK", color = Color(0xFFB7C9DF))
+            }
+        }
     } else if (workspace == "LIVING_ROOM") {
         IsaacThreeRoomExperience(
             mode = livingRoomMode,
