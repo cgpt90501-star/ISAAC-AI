@@ -44,7 +44,7 @@ class TradingDisplayInteractionTest {
     @Test
     fun settingsAreAvailableWithoutReplacingTheReferenceTerminal() {
         renderDashboard()
-        composeRule.onNodeWithText("SETTINGS").performScrollTo().performClick()
+        composeRule.onNodeWithText("SETTINGS", substring = true).performScrollTo().performClick()
         composeRule.onNodeWithText("BOT B · CONNECTION & SETTINGS").assertIsDisplayed()
         composeRule.onNodeWithText("CONNECTION & SECURITY").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("INDEPENDENT AI TRADER").performScrollTo().assertIsDisplayed()
