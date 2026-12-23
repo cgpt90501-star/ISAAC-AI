@@ -6,7 +6,9 @@ trading methods.
 """
 from __future__ import annotations
 
+import asyncio
 import re
+import time
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
 
@@ -24,15 +26,38 @@ from exness_api.market_data import (
 class AsyncExnessMarketData:
     """Read-only market-data methods layered on AsyncExnessReadOnlyClient."""
 
+    LIMITS_CACHE_TTL_SECONDS = 300.0
+
     def __init__(self, client):
         self.client = client
+        self._limits_cache: dict | None = None
+        self._limits_cached_at = 0.0
+        self._limits_lock = asyncio.Lock()
 
     async def read_limits(self) -> dict:
-        host = self.client._access_point or await self.client.discover_access_point()
-        account = self.client.config.account_id
-        return await self.client._get_json(
-            host, f"/v1/configuration/accounts/{account}/limits"
-        )
+        """Reuse validated account limits for five minutes within a market-data session.
+
+        Candle requests for multiple timeframes share the same broker limit
+        metadata; asking Exness for that identical configuration before every
+        timeframe creates needless request volume.
+        """
+        now = time.monotonic()
+        if self._limits_cache is not None and now - self._limits_cached_at < self.LIMITS_CACHE_TTL_SECONDS:
+            return dict(self._limits_cache)
+        async with self._limits_lock:
+            now = time.monotonic()
+            if self._limits_cache is not None and now - self._limits_cached_at < self.LIMITS_CACHE_TTL_SECONDS:
+                return dict(self._limits_cache)
+            host = self.client._access_point or await self.client.discover_access_point()
+            account = self.client.config.account_id
+            result = await self.client._get_json(
+                host, f"/v1/configuration/accounts/{account}/limits"
+            )
+            if not isinstance(result, dict):
+                raise MarketDataValidationError("Broker market-data limits are malformed.")
+            self._limits_cache = dict(result)
+            self._limits_cached_at = time.monotonic()
+            return dict(result)
 
     async def read_instruments(self) -> list[str]:
         host = self.client._access_point or await self.client.discover_access_point()
