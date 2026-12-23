@@ -198,7 +198,7 @@ class AutomationDiagnosticsTests(unittest.TestCase):
             def __init__(self): self.write_calls = 0
             async def create_intent(self, *args): return {"created": True}
             async def append_event(self, event_id, *args): return {"recorded": True, "event_id": event_id}
-            async def monitor_health(self): return {"scheduler_ready": True}
+            async def monitor_health(self): return {"scheduler_ready": False}
             async def read_automation_state(self):
                 return {"state":"STOPPED","execution_enabled":False,"order_submission_enabled":False}
             async def write_automation_state(self, *args, **kwargs):
@@ -221,7 +221,8 @@ class AutomationDiagnosticsTests(unittest.TestCase):
             patch.object(backend_module,"_execution_journal",return_value=journal),
             patch.object(backend_module,"_calendar_gate",return_value=_Calendar()),
             patch.object(backend_module,"_request_environment",return_value={
-                "ISAAC_DEMO_EXECUTION_ENABLED":"true","ISAAC_DIAGNOSTIC_TOKEN":TOKEN}),
+                "ISAAC_DEMO_EXECUTION_ENABLED":"true","ISAAC_DIAGNOSTIC_TOKEN":TOKEN,
+                 "ISAAC_WORKER_NAME":"isaac-exness-diagnostics","ISAAC_WORKER_MODE":"READ_ONLY_DEMO_DIAGNOSTICS"}),
             patch("exness_api.cloudflare_stream_client.CloudflareExnessStream",_TickStream),
             patch("backend.demo_runtime.create_demo_execution_coordinator",runtime_factory),
         ):
@@ -229,6 +230,8 @@ class AutomationDiagnosticsTests(unittest.TestCase):
         self.assertEqual(response.status_code,200)
         result=response.json()
         self.assertTrue(result["readiness_passed"])
+        self.assertFalse(result["persistent_position_monitor_scheduler_ready"])
+        self.assertNotIn("durable_position_monitor_scheduler_unavailable", result["blockers"])
         self.assertFalse(result["auto_started_after_readiness"])
         self.assertEqual(result["controller_state"],"STOPPED")
         self.assertFalse(result["automated_trading_enabled"])

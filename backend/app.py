@@ -629,6 +629,8 @@ async def automation_diagnostics(
     if not execution_runtime_ready:
         blockers.append("trusted_demo_execution_runtime_composition_unavailable")
 
+    env_values = _request_environment(request) or {}
+    read_only_worker = _is_read_only_diagnostics_worker(env_values)
     journal = _execution_journal(request)
     controller_ready = False
     if journal is not None:
@@ -662,12 +664,11 @@ async def automation_diagnostics(
             probe_errors["position_monitor"] = {
                 "error_type": type(exc).__name__,
             }
-    if not monitor_scheduler_ready:
+    if not monitor_scheduler_ready and not read_only_worker:
         blockers.append("durable_position_monitor_scheduler_unavailable")
 
     # The deployment flag and persisted RUNNING state together determine
     # whether the durable controller is authorized to submit DEMO orders.
-    env_values = _request_environment(request) or {}
     demo_authorized = _demo_execution_authorized(env_values)
     controller_state = "PAUSED"
     try:
@@ -686,7 +687,7 @@ async def automation_diagnostics(
         transaction_reconciliation_ready,
         controller_ready,
         execution_runtime_ready,
-        monitor_scheduler_ready,
+        read_only_worker or monitor_scheduler_ready,
     ))
     # Diagnostics are strictly read-only. Even a configured DEMO deployment
     # must wait for the operator's explicit Start control; probing readiness
