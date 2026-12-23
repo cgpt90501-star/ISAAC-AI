@@ -1,7 +1,10 @@
 import asyncio
 import unittest
 
-from backend.shared_exness_cache import cached_read, clear_shared_exness_cache
+from backend.shared_exness_cache import (
+    cached_read, clear_shared_exness_cache,
+    read_instruments, read_instrument_conditions,
+)
 
 
 class SharedExnessCacheTests(unittest.TestCase):
@@ -59,6 +62,36 @@ class SharedExnessCacheTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+
+    def test_instrument_metadata_reads_are_shared_for_one_account(self):
+        async def scenario():
+            class Market:
+                def __init__(self):
+                    self.instrument_calls = 0
+                    self.condition_calls = 0
+                async def read_instruments(self):
+                    self.instrument_calls += 1
+                    return ["EURUSD"]
+                async def read_instrument_conditions(self, instrument):
+                    self.condition_calls += 1
+                    return {"instrument": instrument, "point_digits": 5}
+
+            market = Market()
+            first, second = await asyncio.gather(
+                read_instruments(market, "demo-1"),
+                read_instruments(market, "demo-1"),
+            )
+            conditions_a, conditions_b = await asyncio.gather(
+                read_instrument_conditions(market, "demo-1", "EURUSD"),
+                read_instrument_conditions(market, "demo-1", "EURUSD"),
+            )
+            self.assertEqual(first, ["EURUSD"])
+            self.assertEqual(second, ["EURUSD"])
+            self.assertEqual(market.instrument_calls, 1)
+            self.assertEqual(conditions_a, conditions_b)
+            self.assertEqual(market.condition_calls, 1)
+
+        asyncio.run(scenario())
 
     def test_rate_limit_enters_local_cooldown_without_retrying(self):
         async def scenario():
