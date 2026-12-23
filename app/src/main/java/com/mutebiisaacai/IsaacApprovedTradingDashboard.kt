@@ -100,6 +100,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     var automationDiagnostics by remember { mutableStateOf<AutomationDiagnostics?>(null) }
     var riskSnapshot by remember { mutableStateOf<DemoRiskSnapshot?>(null) }
     var diagnosticsLoadError by remember { mutableStateOf<String?>(null) }
+    var safeRefreshBusy by remember { mutableStateOf(false) }
+    var safeRefreshMessage by remember { mutableStateOf("Auto-refresh every 60 seconds · no orders sent") }
     val tabs = listOf("HOME", "MARKETS", "STRATEGY", "HISTORY", "SETTINGS")
 
     // Load signed broker deal history only when the user opens History.
@@ -160,13 +162,25 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         // Keep the last broker-confirmed ownership view when the journal is unavailable.
                     }
                     if (currentTrustedExecutionAuthorized) {
+                        var ruleMonitorReady = false
+                        var aiMonitorReady = false
                         try {
                             val control = backend.readAutomationControl()
                             robotState = control.state
-                            executionMonitorReady = control.monitorSchedulerReady
+                            robotMessage = "Rule-based automation: " + control.state
+                            ruleMonitorReady = control.monitorSchedulerReady
                         } catch (_: Exception) {
-                            executionMonitorReady = false
+                            robotMessage = "Rule-based control status is unavailable."
                         }
+                        try {
+                            val aiControl = backend.readAiTradingControl()
+                            aiState = aiControl.state
+                            aiMessage = "Independent AI trader: " + aiControl.state
+                            aiMonitorReady = aiControl.monitorSchedulerReady
+                        } catch (_: Exception) {
+                            aiMessage = "AI trader control status is unavailable."
+                        }
+                        executionMonitorReady = ruleMonitorReady && aiMonitorReady
                         try {
                             riskSnapshot = backend.readRiskState(currentManualLot)
                         } catch (_: Exception) {
@@ -176,6 +190,88 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 } catch (error: Exception) {
                     diagnosticsLoadError = error.message?.take(120) ?: "Signed candle refresh is unavailable."
                 }
+            }
+        }
+    }
+
+    fun safeRefresh() {
+        if (safeRefreshBusy) return
+        if (!apiConnected) {
+            safeRefreshMessage = "Connect Everything first."
+            return
+        }
+        controlScope.launch {
+            safeRefreshBusy = true
+            safeRefreshMessage = "Refreshing signed read-only data…"
+            try {
+                val backend = dashboardBackendClient(appContext)
+                val report = backend.readAutomationDiagnosticsReport()
+                automationDiagnostics = backend.parseAutomationDiagnostics(report)
+                diagnosticsLoadError = null
+                val candleSets = report.optJSONObject("market_candles")
+                val frames = listOf("M5", "M15", "H1", "H4")
+                val refreshed = linkedMapOf<String, List<IsaacChartCandle>>()
+                for (frame in frames) {
+                    val candleArray = candleSets?.optJSONArray(frame) ?: continue
+                    val candles = with(IsaacTrustedBackendClient) { candleArray.toCandles() }
+                    check(candles.zipWithNext().all { (previous, next) -> previous.time < next.time }) {
+                        "Signed $frame candle timestamps are not strictly increasing."
+                    }
+                    if (candles.isNotEmpty()) {
+                        refreshed[frame] = candles.takeLast(5).mapIndexed { index, candle ->
+                            IsaacChartCandle(index + 1L, candle.open, candle.high, candle.low, candle.close)
+                        }
+                    }
+                }
+                val allFramesReady = refreshed.keys.containsAll(frames)
+                if (allFramesReady) {
+                    chartCandlesByTimeframe = chartCandlesByTimeframe.toMutableMap().apply { putAll(refreshed) }
+                    chartCandles = refreshed[timeframe].orEmpty().takeLast(5)
+                    marketFeedStatus = "Safe-refreshed all four EURUSD timeframes · last 5 candles"
+                } else {
+                    marketFeedStatus = "Partial refresh · last verified candles retained"
+                }
+                if (currentTrustedExecutionAuthorized) {
+                    try {
+                        managedPositions = backend.readManagedDemoPositions()
+                    } catch (_: Exception) {
+                        // Keep the last broker-confirmed ownership view.
+                    }
+                    var ruleMonitorReady = false
+                    var aiMonitorReady = false
+                    try {
+                        val control = backend.readAutomationControl()
+                        robotState = control.state
+                        robotMessage = "Rule-based automation: " + control.state
+                        ruleMonitorReady = control.monitorSchedulerReady
+                    } catch (_: Exception) {
+                        robotMessage = "Rule-based control status is unavailable."
+                    }
+                    try {
+                        val aiControl = backend.readAiTradingControl()
+                        aiState = aiControl.state
+                        aiMessage = "Independent AI trader: " + aiControl.state
+                        aiMonitorReady = aiControl.monitorSchedulerReady
+                    } catch (_: Exception) {
+                        aiMessage = "AI trader control status is unavailable."
+                    }
+                    executionMonitorReady = ruleMonitorReady && aiMonitorReady
+                    try {
+                        riskSnapshot = backend.readRiskState(currentManualLot)
+                    } catch (_: Exception) {
+                        // Keep the last verified risk snapshot.
+                    }
+                }
+                safeRefreshMessage = if (allFramesReady) {
+                    "SAFE REFRESH COMPLETE · NO ORDERS SENT"
+                } else {
+                    "SAFE REFRESH PARTIAL · previous verified candles kept"
+                }
+            } catch (error: Exception) {
+                diagnosticsLoadError = error.message?.take(120) ?: "Safe refresh failed."
+                safeRefreshMessage = "SAFE REFRESH FAILED · last verified values kept"
+            } finally {
+                safeRefreshBusy = false
             }
         }
     }
@@ -329,20 +425,25 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             } catch (_: Exception) {
                                 // Preserve the last broker-confirmed position ownership view.
                             }
+                            var ruleMonitorReady = false
+                            var aiMonitorReady = false
                             try {
                                 val control = backend.readAutomationControl()
                                 robotState = control.state
-                                executionMonitorReady = control.monitorSchedulerReady
+                                robotMessage = "Rule-based automation: " + control.state
+                                ruleMonitorReady = control.monitorSchedulerReady
                             } catch (_: Exception) {
                                 robotMessage = "Rule-based control status is unavailable."
                             }
                             try {
                                 val aiControl = backend.readAiTradingControl()
                                 aiState = aiControl.state
-                                executionMonitorReady = aiControl.monitorSchedulerReady
+                                aiMessage = "Independent AI trader: " + aiControl.state
+                                aiMonitorReady = aiControl.monitorSchedulerReady
                             } catch (_: Exception) {
                                 aiMessage = "AI trader control status is unavailable."
                             }
+                            executionMonitorReady = ruleMonitorReady && aiMonitorReady
                         }
                     }
                 )
@@ -385,6 +486,9 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             BotBControlButton("● LIVE", AiGreen, enabled = true) { selectedTab = "SETTINGS" }
                             Text("v2.4 PRO", color = AiGold, fontSize = 9.sp)
                             Text("FOREX · EUR/USD", color = AiMuted, fontSize = 8.sp)
+                            TextButton(onClick = { safeRefresh() }, enabled = apiConnected && !safeRefreshBusy) {
+                                Text(if (safeRefreshBusy) "REFRESHING…" else "SAFE REFRESH", color = if (safeRefreshBusy) AiMuted else AiCyan, fontSize = 8.sp)
+                            }
                         }
                     }
                 }
@@ -483,6 +587,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                             }
                         }
                         Text("Last 5 signed $timeframe candles · Exness read-only feed", color = AiMuted, fontSize = 8.sp)
+                        Text(safeRefreshMessage, color = if (safeRefreshMessage.contains("FAILED") || safeRefreshMessage.contains("PARTIAL")) AiGold else AiMuted, fontSize = 7.sp)
                     }
                 }
                 BotBPanel(Modifier.fillMaxWidth()) {
