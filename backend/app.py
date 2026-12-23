@@ -529,66 +529,43 @@ async def automation_diagnostics(
     if not journal_ready:
         blockers.append("durable_execution_journal_unavailable")
 
-    # Exercise the production transaction-stream startup path in read-only
-    # mode. A successful probe must match the first stream snapshot to a fresh
-    # signed REST snapshot and persist a receipt in the existing Durable Object.
+    # Compose the production runtime once. Its startup performs the required
+    # stream/REST snapshot reconciliation and persists the durable receipt.
+    # Reusing that single startup probe avoids opening a second transaction
+    # socket and issuing a duplicate REST snapshot during diagnostics.
     transaction_reconciliation_ready = False
-    transaction_stream = None
-    if journal_ready and broker_snapshot_ready:
-        try:
-            from exness_api.cloudflare_stream_client import CloudflareExnessStream
-            from backend.broker_reconciliation import DurableSnapshotReconciler
-            from backend.exness_transaction_waiter import connect_reconciled_transaction_stream
-
-            transaction_stream = CloudflareExnessStream(_read_only_client(config))
-            reconcile = DurableSnapshotReconciler(_execution_journal(request))
-            await connect_reconciled_transaction_stream(
-                transaction_stream,
-                _read_only_client(config),
-                reconcile,
-                snapshot_timeout_seconds=10,
-            )
-            transaction_reconciliation_ready = (
-                transaction_stream.ready_for_strategy is True
-                and transaction_stream.reconciliation_required is False
-            )
-        except Exception as exc:
-            transaction_reconciliation_ready = False
-            probe_errors["transaction_reconciliation"] = _safe_probe_error(exc, config)
-        finally:
-            if transaction_stream is not None:
-                try:
-                    await transaction_stream.close()
-                except Exception:
-                    pass
-    if not transaction_reconciliation_ready:
-        blockers.append("durable_transaction_stream_reconciliation_unavailable")
-
-    # Compose the actual production adapters against the existing Durable
-    # Object. The factory is hard-disabled and performs no order mutations.
     execution_runtime_ready = False
-    if journal_ready and transaction_reconciliation_ready:
-        runtime = None
+    runtime = None
+    if journal_ready and broker_snapshot_ready:
         try:
             from backend.demo_runtime import create_demo_execution_coordinator
             runtime = await create_demo_execution_coordinator(
                 config=config, journal=_execution_journal(request), enabled=False,
             )
-            execution_runtime_ready = (
+            stream = runtime.get("stream") if isinstance(runtime, dict) else None
+            transaction_reconciliation_ready = (
                 isinstance(runtime, dict)
                 and runtime.get("source") == "ISAAC_TRUSTED_DEMO_RUNTIME"
+                and getattr(stream, "ready_for_strategy", None) is True
+                and getattr(stream, "reconciliation_required", None) is False
+            )
+            execution_runtime_ready = (
+                transaction_reconciliation_ready
                 and runtime.get("execution_enabled") is False
                 and getattr(runtime.get("coordinator"), "enabled", None) is False
             )
         except Exception as exc:
+            transaction_reconciliation_ready = False
             execution_runtime_ready = False
-            probe_errors["execution_runtime"] = _safe_probe_error(exc, config)
+            probe_errors["transaction_reconciliation"] = _safe_probe_error(exc, config)
         finally:
             if isinstance(runtime, dict) and runtime.get("stream") is not None:
                 try:
                     await runtime["stream"].close()
                 except Exception:
                     pass
+    if not transaction_reconciliation_ready:
+        blockers.append("durable_transaction_stream_reconciliation_unavailable")
     if not execution_runtime_ready:
         blockers.append("trusted_demo_execution_runtime_composition_unavailable")
 
