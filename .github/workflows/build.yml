@@ -251,7 +251,25 @@ jobs:
         run: |
           set -euo pipefail
           echo "Deploying only the existing isaac-ai-trusted-backend Worker."
-          uv run pywrangler deploy --config wrangler.jsonc
+          # pywrangler/Wrangler can otherwise traverse the Android build tree,
+          # Gradle cache and npm tooling from the repository root. Stage only
+          # the Python Worker runtime and its first-party imports so those
+          # development assets cannot enter the production Worker bundle.
+          uv run pywrangler sync --force
+          WORKER_STAGE="$RUNNER_TEMP/isaac-trusted-worker"
+          rm -rf "$WORKER_STAGE"
+          mkdir -p "$WORKER_STAGE"
+          cp -a backend exness_api strategy execution cloudflare_worker python_modules worker.py wrangler.jsonc "$WORKER_STAGE/"
+          test -s "$WORKER_STAGE/worker.py"
+          test -d "$WORKER_STAGE/python_modules"
+          test -d "$WORKER_STAGE/backend"
+          test -d "$WORKER_STAGE/exness_api"
+          echo "Trusted Worker staging directory size:"
+          du -sh "$WORKER_STAGE"
+          echo "Staged runtime directories:"
+          find "$WORKER_STAGE" -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' | sort
+          cd "$WORKER_STAGE"
+          uv run --project "$GITHUB_WORKSPACE" pywrangler deploy --config "$WORKER_STAGE/wrangler.jsonc"
 
       - name: Verify trusted backend identity, DEMO authorization and durable journal
         if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
