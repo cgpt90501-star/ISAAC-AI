@@ -259,7 +259,7 @@ jobs:
           WORKER_STAGE="$RUNNER_TEMP/isaac-trusted-worker"
           rm -rf "$WORKER_STAGE"
           mkdir -p "$WORKER_STAGE"
-          cp -a backend exness_api strategy execution cloudflare_worker python_modules worker.py wrangler.jsonc "$WORKER_STAGE/"
+          cp -a backend exness_api strategy execution cloudflare_worker python_modules worker.py wrangler.jsonc pyproject.toml pylock.toml "$WORKER_STAGE/"
           test -s "$WORKER_STAGE/worker.py"
           test -d "$WORKER_STAGE/python_modules"
           test -d "$WORKER_STAGE/backend"
