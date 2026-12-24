@@ -169,7 +169,7 @@ jobs:
           checks = {
               "execution URL defaults to the same Worker": "DEFAULT_EXECUTION_BASE_URL = DEFAULT_BASE_URL" in client,
               "separate Worker origins are rejected": "require(candidate == root)" in client,
-              "authenticated execution routes use the shared token secret": 'getFrom(root, path, emptyMap(), bearerToken, "ISAAC_DIAGNOSTIC_TOKEN")' in client,
+              "authenticated execution routes use the shared token secret": 'private fun getExecution(path: String): JSONObject =\n        getFrom(root, path, emptyMap(), bearerToken, "ISAAC_DIAGNOSTIC_TOKEN")' in client,
               "app setup names only the single Worker secret": "ISAAC_DIAGNOSTIC_TOKEN" in panel and "ISAAC_BACKEND_BEARER_TOKEN" not in panel,
               "split-origin regression test is present": "rejectsSeparateDiagnosticsAndExecutionWorkerOrigins" in tests,
           }
