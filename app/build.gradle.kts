@@ -67,6 +67,11 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     implementation("androidx.core:core-splashscreen:1.0.1")
+    implementation("androidx.camera:camera-core:1.4.1")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.lifecycle:lifecycle-service:2.8.7")
+    implementation("com.google.mediapipe:tasks-vision:0.10.14")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("androidx.appcompat:appcompat:1.7.0")
@@ -84,3 +89,20 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+
+// Fetch the official MediaPipe Hand Landmarker model into app assets before Android compilation.
+val handLandmarkerModel = layout.projectDirectory.file("src/main/assets/hand_landmarker.task")
+tasks.register("downloadHandLandmarkerModel") {
+    outputs.file(handLandmarkerModel)
+    doLast {
+        val model = handLandmarkerModel.asFile
+        if (!model.exists() || model.length() < 1_000_000L) {
+            model.parentFile.mkdirs()
+            val source = java.net.URL("https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task")
+            source.openStream().use { input -> model.outputStream().use { output -> input.copyTo(output) } }
+        }
+        check(model.exists() && model.length() > 1_000_000L) { "MediaPipe hand_landmarker.task download failed." }
+    }
+}
+tasks.named("preBuild").configure { dependsOn("downloadHandLandmarkerModel") }
