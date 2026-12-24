@@ -21,6 +21,9 @@ class IsaacBackendTokenVault(context: Context) {
 
     @Synchronized
     fun generateAndSaveToken(): String {
+        check(read() == null) {
+            "A trusted backend token is already saved. Use the explicit Save action only when intentionally rotating it."
+        }
         val bytes = ByteArray(32)
         SecureRandom().nextBytes(bytes)
         val token = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)

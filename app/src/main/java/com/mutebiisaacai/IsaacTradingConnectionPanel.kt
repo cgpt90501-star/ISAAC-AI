@@ -73,14 +73,14 @@ internal fun IsaacTradingConnectionPanel(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(enabled = !busy, onClick = {
+            Button(enabled = !busy && !diagnosticVault.hasToken(), onClick = {
                 try {
                     token = diagnosticVault.generateAndSaveToken()
                     status = "New diagnostic token saved. Update ISAAC_DIAGNOSTIC_TOKEN on isaac-exness-diagnostics."
                 } catch (_: Exception) {
                     status = "Diagnostic token generation failed on this device."
                 }
-            }) { Text("GENERATE TOKEN", fontSize = 9.sp) }
+            }) { Text(if (diagnosticVault.hasToken()) "TOKEN ALREADY SAVED" else "GENERATE TOKEN", fontSize = 9.sp) }
             Button(
                 enabled = token.length in 32..512 && !token.any(Char::isWhitespace) && !busy,
                 onClick = {
@@ -102,14 +102,14 @@ internal fun IsaacTradingConnectionPanel(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(enabled = !busy, onClick = {
+            Button(enabled = !busy && !legacyVault.hasToken(), onClick = {
                 try {
                     executionToken = legacyVault.generateAndSaveToken()
                     status = "New trusted token saved. Update ISAAC_BACKEND_BEARER_TOKEN on isaac-ai-trusted-backend."
                 } catch (_: Exception) {
                     status = "Trusted token generation failed on this device."
                 }
-            }) { Text("GENERATE BACKEND TOKEN", fontSize = 8.sp) }
+            }) { Text(if (legacyVault.hasToken()) "BACKEND TOKEN SAVED" else "GENERATE BACKEND TOKEN", fontSize = 8.sp) }
             Button(
                 enabled = executionToken.length in 32..512 && !executionToken.any(Char::isWhitespace) && !busy,
                 onClick = {

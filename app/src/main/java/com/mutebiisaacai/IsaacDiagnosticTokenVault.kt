@@ -19,6 +19,9 @@ class IsaacDiagnosticTokenVault(context: Context) {
 
     @Synchronized
     fun generateAndSaveToken(): String {
+        check(read() == null) {
+            "A diagnostic token is already saved. Use the explicit Save action only when intentionally rotating it."
+        }
         val bytes = ByteArray(32)
         SecureRandom().nextBytes(bytes)
         val token = Base64.encodeToString(

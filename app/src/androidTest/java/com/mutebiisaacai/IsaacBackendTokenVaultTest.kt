@@ -36,6 +36,21 @@ class IsaacBackendTokenVaultTest {
     }
 
     @Test
+    fun generatingAgainCannotSilentlyReplaceAnExistingBackendToken() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vault = IsaacBackendTokenVault(context)
+        vault.clear()
+        val original = "existing-backend-token-".repeat(3)
+        vault.save(original)
+
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            vault.generateAndSaveToken()
+        }
+        assertEquals(original, vault.read())
+        vault.clear()
+    }
+
+    @Test
     fun generatedTokenIsStrongAndPersisted() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vault = IsaacBackendTokenVault(context)
