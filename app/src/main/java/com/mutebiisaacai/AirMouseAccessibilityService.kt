@@ -83,6 +83,12 @@ class AirMouseAccessibilityService : AccessibilityService() {
         pumpStroke()
     }
 
+    private fun releaseStrokeBestEffort(stroke: GestureDescription.StrokeDescription, x: Float, y: Float) {
+        val releasePath = Path().apply { moveTo(x, y); lineTo(x + 0.01f, y + 0.01f) }
+        val release = try { stroke.continueStroke(releasePath, 0L, 80L, false) } catch (_: Exception) { null }
+        if (release != null) dispatchOne(release) {}
+    }
+
     private fun pumpStroke() {
         if (strokeBusy) return
         val previous = activeStroke ?: return
@@ -95,6 +101,9 @@ class AirMouseAccessibilityService : AccessibilityService() {
         val continued = try { previous.continueStroke(path, 0L, 80L, !finish) }
             catch (_: Exception) { null }
         if (continued == null) {
+            // A failed continuation must not silently abandon a held contact.
+            // Make one final best-effort release from the last confirmed endpoint.
+            releaseStrokeBestEffort(previous, strokeX, strokeY)
             activeStroke = null
             strokeEndRequested = false
             pendingStrokePoint = null
@@ -174,6 +183,10 @@ class AirMouseAccessibilityService : AccessibilityService() {
         val a = try { oldA.continueStroke(pa, 0L, 80L, !finish) } catch (_: Exception) { null }
         val b = try { oldB.continueStroke(pb, 0L, 80L, !finish) } catch (_: Exception) { null }
         if (a == null || b == null) {
+            // If only one finger continuation failed, release both contacts independently.
+            // This avoids leaving the other finger logically held after a partial failure.
+            releaseStrokeBestEffort(a ?: oldA, if (a != null) ax else multiAX, if (a != null) ay else multiAY)
+            releaseStrokeBestEffort(b ?: oldB, if (b != null) bx else multiBX, if (b != null) by else multiBY)
             multiA = null; multiB = null; multiEndRequested = false; pendingMulti = null
             return
         }
