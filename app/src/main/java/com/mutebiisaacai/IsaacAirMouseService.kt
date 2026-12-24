@@ -483,7 +483,7 @@ class IsaacAirMouseService : LifecycleService() {
                     state.lastActionAt = now
                 }
                 state.longPressSent = false
-            } else if (handIndex == 0 && (hands.size < 2 || handStates[1]?.pinch != true)) {
+            } else if (shouldUsePrimaryHandGesture(handIndex, hands.size, handStates[1]?.pinch == true)) {
                 // The primary hand remains usable when a second, unpinched hand is visible.
                 // Suppress the single-finger stroke only while the second hand is also pinched. 
                 if (isPinched && !wasPinched) {
