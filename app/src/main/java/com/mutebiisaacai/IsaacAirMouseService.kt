@@ -483,8 +483,10 @@ class IsaacAirMouseService : LifecycleService() {
                     state.lastActionAt = now
                 }
                 state.longPressSent = false
-            } else if (hands.size < 2) {
-                if (isPinched && !wasPinched && handIndex == 0) {
+            } else if (handIndex == 0 && (hands.size < 2 || handStates[1]?.pinch != true)) {
+                // The primary hand remains usable when a second, unpinched hand is visible.
+                // Suppress the single-finger stroke only while the second hand is also pinched. 
+                if (isPinched && !wasPinched) {
                     AirMouseAccessibilityService.beginStroke(state.cursorX, state.cursorY)
                 }
                 if (isPinched && !state.longPressSent && !state.dragStarted &&
@@ -520,7 +522,9 @@ class IsaacAirMouseService : LifecycleService() {
         } else {
             if (multiGestureActive) {
                 AirMouseAccessibilityService.endMultiTouch()
-                if (hands.size < 2 && output.firstOrNull()?.pinched == true) {
+                if (output.firstOrNull()?.pinched == true) {
+                    // If the secondary hand releases first, continue the primary hand's
+                    // held contact as a normal one-finger drag even while both hands remain visible.
                     val first = handStates[0]
                     if (first != null) AirMouseAccessibilityService.beginStroke(first.cursorX, first.cursorY)
                 }
