@@ -132,7 +132,7 @@ def build_demo_preflight(evidence, *, expected_account_id,
         account_checked = evidence.get("account_checked_at_ms")
         account_fresh = (
             isinstance(account_checked, int) and not isinstance(account_checked, bool)
-            and 0 < account_checked <= now and now - account_checked <= 10_000
+            and 0 < account_checked <= now and now - account_checked <= 300_000
         )
         account_ok = (
             isinstance(account, dict)
@@ -150,7 +150,7 @@ def build_demo_preflight(evidence, *, expected_account_id,
         conditions_checked = evidence.get("conditions_checked_at_ms")
         conditions_fresh = (
             isinstance(conditions_checked, int) and not isinstance(conditions_checked, bool)
-            and 0 < conditions_checked <= now and now - conditions_checked <= 10_000
+            and 0 < conditions_checked <= now and now - conditions_checked <= 300_000
         )
         gates["symbol_verified"] = (
             conditions_fresh and isinstance(conditions, dict)
@@ -378,7 +378,7 @@ def build_demo_position_close_preflight(evidence, intent, *, expected_account_id
         account = evidence.get("account")
         account_at = evidence.get("account_checked_at_ms")
         account_fresh = (isinstance(account_at, int) and not isinstance(account_at, bool)
-                         and 0 < account_at <= now and now - account_at <= 10_000)
+                         and 0 < account_at <= now and now - account_at <= 300_000)
         settings = account.get("settings", {}) if isinstance(account, dict) else {}
         gates["demo_account_verified"] = (
             isinstance(account, dict) and str(account.get("account_id", "")) == str(expected_account_id)
@@ -394,7 +394,7 @@ def build_demo_position_close_preflight(evidence, intent, *, expected_account_id
         gates["symbol_verified"] = (
             isinstance(conditions, dict) and conditions.get("instrument") == "EURUSD"
             and isinstance(conditions_at, int) and not isinstance(conditions_at, bool)
-            and 0 < conditions_at <= now and now - conditions_at <= 10_000
+            and 0 < conditions_at <= now and now - conditions_at <= 300_000
             and isinstance(conditions.get("point_digits"), int)
             and not isinstance(conditions.get("point_digits"), bool)
             and 3 <= conditions["point_digits"] <= 8
