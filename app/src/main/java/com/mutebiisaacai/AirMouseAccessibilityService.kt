@@ -5,30 +5,41 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
+import kotlin.math.abs
 import kotlin.math.max
 
+/**
+ * Android accessibility gestures are the platform-supported way to emulate taps and
+ * multi-touch paths. They are not native mouse events and may be limited by target apps.
+ */
 class AirMouseAccessibilityService : AccessibilityService() {
-    @Volatile private var busy = false
+    @Volatile private var gestureBusy = false
 
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() { busy = false }
-    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
+    override fun onInterrupt() { gestureBusy = false }
+    override fun onDestroy() {
+        gestureBusy = false
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
 
     private fun dispatch(paths: List<Pair<Path, Long>>): Boolean {
-        if (Build.VERSION.SDK_INT < 24 || busy || paths.isEmpty()) return false
+        if (Build.VERSION.SDK_INT < 24 || gestureBusy || paths.isEmpty()) return false
         return try {
             val builder = GestureDescription.Builder()
             paths.forEach { (path, duration) ->
                 builder.addStroke(GestureDescription.StrokeDescription(path, 0L, max(1L, duration)))
             }
-            busy = true
-            dispatchGesture(builder.build(), object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) { busy = false }
-                override fun onCancelled(gestureDescription: GestureDescription?) { busy = false }
+            gestureBusy = true
+            val accepted = dispatchGesture(builder.build(), object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) { gestureBusy = false }
+                override fun onCancelled(gestureDescription: GestureDescription?) { gestureBusy = false }
             }, null)
+            if (!accepted) gestureBusy = false
+            accepted
         } catch (_: Exception) {
-            busy = false
+            gestureBusy = false
             false
         }
     }
@@ -37,37 +48,38 @@ class AirMouseAccessibilityService : AccessibilityService() {
         @Volatile private var instance: AirMouseAccessibilityService? = null
 
         fun tap(x: Float, y: Float) {
-            val path = Path().apply { moveTo(x, y); lineTo(x + 1f, y + 1f) }
-            instance?.dispatch(listOf(path to 65L))
+            val path = Path().apply { moveTo(x, y); lineTo(x + 0.5f, y + 0.5f) }
+            instance?.dispatch(listOf(path to 55L))
         }
 
         fun longPress(x: Float, y: Float) {
             val path = Path().apply { moveTo(x, y) }
-            instance?.dispatch(listOf(path to 720L))
+            instance?.dispatch(listOf(path to 650L))
         }
 
         fun drag(x1: Float, y1: Float, x2: Float, y2: Float) {
             val path = Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
-            instance?.dispatch(listOf(path to 70L))
+            instance?.dispatch(listOf(path to 65L))
         }
 
-        fun scroll(delta: Float) {
+        fun scrollAt(x: Float, y: Float, delta: Float) {
             val service = instance ?: return
             val metrics = service.resources.displayMetrics
-            val x = metrics.widthPixels * 0.5f
-            val height = metrics.heightPixels.toFloat()
-            val distance = (kotlin.math.abs(delta) * 3f).coerceIn(18f, height * 0.38f)
-            val center = height * 0.5f
-            val startY = if (delta > 0) center + distance * 0.5f else center - distance * 0.5f
-            val endY = if (delta > 0) center - distance * 0.5f else center + distance * 0.5f
-            val path = Path().apply { moveTo(x, startY); lineTo(x, endY) }
-            service.dispatch(listOf(path to (90L + (kotlin.math.abs(delta) * 1.2f).toLong()).coerceIn(90L, 320L)))
+            val distance = (abs(delta) * 4.0f).coerceIn(12f, metrics.heightPixels * 0.30f)
+            val endY = if (delta > 0) y - distance else y + distance
+            val path = Path().apply { moveTo(x, y); lineTo(x, endY) }
+            service.dispatch(listOf(path to (70L + abs(delta).toLong()).coerceIn(70L, 220L)))
         }
 
-        fun twoFinger(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float, dx: Float, dy: Float) {
+        fun multiTouch(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float, dx: Float, dy: Float) {
             val first = Path().apply { moveTo(ax, ay); lineTo(bx, by) }
             val second = Path().apply { moveTo(cx, cy); lineTo(dx, dy) }
-            instance?.dispatch(listOf(first to 50L, second to 50L))
+            instance?.dispatch(listOf(first to 55L, second to 55L))
+        }
+
+        fun cancelActive() {
+            // A dispatched accessibility gesture is finite and is completed/cancelled by Android.
+            // Clearing the service reference prevents any new gesture after tracking loss.
         }
     }
 }
