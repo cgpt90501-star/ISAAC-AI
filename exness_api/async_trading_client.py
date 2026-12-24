@@ -46,8 +46,17 @@ class AsyncExnessTradingClient:
         self.demo_account_id = demo_account_id
         self.preflight = preflight
         self.transport = transport or read_client._transport
+        self._connection_account: dict | None = None
+        self._connection_conditions: dict | None = None
 
-    async def _assert_demo_account(self, action: str) -> None:
+    async def verify_demo_connection(self) -> dict:
+        """Perform the one-time DEMO/account/instrument preflight for this runtime.
+
+        The verified result is reused by mutations in this client instance. A
+        broker transport/API failure invalidates it; callers must reconnect
+        before another mutation. This deliberately avoids repeating the same
+        account and EURUSD-conditions reads before every order.
+        """
         account_id = self.client.config.account_id
         if (not isinstance(self.demo_account_id, str)
                 or not _ID.fullmatch(self.demo_account_id)
@@ -57,10 +66,49 @@ class AsyncExnessTradingClient:
             )
         try:
             account = await self.client.read_account()
+            settings = account.get("settings") if isinstance(account, dict) else None
+            if (not isinstance(account, dict)
+                    or str(account.get("account_id", "")) != account_id
+                    or account.get("is_demo") is not True
+                    or not isinstance(settings, dict)
+                    or settings.get("trade_mode") != "enabled"
+                    or settings.get("account_status") != "active"):
+                raise AsyncTradingDisabled(
+                    "Broker account identity, DEMO status or trading permission could not be verified."
+                )
+            market = AsyncExnessMarketData(self.client)
+            instruments = await market.read_instruments()
+            if not isinstance(instruments, list) or "EURUSD" not in instruments:
+                raise AsyncTradingDisabled("EURUSD is not enabled on the verified DEMO account.")
+            conditions = await market.read_instrument_conditions("EURUSD")
+            if conditions.get("trade_mode") != "enabled":
+                raise AsyncTradingDisabled("Broker reports EURUSD trading disabled.")
+            self._connection_account = dict(account)
+            self._connection_conditions = dict(conditions)
+            return {"account": dict(account), "instrument_conditions": dict(conditions),
+                    "instrument_verified": True, "account_mode": "DEMO"}
         except Exception:
+            self.invalidate_demo_connection()
+            raise
+
+    def invalidate_demo_connection(self) -> None:
+        """Discard connection-time evidence after any broker/session uncertainty."""
+        self._connection_account = None
+        self._connection_conditions = None
+
+    async def _assert_demo_account(self, action: str) -> None:
+        account_id = self.client.config.account_id
+        if (not isinstance(self.demo_account_id, str)
+                or not _ID.fullmatch(self.demo_account_id)
+                or self.demo_account_id != account_id):
             raise AsyncTradingDisabled(
-                "Broker account state could not be verified; no request was sent."
-            ) from None
+                "No matching operator-confirmed DEMO account binding; no request was sent."
+            )
+        account = self._connection_account
+        if not isinstance(account, dict):
+            raise AsyncTradingDisabled(
+                "DEMO connection has not been verified; reconnect before trading."
+            )
         settings = account.get("settings") if isinstance(account, dict) else None
         if (not isinstance(account, dict)
                 or str(account.get("account_id", "")) != account_id
@@ -156,7 +204,11 @@ class AsyncExnessTradingClient:
                 or not re.fullmatch(r"^[0-9]+(?:\.[0-9]+)?$", deviation)):
             raise ValueError("A non-negative maximum execution deviation in points is mandatory.")
 
-        conditions = await AsyncExnessMarketData(self.client).read_instrument_conditions("EURUSD")
+        conditions = self._connection_conditions
+        if not isinstance(conditions, dict):
+            raise AsyncTradingDisabled(
+                "EURUSD broker conditions were not verified at connection; no order was sent."
+            )
         if conditions.get("trade_mode") != "enabled":
             raise AsyncTradingDisabled("Broker reports EURUSD trading disabled.")
         # Exness documents deviation as a price-tolerance control for instant
@@ -316,7 +368,11 @@ class AsyncExnessTradingClient:
                 raise ValueError("Deviation is invalid.") from None
             if not deviation_value.is_finite() or deviation_value < 0:
                 raise ValueError("Deviation must be finite and non-negative.")
-            conditions = await AsyncExnessMarketData(self.client).read_instrument_conditions("EURUSD")
+            conditions = self._connection_conditions
+            if not isinstance(conditions, dict):
+                raise AsyncTradingDisabled(
+                    "EURUSD broker conditions were not verified at connection; no close was sent."
+                )
             if conditions.get("exec_mode") != "instant":
                 raise AsyncTradingDisabled(
                     "A capped close price requires instant execution; no close request was sent."
