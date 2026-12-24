@@ -259,16 +259,23 @@ class IsaacAirMouseService : LifecycleService() {
                     state.longPressSent = false
                     state.dragStarted = false
                 }
-                if (isPinched && !state.longPressSent && now - state.pinchStartedAt >= LONG_PRESS_MS) {
+                if (isPinched && !state.dragStarted && !state.longPressSent &&
+                    now - state.pinchStartedAt >= LONG_PRESS_MS) {
                     AirMouseAccessibilityService.longPress(state.cursorX, state.cursorY)
                     state.longPressSent = true
                     state.lastActionAt = now
-                } else if (isPinched && state.longPressSent && moved > 1.4f && now - state.lastActionAt >= DRAG_INTERVAL_MS) {
-                    AirMouseAccessibilityService.drag(state.lastCursorX, state.lastCursorY, state.cursorX, state.cursorY)
+                } else if (isPinched && !state.longPressSent && moved > 2.2f &&
+                    now - state.pinchStartedAt >= 80L && now - state.lastActionAt >= DRAG_INTERVAL_MS) {
                     state.dragStarted = true
+                    AirMouseAccessibilityService.drag(state.lastCursorX, state.lastCursorY, state.cursorX, state.cursorY)
+                    state.lastActionAt = now
+                } else if (isPinched && state.dragStarted && moved > 1.2f &&
+                    now - state.lastActionAt >= DRAG_INTERVAL_MS) {
+                    AirMouseAccessibilityService.drag(state.lastCursorX, state.lastCursorY, state.cursorX, state.cursorY)
                     state.lastActionAt = now
                 }
-                if (!isPinched && state.pinch && !state.longPressSent && now - state.pinchStartedAt < LONG_PRESS_MS) {
+                if (!isPinched && state.pinch && !state.longPressSent && !state.dragStarted &&
+                    now - state.pinchStartedAt < LONG_PRESS_MS) {
                     AirMouseAccessibilityService.tap(state.cursorX, state.cursorY)
                 }
                 state.pinch = isPinched
