@@ -445,8 +445,8 @@ class IsaacAirMouseService : LifecycleService() {
                 if ((!freezeForPinch || state.dragStarted) && !scroll && !state.stillLocked && hypot(dx, dy) >= DEADZONE_PX) {
                     val tx = (state.cursorX + dx).coerceIn(2f, screenWidth - 2f)
                     val ty = (state.cursorY + dy).coerceIn(2f, screenHeight - 2f)
-                    state.cursorX = filterPair.first.filter(tx, now)
-                    state.cursorY = filterPair.second.filter(ty, now)
+                    state.cursorX = filterPair.first.filter(tx, now).coerceIn(2f, screenWidth - 2f)
+                    state.cursorY = filterPair.second.filter(ty, now).coerceIn(2f, screenHeight - 2f)
                 }
             }
 
