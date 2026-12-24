@@ -10,13 +10,13 @@ val releaseKeystorePath = System.getenv("MIAI_RELEASE_KEYSTORE_PATH")
 
 android {
     namespace = "com.mutebi.isaacai"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         // Release the verified ISAAC application under its established package ID.
         applicationId = "com.mutebi.isaacai"
-        minSdk = 24
-        targetSdk = 35
+        minSdk = 26
+        targetSdk = 34
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 11
         versionName = "1.4.4-diagnostic"
@@ -69,9 +69,10 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     implementation("androidx.core:core-splashscreen:1.0.1")
-    implementation("androidx.camera:camera-core:1.4.1")
-    implementation("androidx.camera:camera-camera2:1.4.1")
-    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-core:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
     implementation("androidx.lifecycle:lifecycle-service:2.8.7")
     implementation("com.google.mediapipe:tasks-vision:0.10.14")
     implementation("androidx.core:core-ktx:1.15.0")
