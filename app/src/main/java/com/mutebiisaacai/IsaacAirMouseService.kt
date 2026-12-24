@@ -212,9 +212,11 @@ class IsaacAirMouseService : LifecycleService() {
             .setMinHandPresenceConfidence(0.5f)
             .setMinTrackingConfidence(0.5f)
             .setResultListener { result, timestamp ->
-                pendingFrameCleanup.remove(timestamp)?.let { (mpImage, slot) ->
-                    try { mpImage.close() } catch (_: Exception) {}
-                    framePool.offer(slot)
+                val resultTimestamp: Long = timestamp.toLong()
+                val frameResources: Pair<MPImage, FrameSlot>? = pendingFrameCleanup.remove(resultTimestamp)
+                if (frameResources != null) {
+                    try { frameResources.first.close() } catch (_: Exception) {}
+                    framePool.offer(frameResources.second)
                 }
                 onLandmarks(result)
             }
@@ -762,6 +764,7 @@ class IsaacAirMouseService : LifecycleService() {
         private var currentFps = 0f
         private var pinchOn = false
         private var scrollOn = false
+        private var twoPointerOn = false
         private var windowParams: WindowManager.LayoutParams? = null
         private var downRawX = 0f; private var downRawY = 0f
         private var downWindowX = 0; private var downWindowY = 0
@@ -776,7 +779,7 @@ class IsaacAirMouseService : LifecycleService() {
         }
         fun hideForLowFps() { visibility = GONE }
         fun setTracking(points: List<List<Pair<Float, Float>>>, rate: Float, pinch: Boolean, scroll: Boolean, twoPointer: Boolean = false) {
-            hands = points; currentFps = rate; pinchOn = pinch; scrollOn = scroll; postInvalidate()
+            hands = points; currentFps = rate; pinchOn = pinch; scrollOn = scroll; twoPointerOn = twoPointer; postInvalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -818,7 +821,7 @@ class IsaacAirMouseService : LifecycleService() {
                 canvas.restore()
             }
             text.textSize = 9f * density
-            val stateLabel = if (twoPointer) "TWO_POINTER" else if (scrollOn) "SCROLL" else if (pinchOn) "CLICK_DRAG" else "MOVE"
+            val stateLabel = if (twoPointerOn) "TWO_POINTER" else if (scrollOn) "SCROLL" else if (pinchOn) "CLICK_DRAG" else "MOVE"
             canvas.drawText("FPS %.0f  Hands %d  State %s  Pinch %s  Scroll %s".format(currentFps, hands.size, stateLabel, if (pinchOn) "ON" else "OFF", if (scrollOn) "ON" else "OFF"),
                 5f * density, h - 10f * density, text)
         }
