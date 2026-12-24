@@ -125,6 +125,34 @@ class SignedExnessPreflightEvidence:
         from backend.calendar_client import PublicEconomicCalendar
         self.calendar_provider = calendar_provider or PublicEconomicCalendar()
         self.clock_ms = clock_ms or (lambda: time.time_ns() // 1_000_000)
+        self._connection_account = None
+        self._connection_conditions = None
+        self._connection_instruments = None
+
+    async def verify_connection(self):
+        """Verify static DEMO/account/instrument permissions once at connect time."""
+        account = await self.read_client.read_account()
+        settings = account.get("settings") if isinstance(account, dict) else None
+        if (not isinstance(account, dict)
+                or str(account.get("account_id", "")) != self.expected_account_id
+                or account.get("is_demo") is not True
+                or not isinstance(settings, dict)
+                or settings.get("account_status") != "active"
+                or settings.get("trade_mode") != "enabled"):
+            raise ValueError("Exness DEMO identity or trading permissions failed connection verification.")
+        instruments = await cached_instruments(self.market, self.expected_account_id)
+        if not isinstance(instruments, list) or "EURUSD" not in instruments:
+            raise ValueError("EURUSD is not available on the verified DEMO account.")
+        conditions = await cached_instrument_conditions(
+            self.market, self.expected_account_id, "EURUSD",
+        )
+        if conditions.get("trade_mode") != "enabled":
+            raise ValueError("Exness reports EURUSD trading disabled.")
+        self._connection_account = dict(account)
+        self._connection_conditions = dict(conditions)
+        self._connection_instruments = tuple(instruments)
+        return {"account": dict(account), "instrument_conditions": dict(conditions),
+                "instruments": tuple(instruments), "account_mode": "DEMO"}
 
     async def _fresh_quote(self):
         stream = self.stream_factory()
@@ -214,20 +242,16 @@ class SignedExnessPreflightEvidence:
                     or control.get("order_submission_enabled") is not True):
                 raise ValueError("Independent AI trading is not RUNNING; no new DEMO order is authorized.")
         now = self.clock_ms()
-        account = await self.read_client.read_account()
+        # Static identity, permissions and instrument metadata are established
+        # during Connect Everything and reused for this runtime session.
+        account = self._connection_account
+        conditions = self._connection_conditions
+        instruments = self._connection_instruments
+        if (not isinstance(account, dict) or not isinstance(conditions, dict)
+                or not isinstance(instruments, tuple) or "EURUSD" not in instruments):
+            raise ValueError("Connection-time DEMO verification is missing; reconnect before trading.")
         account_at = self.clock_ms()
-        # Broker account and position snapshots below remain fresh for every
-        # execution preflight. Static instrument metadata is shared briefly to
-        # avoid duplicate specification requests from the independent controllers.
-        conditions = await cached_instrument_conditions(
-            self.market, self.expected_account_id, "EURUSD",
-        )
-        conditions_at = self.clock_ms()
-        instruments = await cached_instruments(
-            self.market, self.expected_account_id,
-        )
-        if not isinstance(instruments, list) or "EURUSD" not in instruments:
-            raise ValueError("EURUSD is not present in the signed broker instrument list.")
+        conditions_at = account_at
         snapshot = await self.read_client.read_trading_snapshot()
         snapshot_at = self.clock_ms()
         validate_trading_state_snapshot({
@@ -346,12 +370,14 @@ async def create_demo_execution_coordinator(*, config, journal, enabled=False,
     await connect_reconciled_transaction_stream(
         stream, read_client, reconciler, snapshot_timeout_seconds=10,
     )
+    evidence_provider = SignedExnessPreflightEvidence(
+        read_client=read_client, market_client=market, journal=journal,
+        expected_account_id=config.exness.account_id,
+        clock_ms=clock_ms, calendar_provider=calendar_provider,
+    )
+    await evidence_provider.verify_connection()
     preflight = TrustedDemoPreflight(
-        SignedExnessPreflightEvidence(
-            read_client=read_client, market_client=market, journal=journal,
-            expected_account_id=config.exness.account_id,
-            clock_ms=clock_ms, calendar_provider=calendar_provider,
-        ),
+        evidence_provider,
         expected_account_id=config.exness.account_id,
         risk_ledger=journal, clock_ms=clock_ms,
     )
