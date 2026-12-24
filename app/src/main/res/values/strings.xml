@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">MIAI</string>
     <string name="accessibility_service_description">Allows Isaac AI to read your screen and tap buttons to help you.</string>
+    <string name="air_mouse_accessibility_description">Allows Hand Control - Air Mouse to perform taps, presses, scrolling and multi-finger gestures while you use the camera hand pointer.</string>
 </resources>
