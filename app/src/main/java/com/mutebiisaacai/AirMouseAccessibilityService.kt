@@ -191,6 +191,29 @@ class AirMouseAccessibilityService : AccessibilityService() {
         pumpMulti()
     }
 
+    private fun releaseMultiBestEffort(
+        a: GestureDescription.StrokeDescription,
+        b: GestureDescription.StrokeDescription,
+        ax: Float,
+        ay: Float,
+        bx: Float,
+        by: Float
+    ) {
+        // Both finger releases must be submitted in ONE gesture. Separate
+        // dispatchGesture calls cancel one another on Android.
+        val releaseA = try {
+            a.continueStroke(Path().apply { moveTo(ax, ay); lineTo(ax + 0.01f, ay + 0.01f) }, 0L, 40L, false)
+        } catch (_: Exception) { null }
+        val releaseB = try {
+            b.continueStroke(Path().apply { moveTo(bx, by); lineTo(bx + 0.01f, by + 0.01f) }, 0L, 40L, false)
+        } catch (_: Exception) { null }
+        if (releaseA == null && releaseB == null) return
+        val builder = GestureDescription.Builder()
+        releaseA?.let { builder.addStroke(it) }
+        releaseB?.let { builder.addStroke(it) }
+        try { dispatchGesture(builder.build(), null, null) } catch (_: Exception) {}
+    }
+
     private fun pumpMulti() {
         if (multiBusy) return
         val oldA = multiA ?: return
@@ -209,8 +232,11 @@ class AirMouseAccessibilityService : AccessibilityService() {
         if (a == null || b == null) {
             // If only one finger continuation failed, release both contacts independently.
             // This avoids leaving the other finger logically held after a partial failure.
-            releaseStrokeBestEffort(a ?: oldA, if (a != null) ax else multiAX, if (a != null) ay else multiAY)
-            releaseStrokeBestEffort(b ?: oldB, if (b != null) bx else multiBX, if (b != null) by else multiBY)
+            releaseMultiBestEffort(
+                a ?: oldA, b ?: oldB,
+                if (a != null) ax else multiAX, if (a != null) ay else multiAY,
+                if (b != null) bx else multiBX, if (b != null) by else multiBY
+            )
             multiA = null; multiB = null; multiEndRequested = false; pendingMulti = null
             pumpScroll()
             return
