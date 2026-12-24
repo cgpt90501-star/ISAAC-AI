@@ -52,11 +52,16 @@ class AirMouseAccessibilityService : AccessibilityService() {
         }
 
         fun scroll(delta: Float) {
-            val path = Path().apply {
-                moveTo(540f, if (delta > 0) 780f else 420f)
-                lineTo(540f, if (delta > 0) 420f else 780f)
-            }
-            instance?.dispatch(listOf(path to (100L + (kotlin.math.abs(delta) * 1.5f).toLong()).coerceIn(100L, 360L)))
+            val service = instance ?: return
+            val metrics = service.resources.displayMetrics
+            val x = metrics.widthPixels * 0.5f
+            val height = metrics.heightPixels.toFloat()
+            val distance = (kotlin.math.abs(delta) * 3f).coerceIn(18f, height * 0.38f)
+            val center = height * 0.5f
+            val startY = if (delta > 0) center + distance * 0.5f else center - distance * 0.5f
+            val endY = if (delta > 0) center - distance * 0.5f else center + distance * 0.5f
+            val path = Path().apply { moveTo(x, startY); lineTo(x, endY) }
+            service.dispatch(listOf(path to (90L + (kotlin.math.abs(delta) * 1.2f).toLong()).coerceIn(90L, 320L)))
         }
 
         fun twoFinger(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float, dx: Float, dy: Float) {
