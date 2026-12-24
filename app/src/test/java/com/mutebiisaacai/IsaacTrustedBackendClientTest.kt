@@ -224,9 +224,8 @@ class IsaacTrustedBackendClientTest {
 
 
     @Test
-    fun authenticationFailuresNameTheMatchingWorkerSecretWithoutExposingTokenValues() = runBlocking {
-        val diagnosticToken = "diagnostic-secret-value-".padEnd(43, 'd')
-        val executionToken = "execution-secret-value-".padEnd(43, 'e')
+    fun authenticationFailuresNameTheSharedWorkerSecretWithoutExposingTokenValues() = runBlocking {
+        val sharedToken = "one-shared-worker-secret-value-".padEnd(43, 'd')
         val unauthorizedHttp = OkHttpClient.Builder().addInterceptor { chain ->
             Response.Builder()
                 .request(chain.request())
@@ -238,25 +237,23 @@ class IsaacTrustedBackendClientTest {
         }.build()
         val client = IsaacTrustedBackendClient(
             baseUrl = "https://diagnostics.example/",
-            bearerToken = diagnosticToken,
+            bearerToken = sharedToken,
             executionBaseUrl = "https://trusted.example/",
-            executionBearerToken = executionToken,
             http = unauthorizedHttp
         )
 
         val diagnosticError = runCatching { client.readStatus() }.exceptionOrNull()?.message.orEmpty()
         val trustedError = runCatching { client.readAutomationControl() }.exceptionOrNull()?.message.orEmpty()
 
-        assertTrue(diagnosticError.contains("ISAAC_DIAGNOSTIC_TOKEN"))
-        assertTrue(trustedError.contains("ISAAC_BACKEND_BEARER_TOKEN"))
-        assertFalse(diagnosticError.contains(diagnosticToken))
-        assertFalse(trustedError.contains(executionToken))
+        assertTrue(diagnosticError.contains("ISAAC_APP_BEARER_TOKEN"))
+        assertTrue(trustedError.contains("ISAAC_APP_BEARER_TOKEN"))
+        assertFalse(diagnosticError.contains(sharedToken))
+        assertFalse(trustedError.contains(sharedToken))
     }
 
     @Test
-    fun historyAndTradingSnapshotUseTrustedWorkerAndItsIndependentBearerToken() = runBlocking {
-        val diagnosticToken = "d".repeat(43)
-        val executionToken = "e".repeat(43)
+    fun historyAndTradingSnapshotUseTrustedWorkerAndTheSameSharedBearerToken() = runBlocking {
+        val sharedToken = "shared-app-token".padEnd(43, 's')
         val requests = mutableListOf<Request>()
         val fakeHttp = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
@@ -293,9 +290,8 @@ class IsaacTrustedBackendClientTest {
         }.build()
         val client = IsaacTrustedBackendClient(
             baseUrl = "https://diagnostics.example/",
-            bearerToken = diagnosticToken,
+            bearerToken = sharedToken,
             executionBaseUrl = "https://trusted.example/",
-            executionBearerToken = executionToken,
             http = fakeHttp
         )
 
@@ -307,14 +303,13 @@ class IsaacTrustedBackendClientTest {
         assertEquals("/v1/trading/history", requests[0].url.encodedPath)
         assertEquals("trusted.example", requests[1].url.host)
         assertEquals("/v1/trading/snapshot", requests[1].url.encodedPath)
-        assertTrue(requests.all { it.header("Authorization") == "Bearer $executionToken" })
+        assertTrue(requests.all { it.header("Authorization") == "Bearer $sharedToken" })
     }
 
     @Test
-    fun acceptsIndependentDiagnosticAndTrustedExecutionTokens() {
+    fun acceptsOneSharedDiagnosticAndTrustedWorkerToken() {
         val client = IsaacTrustedBackendClient(
-            bearerToken = "diagnostic-token-".padEnd(40, 'd'),
-            executionBearerToken = "trusted-execution-token-".padEnd(40, 'e')
+            bearerToken = "one-shared-worker-token-".padEnd(40, 's')
         )
         assertEquals(
             "https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
@@ -327,12 +322,9 @@ class IsaacTrustedBackendClientTest {
     }
 
     @Test
-    fun rejectsInvalidTrustedExecutionTokenIndependently() {
+    fun rejectsInvalidSharedWorkerToken() {
         assertThrows(IllegalArgumentException::class.java) {
-            IsaacTrustedBackendClient(
-                bearerToken = "diagnostic-token-".padEnd(40, 'd'),
-                executionBearerToken = "short"
-            )
+            IsaacTrustedBackendClient(bearerToken = "short")
         }
     }
 
