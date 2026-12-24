@@ -134,22 +134,12 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                 val backend = dashboardBackendClient(appContext)
                 automationDiagnostics = backend.readAutomationDiagnostics()
                 diagnosticsLoadError = null
-                try {
-                    val m5Start = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-                        timeZone = TimeZone.getTimeZone("UTC")
-                    }.format(Date(System.currentTimeMillis() - 5 * 5 * 60_000L))
-                    val m5Candles = backend.readCandles("M5", m5Start, count = 5)
-                    if (m5Candles.isNotEmpty()) {
-                        m5FeedStatus = "${m5Candles.size} signed · latest ${m5Candles.last().time}"
-                    } else {
-                        m5FeedStatus = "NOT VERIFIED"
-                        refreshFailures += "M5 candles"
-                    }
-                } catch (_: Exception) {
-                    m5FeedStatus = "NOT VERIFIED"
-                    refreshFailures += "M5 candles"
-                }
-
+                // MT5 is the intended visual chart source. Do not make a
+                // separate Exness M5 candle request during every UI refresh.
+                // The backend's signed quote/account/risk checks remain separate
+                // and mandatory for any eventual DEMO order.
+                m5FeedStatus = "MT5 visual observer not connected"
+                
                 if (currentTrustedExecutionAuthorized) {
                     try {
                         managedPositions = backend.readManagedDemoPositions()
@@ -232,7 +222,9 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         if (apiConnected && (selectedTab == "HOME" || selectedTab == "MARKETS" || selectedTab == "STRATEGY")) {
             while (true) {
                 safeRefresh()
-                delay(30_000)
+                // Full broker diagnostics are expensive and are not a market-data polling loop.
+                // Keep the dashboard refresh deliberately low-frequency.
+                delay(300_000)
             }
         }
     }
