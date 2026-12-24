@@ -68,9 +68,9 @@ class RiskStateRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(journal.risk_args["proposed_volume"],"0.02")
         self.assertEqual(journal.risk_args["risk_percent"],1.0)
 
-    async def test_diagnostics_worker_cannot_write_or_expose_trusted_risk_state(self):
+    async def test_system_connector_requires_demo_execution_gate_for_risk_state(self):
         response,journal=await self._request(enabled=False)
-        self.assertEqual(response.status_code,404)
+        self.assertEqual(response.status_code,403)
         self.assertIsNone(journal.recorded)
         self.assertIsNone(journal.risk_args)
 
