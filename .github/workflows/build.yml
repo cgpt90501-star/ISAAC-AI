@@ -155,6 +155,31 @@ jobs:
       - name: Test trusted backend security configuration
         run: python -m unittest discover -s backend -p "test_*.py"
 
+      - name: Verify Android app uses one System Connector and one shared token
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+
+          client = Path("app/src/main/java/com/mutebiisaacai/IsaacTrustedBackendClient.kt").read_text()
+          panel = Path("app/src/main/java/com/mutebiisaacai/IsaacTradingConnectionPanel.kt").read_text()
+          tests = Path("app/src/test/java/com/mutebiisaacai/IsaacTrustedBackendClientTest.kt").read_text()
+
+          checks = {
+              "execution URL defaults to the same Worker": "DEFAULT_EXECUTION_BASE_URL = DEFAULT_BASE_URL" in client,
+              "separate Worker origins are rejected": "require(candidate == root)" in client,
+              "authenticated execution routes use the shared token secret": 'getFrom(root, path, emptyMap(), bearerToken, "ISAAC_DIAGNOSTIC_TOKEN")' in client,
+              "app setup names only the single Worker secret": "ISAAC_DIAGNOSTIC_TOKEN" in panel and "ISAAC_BACKEND_BEARER_TOKEN" not in panel,
+              "split-origin regression test is present": "rejectsSeparateDiagnosticsAndExecutionWorkerOrigins" in tests,
+          }
+          for label, passed in checks.items():
+              print(("PASS: " if passed else "FAIL: ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Android System Connector topology validation failed.")
+          print("PASS: Android diagnostics and DEMO execution share one Worker and one bearer token.")
+          PY
+
       - name: Run unit tests and Android lint
         shell: bash
         run: |
