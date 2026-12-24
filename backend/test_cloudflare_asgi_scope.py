@@ -29,7 +29,7 @@ def _fake_bindings():
     return {
         "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
         "ISAAC_WORKER_MODE": "READ_ONLY_DEMO_DIAGNOSTICS",
-        "ISAAC_DIAGNOSTIC_TOKEN": TOKEN,
+        "ISAAC_APP_BEARER_TOKEN": TOKEN,
         "EXN_API_KEY": "fake-api-key",
         "EXN_PRIVATE_KEY": private_pem,
         "EXN_ACCOUNT_ID": "123456789",
@@ -118,7 +118,7 @@ class CloudflareAsgiBindingSmokeTests(unittest.TestCase):
 
     def test_health_reports_safe_reason_for_invalid_backend_token(self):
         bindings = _fake_bindings()
-        bindings["ISAAC_DIAGNOSTIC_TOKEN"] = "too-short"
+        bindings["ISAAC_APP_BEARER_TOKEN"] = "too-short"
         response = self.request("GET", "/health", bindings)
         self.assertEqual(response.status_code, 503)
         self.assertEqual(

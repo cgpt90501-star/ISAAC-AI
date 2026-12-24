@@ -78,7 +78,7 @@ internal fun IsaacTradingConnectionPanel(
                     token = diagnosticVault.generateAndSaveToken()
                     status = "One access token saved. Set this same value as ISAAC_APP_BEARER_TOKEN on both Cloudflare Workers."
                 } catch (_: Exception) {
-                    status = "Diagnostic token generation failed on this device."
+                    status = "Worker access token generation failed on this device."
                 }
             }) { Text(if (diagnosticVault.hasToken()) "TOKEN ALREADY SAVED" else "GENERATE TOKEN", fontSize = 9.sp) }
             Button(
@@ -88,7 +88,7 @@ internal fun IsaacTradingConnectionPanel(
                         diagnosticVault.save(token)
                         status = "One access token saved securely on this device."
                     } catch (_: Exception) {
-                        status = "Diagnostic token format invalid or secure storage unavailable."
+                        status = "Worker access token format invalid or secure storage unavailable."
                     }
                 }
             ) { Text("SAVE SECURELY", fontSize = 9.sp) }
@@ -97,7 +97,7 @@ internal fun IsaacTradingConnectionPanel(
             enabled = token.length in 32..512 && !token.any(Char::isWhitespace),
             onClick = {
                 clipboard.setText(AnnotatedString(token))
-                status = "Diagnostic token copied. Treat it like a password."
+                status = "Worker access token copied. Treat it like a password."
             }
         ) { Text("COPY TOKEN", fontSize = 9.sp) }
 
