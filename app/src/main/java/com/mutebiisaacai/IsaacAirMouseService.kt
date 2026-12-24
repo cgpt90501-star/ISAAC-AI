@@ -391,7 +391,13 @@ class IsaacAirMouseService : LifecycleService() {
             val scroll = state.updateScroll(scrollCandidate)
             val pinchCandidate = settled && pinchRatio < (if (state.pinch) PINCH_RELEASE else PINCH_START)
             val isPinched = !scroll && state.updatePinch(pinchCandidate)
-            if (scroll) state.pinch = false
+            if (scroll) {
+                state.pinch = false
+                // Clear stale click votes so leaving scroll mode cannot synthesize a pinch.
+                state.pinchVotes.clear()
+            } else if (isPinched && !wasPinched) {
+                state.scrollVotes.clear()
+            }
             val freezeForPinch = pinchCandidate || isPinched
             anyPinch = anyPinch || isPinched
             anyScroll = anyScroll || scroll
