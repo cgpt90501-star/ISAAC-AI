@@ -1,11 +1,11 @@
 
-name: Build ISAAC APK
+name: System Connector
 
 on:
   push:
-    branches: [ main, connection-test-2026-12-08, second-self-agent-workspace-v2, workspace-polish-2026-12-08, living-room-three-spaces-2026-12-08, isaac-reliable-agent-dev-2026-12-09 ]
+    branches: [ main, isaac-reliable-agent-dev-2026-12-09 ]
   pull_request:
-    branches: [ main, workspace-emulator-validation-2026-12-08 ]
+    branches: [ main, isaac-reliable-agent-dev-2026-12-09 ]
   workflow_dispatch:
 
 concurrency:
@@ -227,116 +227,6 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim
           script: gradle connectedDebugAndroidTest --stacktrace
 
-      - name: Set up trusted Worker deployment runtime
-        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-
-      - name: Set up Node.js for trusted Worker deployment
-        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Set up uv for trusted Worker deployment
-        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: astral-sh/setup-uv@v6
-
-      - name: Install trusted Worker deployment dependencies
-        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        run: |
-          uv sync --all-groups
-          uv run pywrangler sync --force
-          npm install --no-save --no-package-lock wrangler@4.175.0
-
-      - name: Provision server-side Groq API secret on trusted backend only
-        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          GROQ_KEY: ${{ secrets.GROQ_KEY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "Cloudflare API token is missing."; exit 1; }
-          test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || { echo "Cloudflare account ID is missing."; exit 1; }
-          test -n "${GROQ_KEY:-}" || { echo "Server-side Groq API key is missing."; exit 1; }
-          printf '%s' "$GROQ_KEY" | npx wrangler secret put GROQ_KEY --config wrangler.jsonc
-
-      - name: Deploy the existing trusted backend Worker
-        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "Deploying only the existing isaac-ai-trusted-backend Worker."
-          # pywrangler/Wrangler can otherwise traverse the Android build tree,
-          # Gradle cache and npm tooling from the repository root. Stage only
-          # the Python Worker runtime and its first-party imports so those
-          # development assets cannot enter the production Worker bundle.
-          uv run pywrangler sync --force
-          WORKER_STAGE="$RUNNER_TEMP/isaac-trusted-worker"
-          rm -rf "$WORKER_STAGE"
-          mkdir -p "$WORKER_STAGE"
-          cp -a backend exness_api strategy execution cloudflare_worker python_modules worker.py wrangler.jsonc pyproject.toml pylock.toml "$WORKER_STAGE/"
-          test -s "$WORKER_STAGE/worker.py"
-          test -d "$WORKER_STAGE/python_modules"
-          test -d "$WORKER_STAGE/backend"
-          test -d "$WORKER_STAGE/exness_api"
-          echo "Trusted Worker staging directory size:"
-          du -sh "$WORKER_STAGE"
-          echo "Staged runtime directories:"
-          find "$WORKER_STAGE" -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' | sort
-          cd "$WORKER_STAGE"
-          uv run --project "$GITHUB_WORKSPACE" pywrangler deploy --config "$WORKER_STAGE/wrangler.jsonc"
-
-      - name: Verify trusted backend identity, DEMO authorization and durable journal
-        if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        shell: bash
-        run: |
-          set -euo pipefail
-          HEALTH_URL="https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/health"
-          HEALTH_FILE="$RUNNER_TEMP/isaac-trusted-backend-health.json"
-          HEALTH_OK="false"
-          for attempt in $(seq 1 12); do
-            HTTP_STATUS="$(curl --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' -o "$HEALTH_FILE" -w '%{http_code}' "${HEALTH_URL}?verify=${GITHUB_SHA}-${attempt}" || true)"
-            echo "Trusted backend /health attempt $attempt returned HTTP $HTTP_STATUS"
-            if [ "$HTTP_STATUS" = "200" ] && [ -s "$HEALTH_FILE" ]; then
-              if python - "$HEALTH_FILE" <<'PY'
-          import json
-          import sys
-          with open(sys.argv[1], encoding="utf-8") as handle:
-              health = json.load(handle)
-          expected = {
-              "worker": "isaac-ai-trusted-backend",
-              "mode": "TRUSTED_DEMO_EXECUTION",
-              "production_worker_modified": True,
-              "status": "configured",
-              "journal_ready": True,
-              "demo_execution_authorized": True,
-              "health_schema": "demo-auth-v1",
-          }
-          for key, value in expected.items():
-              if health.get(key) != value:
-                  raise SystemExit(f"not active yet: {key}={health.get(key)!r}; expected {value!r}")
-          PY
-              then
-                HEALTH_OK="true"
-                break
-              fi
-            fi
-            sleep 3
-          done
-          if [ "$HEALTH_OK" != "true" ]; then
-            echo "ERROR: trusted backend identity, DEMO-only authorization or durable journal verification failed."
-            if [ -s "$HEALTH_FILE" ]; then cat "$HEALTH_FILE"; fi
-            exit 1
-          fi
-          echo "PASS: trusted backend deployed separately; DEMO authorization and durable journal verified."
-
       - name: Build APK with automatic retries
         run: |
           set -e
@@ -486,7 +376,7 @@ jobs:
           if-no-files-found: error
 
   cloudflare-worker-compatibility:
-    name: Cloudflare Workers Free Runtime Compatibility
+    name: System Connector Cloudflare Runtime and Deployment
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -522,35 +412,22 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          config = json.loads(Path("cloudflare_diagnostic.wrangler.jsonc").read_text())
+          config = json.loads(Path("wrangler.jsonc").read_text())
           assert config.get("name") == "isaac-exness-diagnostics", "Wrong Worker selected."
-          assert config.get("vars", {}).get("ISAAC_DEMO_EXECUTION_ENABLED") != "true", "DEMO order execution must remain disabled during diagnostics deployment."
+          assert config.get("vars", {}).get("ISAAC_DEMO_EXECUTION_ENABLED") == "true", "Unified connector DEMO execution gate must be enabled."
           assert config.get("vars", {}).get("EXN_DISCOVERY_BASE_URL") == "https://api.exness.com", "Unexpected Exness discovery gateway."
           assert config.get("vars", {}).get("ISAAC_WORKER_NAME") == "isaac-exness-diagnostics", "Diagnostics Worker identity is missing."
-          assert config.get("vars", {}).get("ISAAC_WORKER_MODE") == "READ_ONLY_DEMO_DIAGNOSTICS", "Diagnostics Worker mode is not read-only."
+          assert config.get("vars", {}).get("ISAAC_WORKER_MODE") == "SYSTEM_CONNECTOR_DEMO", "Diagnostics Worker mode is not read-only."
           assert config.get("keep_vars") is not True, "Dashboard vars could override the reviewed diagnostics config."
-          print("PASS: the exact deployed Worker config targets isaac-exness-diagnostics with DEMO order execution disabled.")
+          print("PASS: one System Connector Worker is configured with server-gated DEMO execution.")
           PY
-
-      - name: Build isolated Exness diagnostics Worker from repository root without deploying
-        run: |
-          # Use the repository-root Wrangler config for this isolated Worker.
-          # That keeps python_modules/ beside the config and root worker.py,
-          # where the shared backend/ and exness_api/ packages are importable.
-          uv sync --all-groups
-          # Force a fresh Pyodide vendor bundle; do not reuse a stale or empty
-          # python_modules directory from an earlier Worker build.
-          uv run pywrangler sync --force
-          # pywrangler currently requests an unavailable Wrangler release from
-          # npm. Install the known-good Wrangler version locally so npx uses it.
-          npm install --no-save --no-package-lock wrangler@4.175.0
-          uv run pywrangler deploy --config cloudflare_diagnostic.wrangler.jsonc --dry-run
 
       - name: Deploy Exness diagnostics Worker to Cloudflare
         if: github.ref == 'refs/heads/isaac-reliable-agent-dev-2026-12-09' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -562,12 +439,14 @@ jobs:
             echo "ERROR: GitHub Actions secret CLOUDFLARE_ACCOUNT_ID is missing."
             exit 1
           fi
-          echo "Deploying the repository-root cloudflare_diagnostic.wrangler.jsonc to the existing isaac-exness-diagnostics Worker with order execution disabled."
+          echo "Deploying the single System Connector Worker using the root wrangler.jsonc."
           # Rebuild the Python SDK and application dependencies at the same
-          # repository root as cloudflare_diagnostic.wrangler.jsonc.
+          # repository root as wrangler.jsonc.
           uv run pywrangler sync --force
           npm install --no-save --no-package-lock wrangler@4.175.0
-          uv run pywrangler deploy --config cloudflare_diagnostic.wrangler.jsonc
+          test -n "${GROQ_KEY:-}" || { echo "Server-side Groq API key is missing."; exit 1; }
+          printf '%s' "$GROQ_KEY" | npx wrangler secret put GROQ_KEY --config wrangler.jsonc
+          uv run pywrangler deploy --config wrangler.jsonc
 
           # Confirm the public Worker is serving the expected isolated,
           # configured, read-only DEMO diagnostics identity after deployment.
@@ -589,11 +468,11 @@ jobs:
               health = json.load(handle)
           expected = {
               "worker": "isaac-exness-diagnostics",
-              "mode": "READ_ONLY_DEMO_DIAGNOSTICS",
-              "production_worker_modified": False,
+              "mode": "SYSTEM_CONNECTOR_DEMO",
+              "production_worker_modified": True,
               "status": "configured",
               "journal_ready": True,
-              "demo_execution_authorized": False,
+              "demo_execution_authorized": True,
               "health_schema": "demo-auth-v1",
           }
           for key, value in expected.items():
@@ -617,4 +496,4 @@ jobs:
             echo "ERROR: newly deployed Worker did not expose the expected DEMO authorization health state."
             exit 1
           fi
-          echo "PASS: live diagnostics Worker identity and journal are verified; DEMO order execution remains disabled."
+          echo "PASS: single System Connector identity, DEMO authorization and durable journal are verified."

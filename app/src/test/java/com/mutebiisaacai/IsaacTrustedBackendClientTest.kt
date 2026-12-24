@@ -18,7 +18,7 @@ import org.junit.Test
 
 class IsaacTrustedBackendClientTest {
     @Test
-    fun defaultsToTheNewReadOnlyExnessDiagnosticsWorker() {
+    fun defaultsToTheSingleExnessSystemConnector() {
         assertEquals(
             "https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
             IsaacTrustedBackendClient.DEFAULT_BASE_URL
@@ -26,33 +26,33 @@ class IsaacTrustedBackendClientTest {
     }
 
     @Test
-    fun bothWorkerClientsAcceptTheSameSingleBearerToken() {
+    fun bothAndroidClientsUseTheSingleSystemConnectorOrigin() {
         val shared = "one-app-token-for-diagnostics-and-trading-123456"
         val diagnosticClient = IsaacDiagnosticWorkerClient(bearerToken = shared)
         val trustedClient = IsaacTrustedBackendClient(bearerToken = shared)
         assertTrue(IsaacDiagnosticWorkerClient.isValidToken(shared))
         assertEquals("https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
             IsaacTrustedBackendClient.DEFAULT_BASE_URL)
-        assertEquals("https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/",
+        assertEquals("https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
             IsaacTrustedBackendClient.DEFAULT_EXECUTION_BASE_URL)
     }
 
     @Test
-    fun routesTradingMutationsToTheExistingTrustedBackendWorker() {
-        assertEquals("https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/",
+    fun routesDiagnosticsAndTradingMutationsToTheSameSystemConnector() {
+        assertEquals("https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
             IsaacTrustedBackendClient.DEFAULT_EXECUTION_BASE_URL)
         assertEquals("https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
             IsaacTrustedBackendClient.DEFAULT_BASE_URL)
     }
 
     @Test
-    fun trustedWorkerHealthRequiresTrustedIdentityDemoAuthorizationAndJournal() {
+    fun systemConnectorHealthRequiresUnifiedIdentityDemoAuthorizationAndJournal() {
         val good = JSONObject(
-            """{"worker":"isaac-ai-trusted-backend","mode":"TRUSTED_DEMO_EXECUTION","production_worker_modified":true,"status":"configured","journal_ready":true,"demo_execution_authorized":true,"health_schema":"demo-auth-v1"}"""
+            """{"worker":"isaac-exness-diagnostics","mode":"SYSTEM_CONNECTOR_DEMO","production_worker_modified":true,"status":"configured","journal_ready":true,"demo_execution_authorized":true,"health_schema":"demo-auth-v1"}"""
         )
         assertTrue(IsaacTrustedBackendClient.isVerifiedTrustedHealth(good))
         assertTrue(!IsaacTrustedBackendClient.isVerifiedTrustedHealth(
-            JSONObject(good.toString()).put("worker", "isaac-exness-diagnostics")
+            JSONObject(good.toString()).put("worker", "not-the-system-connector")
         ))
         assertTrue(!IsaacTrustedBackendClient.isVerifiedTrustedHealth(
             JSONObject(good.toString()).put("demo_execution_authorized", false)
@@ -316,7 +316,7 @@ class IsaacTrustedBackendClientTest {
             IsaacTrustedBackendClient.DEFAULT_BASE_URL
         )
         assertEquals(
-            "https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/",
+            "https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
             IsaacTrustedBackendClient.DEFAULT_EXECUTION_BASE_URL
         )
     }

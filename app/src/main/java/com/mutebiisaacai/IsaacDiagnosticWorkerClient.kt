@@ -27,7 +27,7 @@ private fun createDiagnosticHttpClient(): OkHttpClient =
 /**
  * Client for the isolated ISAAC Exness Diagnostic Worker.
  * It performs GET requests only: /health and authenticated /diagnose.
- * It has no trading, order, candle, or production-backend methods.
+ * It verifies the unified System Connector and performs authenticated read-only diagnostics.
  */
 class IsaacDiagnosticWorkerClient(
     baseUrl: String = DEFAULT_BASE_URL,
@@ -42,7 +42,7 @@ class IsaacDiagnosticWorkerClient(
         WorkerHealth(
             reachable = true,
             identityVerified = valid,
-            message = if (valid) "Correct diagnostic Worker is reachable. Production Worker is separate."
+            message = if (valid) "The single ISAAC System Connector is reachable and DEMO-gated."
             else "A server responded, but its identity or safety mode did not match."
         )
     }
@@ -63,16 +63,16 @@ class IsaacDiagnosticWorkerClient(
         http.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException(
-                    if (response.code == 401) "Worker rejected the access token (HTTP 401). Check ISAAC_DIAGNOSTIC_TOKEN on the diagnostics Worker."
-                    else "Diagnostic Worker request failed (HTTP ${response.code})."
+                    if (response.code == 401) "System Connector rejected the access token (HTTP 401). Check ISAAC_DIAGNOSTIC_TOKEN on isaac-exness-diagnostics."
+                    else "System Connector request failed (HTTP ${response.code})."
                 )
             }
             val body = response.body?.string()
-                ?: throw IOException("Diagnostic Worker returned an empty response.")
+                ?: throw IOException("System Connector returned an empty response.")
             return try {
                 JSONObject(body)
             } catch (_: Exception) {
-                throw IOException("Diagnostic Worker returned an invalid JSON response.")
+                throw IOException("System Connector returned an invalid JSON response.")
             }
         }
     }
@@ -102,11 +102,11 @@ class IsaacDiagnosticWorkerClient(
 
         internal fun isVerifiedDiagnosticsHealth(json: JSONObject): Boolean =
             json.optString("worker") == EXPECTED_WORKER &&
-                json.optString("mode") == "READ_ONLY_DEMO_DIAGNOSTICS" &&
-                json.optBoolean("production_worker_modified", true).not() &&
+                json.optString("mode") == "SYSTEM_CONNECTOR_DEMO" &&
+                json.optBoolean("production_worker_modified", false) &&
                 json.optString("status") == "configured" &&
                 json.optBoolean("journal_ready", false) &&
-                json.optBoolean("demo_execution_authorized", true).not() &&
+                json.optBoolean("demo_execution_authorized", false) &&
                 json.optString("health_schema") == "demo-auth-v1"
 
         internal fun isVerifiedDemoReport(report: JSONObject): Boolean {

@@ -56,10 +56,8 @@ class BackendConfig:
         env = os.environ if environ is None else environ
         worker_name = env.get("ISAAC_WORKER_NAME", "").strip().lower()
         worker_mode = env.get("ISAAC_WORKER_MODE", "").strip().upper()
-        if worker_name == "isaac-exness-diagnostics" and worker_mode == "READ_ONLY_DEMO_DIAGNOSTICS":
+        if worker_name == "isaac-exness-diagnostics" and worker_mode == "SYSTEM_CONNECTOR_DEMO":
             token = env.get("ISAAC_DIAGNOSTIC_TOKEN", "").strip()
-        elif worker_name == "isaac-ai-trusted-backend" and worker_mode == "TRUSTED_DEMO_EXECUTION":
-            token = env.get("ISAAC_BACKEND_BEARER_TOKEN", "").strip()
         else:
             raise ValueError("Backend Worker identity or safety mode is not authorized.")
         if len(token) < 32:

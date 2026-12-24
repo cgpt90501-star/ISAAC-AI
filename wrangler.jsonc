@@ -1,41 +1,23 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "isaac-ai-trusted-backend",
+  "name": "isaac-exness-diagnostics",
   "main": "worker.py",
-  "compatibility_date": "2026-12-12",
+  "compatibility_date": "2026-12-17",
   "compatibility_flags": [
     "python_workers",
     "python_process_pth_files"
   ],
   "workers_dev": true,
-  "keep_vars": true,
-  "vars": {
-    "EXN_DISCOVERY_BASE_URL": "https://api.exness.com",
-    "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
-    "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
-    "ISAAC_DEMO_EXECUTION_ENABLED": "true"
-  },
-  "python_modules": {
-    "exclude": [
-      "**/*.pyc",
-      "**/__pycache__",
-      "**/node_modules/**",
-      "node_modules/**",
-      "**/.gradle/**",
-      ".gradle/**",
-      "app/**",
-      "**/build/**",
-      "release-assets/**",
-      "feature-pack-stage/**",
-      "**/*.apk",
-      "**/*.aab",
-      "**/*.class",
-      "**/*.jar"
-    ]
-  },
+  "keep_vars": false,
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
+  },
+  "vars": {
+    "EXN_DISCOVERY_BASE_URL": "https://api.exness.com",
+    "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
+    "ISAAC_WORKER_MODE": "SYSTEM_CONNECTOR_DEMO",
+    "ISAAC_DEMO_EXECUTION_ENABLED": "true"
   },
   "durable_objects": {
     "bindings": [

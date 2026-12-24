@@ -109,8 +109,8 @@ class BackendApiBoundaryTests(unittest.TestCase):
             SimpleNamespace(ISAAC_WORKER_MODE="READ_ONLY_DEMO_DIAGNOSTICS")
         ))
         self.assertFalse(_is_read_only_diagnostics_worker({
-            "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
-            "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+            "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
+            "ISAAC_WORKER_MODE": "SYSTEM_CONNECTOR_DEMO",
         }))
         self.assertTrue(_is_read_only_diagnostics_worker({}))
         self.assertTrue(_is_read_only_diagnostics_worker(None))
@@ -127,12 +127,13 @@ class BackendApiBoundaryTests(unittest.TestCase):
         }))
         self.assertTrue(_demo_execution_authorized({
             "ISAAC_DEMO_EXECUTION_ENABLED": "true",
-            "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
-            "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+            "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
+            "ISAAC_WORKER_MODE": "SYSTEM_CONNECTOR_DEMO",
         }))
         self.assertFalse(_demo_execution_authorized({
             "ISAAC_DEMO_EXECUTION_ENABLED": "false",
-            "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+            "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
+            "ISAAC_WORKER_MODE": "SYSTEM_CONNECTOR_DEMO",
         }))
 
     def test_free_calendar_is_default_without_paid_secrets(self):

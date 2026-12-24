@@ -41,19 +41,19 @@ class IsaacDiagnosticWorkerClientTest {
     }
 
     @Test
-    fun diagnosticsHealthRequiresCorrectReadOnlyIdentityAndReadyJournal() {
+    fun systemConnectorHealthRequiresUnifiedIdentityAndDemoAuthorization() {
         val good = JSONObject(
-            """{"worker":"isaac-exness-diagnostics","mode":"READ_ONLY_DEMO_DIAGNOSTICS","production_worker_modified":false,"status":"configured","journal_ready":true,"demo_execution_authorized":false,"health_schema":"demo-auth-v1"}"""
+            """{"worker":"isaac-exness-diagnostics","mode":"SYSTEM_CONNECTOR_DEMO","production_worker_modified":true,"status":"configured","journal_ready":true,"demo_execution_authorized":true,"health_schema":"demo-auth-v1"}"""
         )
         assertTrue(IsaacDiagnosticWorkerClient.isVerifiedDiagnosticsHealth(good))
         assertFalse(IsaacDiagnosticWorkerClient.isVerifiedDiagnosticsHealth(
             JSONObject(good.toString()).put("journal_ready", false)
         ))
         assertFalse(IsaacDiagnosticWorkerClient.isVerifiedDiagnosticsHealth(
-            JSONObject(good.toString()).put("demo_execution_authorized", true)
+            JSONObject(good.toString()).put("demo_execution_authorized", false)
         ))
         assertFalse(IsaacDiagnosticWorkerClient.isVerifiedDiagnosticsHealth(
-            JSONObject(good.toString()).put("worker", "isaac-ai-trusted-backend")
+            JSONObject(good.toString()).put("worker", "not-the-system-connector")
         ))
     }
 

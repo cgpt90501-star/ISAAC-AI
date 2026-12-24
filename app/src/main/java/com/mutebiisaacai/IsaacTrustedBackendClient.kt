@@ -551,7 +551,7 @@ class IsaacTrustedBackendClient(
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val message = if (response.code == 401) {
-                    "Trusted Worker rejected authentication (HTTP 401). Check ISAAC_BACKEND_BEARER_TOKEN on isaac-ai-trusted-backend; no action was accepted."
+                    "System Connector rejected authentication (HTTP 401). Check ISAAC_DIAGNOSTIC_TOKEN on isaac-exness-diagnostics; no action was accepted."
                 } else {
                     "ISAAC DEMO request was blocked (HTTP ${response.code}); no success is assumed."
                 }
@@ -632,8 +632,8 @@ class IsaacTrustedBackendClient(
 
     companion object {
         internal fun isVerifiedTrustedHealth(json: JSONObject): Boolean =
-            json.optString("worker") == "isaac-ai-trusted-backend" &&
-                json.optString("mode") == "TRUSTED_DEMO_EXECUTION" &&
+            json.optString("worker") == "isaac-exness-diagnostics" &&
+                json.optString("mode") == "SYSTEM_CONNECTOR_DEMO" &&
                 json.optBoolean("production_worker_modified", false) &&
                 json.optString("status") == "configured" &&
                 json.optBoolean("journal_ready", false) &&
@@ -641,9 +641,8 @@ class IsaacTrustedBackendClient(
                 json.optString("health_schema") == "demo-auth-v1"
 
         const val DEFAULT_BASE_URL = "https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/"
-        // Order submission and persistent automation controls stay on the original
-        // trusted backend. The diagnostics Worker remains read-only and separate.
-        const val DEFAULT_EXECUTION_BASE_URL = "https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/"
+        // Diagnostics and DEMO execution share one System Connector Worker.
+        const val DEFAULT_EXECUTION_BASE_URL = DEFAULT_BASE_URL
         val ALLOWED_TIMEFRAMES = setOf("M5", "M15", "H1", "H4")
 
         internal fun requireSecureBackendUrl(value: String): HttpUrl {

@@ -123,8 +123,6 @@ internal fun IsaacTradingConnectionPanel(
                         val tradingClient = IsaacTrustedBackendClient(
                             bearerToken = savedToken
                         )
-                        val trustedHealth = tradingClient.checkTrustedWorkerHealth()
-                        check(trustedHealth.identityVerified) { trustedHealth.message }
                         val report = tradingClient.readConnectionBundle()
                         val trustedControl = tradingClient.readAutomationControl()
                         val aiControl = tradingClient.readAiTradingControl()
@@ -132,7 +130,7 @@ internal fun IsaacTradingConnectionPanel(
                         onTrustedMonitorReady(positionMonitorReady)
                         val managedPositions = tradingClient.readManagedDemoPositions()
                         val managedArray = managedPositions.optJSONArray("positions")
-                            ?: throw IllegalStateException("Trusted backend position journal is unavailable.")
+                            ?: throw IllegalStateException("System Connector position journal is unavailable.")
                         check(managedPositions.optInt("count", -1) == managedArray.length()) {
                             "Trusted backend position journal count did not reconcile."
                         }
@@ -162,7 +160,7 @@ internal fun IsaacTradingConnectionPanel(
                         val identityVerified = report.optBoolean("demo_account_identity_verified", false)
                         val accountTradingEnabled = report.optBoolean("account_trading_enabled", false)
                         executionAuthorization = if (trustedControl.demoExecutionAuthorized) {
-                            "Trusted backend DEMO execution authorization: ENABLED"
+                            "System Connector DEMO execution authorization: ENABLED"
                         } else {
                             "Trusted backend DEMO execution authorization: NOT ACTIVE"
                         }

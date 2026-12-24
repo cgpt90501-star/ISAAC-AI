@@ -109,15 +109,19 @@ def _is_read_only_diagnostics_worker(env) -> bool:
         get_value = lambda name, default="": getattr(env, name, default)
     worker_name = str(get_value("ISAAC_WORKER_NAME", "")).strip().lower()
     worker_mode = str(get_value("ISAAC_WORKER_MODE", "")).strip().upper()
-    return worker_name != "isaac-ai-trusted-backend" or worker_mode != "TRUSTED_DEMO_EXECUTION"
+    return not (
+        worker_name == "isaac-exness-diagnostics"
+        and worker_mode == "SYSTEM_CONNECTOR_DEMO"
+    )
 
 
 def _demo_execution_authorized(env) -> bool:
-    """Keep the diagnostics Worker permanently read-only, even if a flag is added."""
+    """Authorize execution only on the explicitly named DEMO system connector."""
     return (
         isinstance(env, dict)
+        and env.get("ISAAC_WORKER_NAME") == "isaac-exness-diagnostics"
+        and env.get("ISAAC_WORKER_MODE") == "SYSTEM_CONNECTOR_DEMO"
         and env.get("ISAAC_DEMO_EXECUTION_ENABLED") == "true"
-        and not _is_read_only_diagnostics_worker(env)
     )
 
 
@@ -310,7 +314,7 @@ async def health(request: Request):
         "service": "ISAAC-AI",
         "worker": worker_name,
         "mode": worker_mode,
-        "production_worker_modified": worker_mode == "TRUSTED_DEMO_EXECUTION",
+        "production_worker_modified": worker_mode == "SYSTEM_CONNECTOR_DEMO",
         "status": "configured" if config else "not_configured",
         "journal_ready": journal_ready,
         "demo_execution_authorized": demo_execution_authorized,
