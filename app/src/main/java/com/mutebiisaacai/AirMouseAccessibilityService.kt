@@ -54,7 +54,7 @@ class AirMouseAccessibilityService : AccessibilityService() {
     }
 
     private fun beginStrokeOnMain(x: Float, y: Float) {
-        if (multiA != null || multiB != null) {
+        if (multiA != null || multiB != null || multiBusy) {
             endMultiOnMain()
             main.postDelayed({ beginStrokeOnMain(x, y) }, 100L)
             return
@@ -127,7 +127,7 @@ class AirMouseAccessibilityService : AccessibilityService() {
     }
 
     private fun beginMultiOnMain(ax: Float, ay: Float, bx: Float, by: Float) {
-        if (activeStroke != null) {
+        if (activeStroke != null || strokeBusy) {
             endStrokeOnMain()
             main.postDelayed({ beginMultiOnMain(ax, ay, bx, by) }, 50L)
             return
@@ -216,7 +216,7 @@ class AirMouseAccessibilityService : AccessibilityService() {
         fun scrollAt(x: Float, y: Float, delta: Float) {
             val service = instance ?: return
             service.main.post {
-                if (service.multiA != null || service.activeStroke != null) return@post
+                if (service.multiA != null || service.multiBusy || service.activeStroke != null || service.strokeBusy) return@post
                 val metrics = service.resources.displayMetrics
                 val distance = (abs(delta) * 2.2f).coerceIn(8f, metrics.heightPixels * 0.22f)
                 val endY = if (delta > 0) y - distance else y + distance
