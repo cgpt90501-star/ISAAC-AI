@@ -6,6 +6,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.ComponentName
+import android.Manifest
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -75,7 +81,16 @@ class IsaacAirMouseService : LifecycleService() {
         running = true
         analysisExecutor = Executors.newSingleThreadExecutor()
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
+        if (!checkPrerequisites()) {
+            running = false
+            stopSelf()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
+        } else {
+            startForeground(NOTIFICATION_ID, buildNotification())
+        }
         val metrics = resources.displayMetrics
         screenWidth = metrics.widthPixels.toFloat()
         screenHeight = metrics.heightPixels.toFloat()
@@ -102,7 +117,7 @@ class IsaacAirMouseService : LifecycleService() {
         pendingFrameCleanup.clear()
         landmarker = null
         try { analysisExecutor.shutdownNow() } catch (_: Exception) {}
-        try { pointerOverlay?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
+        try { pointerOverlay?.remove() } catch (_: Exception) {}
         try { debugOverlay?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
         pointerOverlay = null
         debugOverlay = null
@@ -112,6 +127,34 @@ class IsaacAirMouseService : LifecycleService() {
     }
 
     override fun onBind(intent: Intent): IBinder? = super.onBind(intent)
+
+    private fun checkPrerequisites(): Boolean {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Allow Camera permission for Hand Control.", Toast.LENGTH_LONG).show()
+            openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            return false
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Allow display over other apps for the Air Mouse pointer.", Toast.LENGTH_LONG).show()
+            openSettings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return false
+        }
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        val component = ComponentName(this, AirMouseAccessibilityService::class.java).flattenToString()
+        if (!enabled.contains(component, ignoreCase = true)) {
+            Toast.makeText(this, "Enable ISAAC Air Mouse Accessibility to use clicks and scrolling.", Toast.LENGTH_LONG).show()
+            openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            return false
+        }
+        return true
+    }
+
+    private fun openSettings(intent: Intent) {
+        try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } catch (_: Exception) {}
+    }
 
     private fun createLandmarker() {
         val gpu = try {
@@ -356,16 +399,9 @@ class IsaacAirMouseService : LifecycleService() {
     private fun showOverlays(): Boolean {
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                    else WindowManager.LayoutParams.TYPE_PHONE
-        val cursor = PointerOverlay(this)
-        val cursorParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-            type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
         return try {
-            windowManager?.addView(cursor, cursorParams)
+            val wm = windowManager ?: return false
+            val cursor = PointerOverlay(this, wm, dp(36), type)
             pointerOverlay = cursor
             val debug = DebugOverlay(this)
             val debugParams = WindowManager.LayoutParams(
@@ -381,7 +417,7 @@ class IsaacAirMouseService : LifecycleService() {
             debugOverlay = debug
             true
         } catch (_: Exception) {
-            try { pointerOverlay?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
+            try { pointerOverlay?.remove() } catch (_: Exception) {}
             false
         }
     }
@@ -428,44 +464,84 @@ class IsaacAirMouseService : LifecycleService() {
         var lastMultiX = Float.NaN; var lastMultiY = Float.NaN
     }
 
-    private class PointerOverlay(context: Context) : View(context) {
+    private class PointerOverlay(
+        private val context: Context,
+        private val wm: WindowManager,
+        private val sizePx: Int,
+        private val windowType: Int
+    ) {
+        private val glyphs = ArrayList<PointerGlyph>()
+        fun update(value: List<PointerState>) {
+            while (glyphs.size > value.size) {
+                val glyph = glyphs.removeAt(glyphs.lastIndex)
+                try { wm.removeView(glyph) } catch (_: Exception) {}
+            }
+            value.forEachIndexed { index, pointer ->
+                val glyph = if (index < glyphs.size) glyphs[index] else {
+                    PointerGlyph(context).also { view ->
+                        val params = WindowManager.LayoutParams(
+                            sizePx, sizePx, windowType,
+                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                            PixelFormat.TRANSLUCENT
+                        ).apply {
+                            gravity = Gravity.TOP or Gravity.START
+                            alpha = 0.8f
+                        }
+                        try { wm.addView(view, params); glyphs.add(view) }
+                        catch (_: Exception) { return@forEachIndexed }
+                    }
+                }
+                val params = glyph.layoutParams as? WindowManager.LayoutParams ?: return@forEachIndexed
+                params.x = pointer.x.toInt().coerceAtLeast(0)
+                params.y = pointer.y.toInt().coerceAtLeast(0)
+                glyph.pointer = pointer
+                try { wm.updateViewLayout(glyph, params) } catch (_: Exception) {}
+                glyph.invalidate()
+            }
+        }
+        fun remove() {
+            glyphs.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
+            glyphs.clear()
+        }
+    }
+
+    private class PointerGlyph(context: Context) : View(context) {
         private val density = resources.displayMetrics.density
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        @Volatile private var pointers: List<PointerState> = emptyList()
-        fun update(value: List<PointerState>) { pointers = value.toList(); postInvalidateOnAnimation() }
-
+        @Volatile var pointer: PointerState? = null
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            pointers.forEach { p ->
-                canvas.save()
-                canvas.rotate(p.angle, p.x, p.y)
-                val path = Path().apply {
-                    moveTo(p.x, p.y)
-                    lineTo(p.x, p.y + 22f * density)
-                    lineTo(p.x + 5f * density, p.y + 17f * density)
-                    lineTo(p.x + 10f * density, p.y + 27f * density)
-                    lineTo(p.x + 14f * density, p.y + 25f * density)
-                    lineTo(p.x + 9f * density, p.y + 14f * density)
-                    lineTo(p.x + 19f * density, p.y + 14f * density)
-                    close()
-                }
-                paint.style = Paint.Style.FILL
-                paint.color = if (p.pinched) Color.rgb(255, 205, 95) else Color.WHITE
-                paint.setShadowLayer(2.5f * density, 1f * density, 2f * density, 0x99000000.toInt())
-                canvas.drawPath(path, paint)
-                paint.clearShadowLayer()
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 1.35f * density
-                paint.color = Color.BLACK
-                canvas.drawPath(path, paint)
-                paint.style = Paint.Style.FILL
-                if (p.scrolling) {
-                    paint.color = Color.rgb(255, 205, 95)
-                    paint.textSize = 18f * density
-                    canvas.drawText("↕", p.x + 22f * density, p.y + 5f * density, paint)
-                }
-                canvas.restore()
+            val p = pointer ?: return
+            canvas.save()
+            canvas.rotate(p.angle, 0f, 0f)
+            val path = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(0f, 27f * density)
+                lineTo(6f * density, 21f * density)
+                lineTo(12f * density, 30f * density)
+                lineTo(16f * density, 27f * density)
+                lineTo(10f * density, 18f * density)
+                lineTo(26f * density, 18f * density)
+                close()
             }
+            paint.style = Paint.Style.FILL
+            paint.color = if (p.pinched) Color.rgb(255, 205, 95) else Color.WHITE
+            paint.setShadowLayer(2.5f * density, 1f * density, 2f * density, 0x99000000.toInt())
+            canvas.drawPath(path, paint)
+            paint.clearShadowLayer()
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.35f * density
+            paint.color = Color.BLACK
+            canvas.drawPath(path, paint)
+            paint.style = Paint.Style.FILL
+            if (p.scrolling) {
+                paint.color = Color.rgb(255, 205, 95)
+                paint.textSize = 18f * density
+                canvas.drawText("↕", 20f * density, 10f * density, paint)
+            }
+            canvas.restore()
         }
     }
 
