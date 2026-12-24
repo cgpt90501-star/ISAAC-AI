@@ -32,6 +32,13 @@ class AirMouseAccessibilityService : AccessibilityService() {
     private var multiEndRequested = false
     private var pendingMulti: FloatArray? = null
 
+    // Scroll gestures are serialized and coalesced; dispatchGesture cancels an
+    // in-flight gesture if another one is submitted too early.
+    private var scrollBusy = false
+    private var pendingScrollDelta = 0f
+    private var pendingScrollX = 0f
+    private var pendingScrollY = 0f
+
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() { endStrokeOnMain(); endMultiOnMain() }
@@ -54,6 +61,11 @@ class AirMouseAccessibilityService : AccessibilityService() {
     }
 
     private fun beginStrokeOnMain(x: Float, y: Float) {
+        if (scrollBusy || pendingScrollDelta != 0f) {
+            pumpScroll()
+            main.postDelayed({ beginStrokeOnMain(x, y) }, 90L)
+            return
+        }
         if (multiA != null || multiB != null || multiBusy) {
             endMultiOnMain()
             main.postDelayed({ beginStrokeOnMain(x, y) }, 100L)
@@ -107,6 +119,7 @@ class AirMouseAccessibilityService : AccessibilityService() {
             activeStroke = null
             strokeEndRequested = false
             pendingStrokePoint = null
+            pumpScroll()
             return
         }
         activeStroke = if (finish) null else continued
@@ -120,6 +133,7 @@ class AirMouseAccessibilityService : AccessibilityService() {
             if (activeStroke == null) {
                 strokeEndRequested = false
                 pendingStrokePoint = null
+                pumpScroll()
             } else pumpStroke()
         }
     }
@@ -136,6 +150,11 @@ class AirMouseAccessibilityService : AccessibilityService() {
     }
 
     private fun beginMultiOnMain(ax: Float, ay: Float, bx: Float, by: Float) {
+        if (scrollBusy || pendingScrollDelta != 0f) {
+            pumpScroll()
+            main.postDelayed({ beginMultiOnMain(ax, ay, bx, by) }, 90L)
+            return
+        }
         if (activeStroke != null || strokeBusy) {
             endStrokeOnMain()
             main.postDelayed({ beginMultiOnMain(ax, ay, bx, by) }, 50L)
@@ -188,6 +207,7 @@ class AirMouseAccessibilityService : AccessibilityService() {
             releaseStrokeBestEffort(a ?: oldA, if (a != null) ax else multiAX, if (a != null) ay else multiAY)
             releaseStrokeBestEffort(b ?: oldB, if (b != null) bx else multiBX, if (b != null) by else multiBY)
             multiA = null; multiB = null; multiEndRequested = false; pendingMulti = null
+            pumpScroll()
             return
         }
         multiA = if (finish) null else a
@@ -200,7 +220,42 @@ class AirMouseAccessibilityService : AccessibilityService() {
             multiBusy = false
             if (multiA == null || multiB == null) {
                 multiA = null; multiB = null; pendingMulti = null; multiEndRequested = false
+                pumpScroll()
             } else pumpMulti()
+        }
+    }
+
+    private fun enqueueScrollOnMain(x: Float, y: Float, delta: Float) {
+        if (!delta.isFinite() || delta == 0f) return
+        pendingScrollX = x
+        pendingScrollY = y
+        val maxPending = resources.displayMetrics.heightPixels * 0.8f
+        pendingScrollDelta = (pendingScrollDelta + delta).coerceIn(-maxPending, maxPending)
+        pumpScroll()
+    }
+
+    private fun pumpScroll() {
+        if (scrollBusy || activeStroke != null || strokeBusy ||
+            multiA != null || multiB != null || multiBusy) return
+        val delta = pendingScrollDelta
+        if (abs(delta) < 0.5f) {
+            pendingScrollDelta = 0f
+            return
+        }
+        pendingScrollDelta = 0f
+        val x = pendingScrollX
+        val y = pendingScrollY
+        val metrics = resources.displayMetrics
+        val distance = (abs(delta) * 2.2f).coerceIn(8f, metrics.heightPixels * 0.22f)
+        val endY = if (delta > 0) y - distance else y + distance
+        val path = Path().apply { moveTo(x, y); lineTo(x, endY) }
+        val stroke = GestureDescription.StrokeDescription(
+            path, 0L, (65L + abs(delta).toLong()).coerceIn(65L, 180L)
+        )
+        scrollBusy = true
+        dispatchOne(stroke) {
+            scrollBusy = false
+            pumpScroll()
         }
     }
 
@@ -228,16 +283,7 @@ class AirMouseAccessibilityService : AccessibilityService() {
         }
         fun scrollAt(x: Float, y: Float, delta: Float) {
             val service = instance ?: return
-            service.main.post {
-                if (service.multiA != null || service.multiBusy || service.activeStroke != null || service.strokeBusy) return@post
-                val metrics = service.resources.displayMetrics
-                val distance = (abs(delta) * 2.2f).coerceIn(8f, metrics.heightPixels * 0.22f)
-                val endY = if (delta > 0) y - distance else y + distance
-                val path = Path().apply { moveTo(x, y); lineTo(x, endY) }
-                val stroke = GestureDescription.StrokeDescription(path, 0L,
-                    (65L + abs(delta).toLong()).coerceIn(65L, 180L))
-                service.dispatchOne(stroke) {}
-            }
+            service.main.post { service.enqueueScrollOnMain(x, y, delta) }
         }
         fun beginMultiTouch(ax: Float, ay: Float, bx: Float, by: Float) {
             val service = instance ?: return
