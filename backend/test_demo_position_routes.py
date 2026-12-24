@@ -32,7 +32,7 @@ class DemoPositionRouteTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=transport,base_url="https://isaac.test") as client:
             with (
                 patch.object(backend_module,"_require_config",return_value=SimpleNamespace()),
-                patch.object(backend_module,"_request_environment",return_value={"ISAAC_DEMO_EXECUTION_ENABLED":"true","ISAAC_WORKER_NAME":"isaac-ai-trusted-backend","ISAAC_WORKER_MODE":"TRUSTED_DEMO_EXECUTION"}),
+                patch.object(backend_module,"_request_environment",return_value={"ISAAC_DEMO_EXECUTION_ENABLED":"true","ISAAC_WORKER_NAME":"isaac-exness-diagnostics","ISAAC_WORKER_MODE":"SYSTEM_CONNECTOR_DEMO"}),
                 patch.object(backend_module,"_execution_journal",return_value=journal),
                 patch.object(backend_module,"_journal_ready",return_value=True),
                 patch("backend.demo_runtime.create_demo_execution_coordinator",runtime_factory),

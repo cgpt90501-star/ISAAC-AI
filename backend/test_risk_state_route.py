@@ -44,8 +44,8 @@ class RiskStateRouteTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(backend_module,"_require_config",return_value=config),
                 patch.object(backend_module,"_request_environment",return_value={
                     "ISAAC_DEMO_EXECUTION_ENABLED":"true" if enabled else "false",
-                    "ISAAC_WORKER_NAME":"isaac-ai-trusted-backend" if enabled else "isaac-exness-diagnostics",
-                    "ISAAC_WORKER_MODE":"TRUSTED_DEMO_EXECUTION" if enabled else "READ_ONLY_DEMO_DIAGNOSTICS"}),
+                    "ISAAC_WORKER_NAME":"isaac-exness-diagnostics" if enabled else "isaac-exness-diagnostics",
+                    "ISAAC_WORKER_MODE":"SYSTEM_CONNECTOR_DEMO" if enabled else "SYSTEM_CONNECTOR_DEMO"}),
                 patch.object(backend_module,"_execution_journal",return_value=journal),
                 patch.object(backend_module,"_journal_ready",return_value=True),
                 patch.object(backend_module,"_read_only_client",return_value=_ReadOnlyClient()),

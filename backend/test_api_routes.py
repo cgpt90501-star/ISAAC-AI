@@ -84,8 +84,8 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
             ) as client:
                 return await client.request(method, path, **kwargs)
         with patch.object(backend_module, "_request_environment", return_value={
-            "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
-            "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+            "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
+            "ISAAC_WORKER_MODE": "SYSTEM_CONNECTOR_DEMO",
             "ISAAC_DEMO_EXECUTION_ENABLED": "true",
         }):
             return asyncio.run(scenario())
@@ -174,8 +174,8 @@ class BackendReadOnlyRouteTests(unittest.TestCase):
         with (
             patch.object(backend_module, "_load_config", return_value=self.config),
             patch.object(backend_module, "_request_environment", return_value={
-                "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
-                "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
+                "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
+                "ISAAC_WORKER_MODE": "SYSTEM_CONNECTOR_DEMO",
                 "ISAAC_DEMO_EXECUTION_ENABLED": "true",
             }),
             patch.object(backend_module, "_execution_journal", return_value=journal),

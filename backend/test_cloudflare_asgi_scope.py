@@ -28,7 +28,7 @@ def _fake_bindings():
     ).decode("ascii")
     return {
         "ISAAC_WORKER_NAME": "isaac-exness-diagnostics",
-        "ISAAC_WORKER_MODE": "READ_ONLY_DEMO_DIAGNOSTICS",
+        "ISAAC_WORKER_MODE": "SYSTEM_CONNECTOR_DEMO",
         "ISAAC_DIAGNOSTIC_TOKEN": TOKEN,
         "EXN_API_KEY": "fake-api-key",
         "EXN_PRIVATE_KEY": private_pem,
