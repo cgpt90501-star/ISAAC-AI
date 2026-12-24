@@ -437,10 +437,17 @@ class IsaacAirMouseService : LifecycleService() {
                     state.stillWindowY = ny
                     state.stillWindowFrames = 0
                 }
-                // Keep the requested 2.5x baseline, adding only a restrained gain for fast sweeps.
-                val dynamicGain = (SENSITIVITY + (handSpeed * 0.55f).coerceIn(0f, 0.85f))
-                val dx = rawDx * screenWidth * dynamicGain
-                val dy = rawDy * screenHeight * dynamicGain
+                // Keep the requested 2.5x baseline, add velocity acceleration, and
+                // increase gain only when moving toward a nearby edge so corners are reachable.
+                val dynamicGain = SENSITIVITY + (handSpeed * 0.55f).coerceIn(0f, 0.85f)
+                val edgeBandX = screenWidth * EDGE_ACCELERATION_BAND
+                val edgeBandY = screenHeight * EDGE_ACCELERATION_BAND
+                val distanceToXEdge = if (rawDx >= 0f) screenWidth - state.cursorX else state.cursorX
+                val distanceToYEdge = if (rawDy >= 0f) screenHeight - state.cursorY else state.cursorY
+                val edgeGainX = if (distanceToXEdge < edgeBandX) 1f + (1f - distanceToXEdge / edgeBandX).coerceIn(0f, 1f) * EDGE_ACCELERATION_MAX else 1f
+                val edgeGainY = if (distanceToYEdge < edgeBandY) 1f + (1f - distanceToYEdge / edgeBandY).coerceIn(0f, 1f) * EDGE_ACCELERATION_MAX else 1f
+                val dx = rawDx * screenWidth * dynamicGain * edgeGainX
+                val dy = rawDy * screenHeight * dynamicGain * edgeGainY
                 state.anchorX = nx
                 state.anchorY = ny
                 state.lastSampleAt = now
@@ -865,6 +872,8 @@ class IsaacAirMouseService : LifecycleService() {
         private const val NOTIFICATION_ID = 7102
         private const val MODEL_ASSET = "hand_landmarker.task"
         private const val SENSITIVITY = 2.5f
+        private const val EDGE_ACCELERATION_BAND = 0.14f
+        private const val EDGE_ACCELERATION_MAX = 0.45f
         private const val PINCH_START = 0.42f
         private const val PINCH_RELEASE = 0.62f
         private const val SCROLL_START = 0.40f
