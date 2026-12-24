@@ -245,8 +245,8 @@ class IsaacTrustedBackendClientTest {
         val diagnosticError = runCatching { client.readStatus() }.exceptionOrNull()?.message.orEmpty()
         val trustedError = runCatching { client.readAutomationControl() }.exceptionOrNull()?.message.orEmpty()
 
-        assertTrue(diagnosticError.contains("ISAAC_APP_BEARER_TOKEN"))
-        assertTrue(trustedError.contains("ISAAC_APP_BEARER_TOKEN"))
+        assertTrue(diagnosticError.contains("ISAAC_DIAGNOSTIC_TOKEN"))
+        assertTrue(trustedError.contains("ISAAC_BACKEND_BEARER_TOKEN"))
         assertFalse(diagnosticError.contains(sharedToken))
         assertFalse(trustedError.contains(sharedToken))
     }

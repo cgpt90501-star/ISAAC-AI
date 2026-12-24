@@ -54,7 +54,7 @@ class BackendApiBoundaryTests(unittest.TestCase):
 
     def test_cloudflare_request_environment_copies_only_known_binding_names(self):
         bindings = SimpleNamespace(
-            ISAAC_APP_BEARER_TOKEN="test-token",
+            ISAAC_BACKEND_BEARER_TOKEN="test-token",
             EXN_API_KEY="test-api-key",
             EXN_PRIVATE_KEY="never-print-this",
             EXN_ACCOUNT_ID="123456",
@@ -85,8 +85,7 @@ class BackendApiBoundaryTests(unittest.TestCase):
         self.assertEqual(values["ECONOMIC_CALENDAR_SOURCE"], "trusted-calendar")
         self.assertEqual(values["GROQ_KEY"], "server-side-ai-provider-secret")
         self.assertNotIn("UNRELATED_SECRET", values)
-        self.assertNotIn("ISAAC_DIAGNOSTIC_TOKEN", values)
-        self.assertNotIn("ISAAC_BACKEND_BEARER_TOKEN", values)
+        self.assertEqual(values["ISAAC_BACKEND_BEARER_TOKEN"], "test-token")
 
     def test_diagnostics_worker_exposes_only_the_explicit_read_only_paths(self):
         allowed = {

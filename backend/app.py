@@ -52,7 +52,7 @@ _SECRET_NAMES = (
     "EXN_DEMO_ACCOUNT_ID",
     "EXN_DISCOVERY_BASE_URL",
 )
-_AUTH_TOKEN_NAMES = ("ISAAC_APP_BEARER_TOKEN",)
+_AUTH_TOKEN_NAMES = ("ISAAC_DIAGNOSTIC_TOKEN", "ISAAC_BACKEND_BEARER_TOKEN")
 
 _CALENDAR_NAMES = ("ECONOMIC_CALENDAR_URL", "ECONOMIC_CALENDAR_TOKEN", "ECONOMIC_CALENDAR_SOURCE")
 _RUNTIME_NAMES = ("ISAAC_DEMO_EXECUTION_ENABLED", "ISAAC_WORKER_NAME", "ISAAC_WORKER_MODE")
@@ -162,7 +162,7 @@ def _configuration_issue(request: Request) -> str:
         return "cloudflare_environment_unavailable"
     missing = [name for name in _SECRET_NAMES if not env.get(name)]
     if not any(env.get(name) for name in _AUTH_TOKEN_NAMES):
-        missing.append("ISAAC_APP_BEARER_TOKEN")
+        missing.append("ISAAC_DIAGNOSTIC_TOKEN_or_ISAAC_BACKEND_BEARER_TOKEN")
     if missing:
         return "missing_required_bindings:" + ",".join(missing)
     try:

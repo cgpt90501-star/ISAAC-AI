@@ -63,7 +63,7 @@ class IsaacDiagnosticWorkerClient(
         http.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException(
-                    if (response.code == 401) "Worker rejected the access token (HTTP 401). Check ISAAC_APP_BEARER_TOKEN on the diagnostics Worker."
+                    if (response.code == 401) "Worker rejected the access token (HTTP 401). Check ISAAC_DIAGNOSTIC_TOKEN on the diagnostics Worker."
                     else "Diagnostic Worker request failed (HTTP ${response.code})."
                 )
             }

@@ -56,14 +56,12 @@ class BackendConfig:
         env = os.environ if environ is None else environ
         worker_name = env.get("ISAAC_WORKER_NAME", "").strip().lower()
         worker_mode = env.get("ISAAC_WORKER_MODE", "").strip().upper()
-        if not (
-            (worker_name == "isaac-exness-diagnostics" and worker_mode == "READ_ONLY_DEMO_DIAGNOSTICS")
-            or (worker_name == "isaac-ai-trusted-backend" and worker_mode == "TRUSTED_DEMO_EXECUTION")
-        ):
+        if worker_name == "isaac-exness-diagnostics" and worker_mode == "READ_ONLY_DEMO_DIAGNOSTICS":
+            token = env.get("ISAAC_DIAGNOSTIC_TOKEN", "").strip()
+        elif worker_name == "isaac-ai-trusted-backend" and worker_mode == "TRUSTED_DEMO_EXECUTION":
+            token = env.get("ISAAC_BACKEND_BEARER_TOKEN", "").strip()
+        else:
             raise ValueError("Backend Worker identity or safety mode is not authorized.")
-        # Both isolated Workers accept the same app-generated bearer value;
-        # authorization and capabilities remain constrained by each Worker mode.
-        token = env.get("ISAAC_APP_BEARER_TOKEN", "").strip()
         if len(token) < 32:
             raise ValueError("Backend bearer token is missing or too short.")
         if len(token) > 512 or any(ch.isspace() for ch in token):

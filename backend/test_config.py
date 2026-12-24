@@ -15,7 +15,7 @@ def _environment():
         serialization.NoEncryption(),
     ).decode("ascii")
     return {
-        "ISAAC_APP_BEARER_TOKEN": "test-token-that-is-long-enough-123456",
+        "ISAAC_BACKEND_BEARER_TOKEN": "test-token-that-is-long-enough-123456",
         "ISAAC_WORKER_NAME": "isaac-ai-trusted-backend",
         "ISAAC_WORKER_MODE": "TRUSTED_DEMO_EXECUTION",
         "EXN_API_KEY": "test-api-key",
@@ -33,27 +33,21 @@ class BackendConfigTests(unittest.TestCase):
         self.assertEqual(config.exness.account_id, "123456789")
         self.assertEqual(config.exness.discovery_base_url, "https://mainapi.exness.com")
 
-    def test_both_worker_roles_accept_the_same_single_app_token(self):
+    def test_both_worker_roles_accept_one_generated_token_in_their_existing_secret_name(self):
         shared = "one-shared-app-token-for-both-workers-123456"
-        for name, mode in (
-            ("isaac-exness-diagnostics", "READ_ONLY_DEMO_DIAGNOSTICS"),
-            ("isaac-ai-trusted-backend", "TRUSTED_DEMO_EXECUTION"),
-        ):
+        cases = (
+            ("isaac-exness-diagnostics", "READ_ONLY_DEMO_DIAGNOSTICS", "ISAAC_DIAGNOSTIC_TOKEN"),
+            ("isaac-ai-trusted-backend", "TRUSTED_DEMO_EXECUTION", "ISAAC_BACKEND_BEARER_TOKEN"),
+        )
+        for name, mode, secret_name in cases:
             with self.subTest(worker=name):
                 env = _environment()
+                env.pop("ISAAC_BACKEND_BEARER_TOKEN", None)
                 env["ISAAC_WORKER_NAME"] = name
                 env["ISAAC_WORKER_MODE"] = mode
-                env["ISAAC_APP_BEARER_TOKEN"] = shared
+                env[secret_name] = shared
                 config = BackendConfig.from_environment(env)
                 self.assertEqual(config.api_token, shared)
-
-    def test_rejects_legacy_per_worker_tokens_without_shared_token(self):
-        env = _environment()
-        env.pop("ISAAC_APP_BEARER_TOKEN")
-        env["ISAAC_DIAGNOSTIC_TOKEN"] = "old-diagnostic-token-that-is-long-123"
-        env["ISAAC_BACKEND_BEARER_TOKEN"] = "old-backend-token-that-is-long-enough-123"
-        with self.assertRaises(ValueError):
-            BackendConfig.from_environment(env)
 
     def test_rejects_unknown_or_mismatched_worker_identity(self):
         env = _environment()
@@ -88,7 +82,7 @@ class BackendConfigTests(unittest.TestCase):
 
     def test_rejects_missing_or_short_backend_token(self):
         env = _environment()
-        env["ISAAC_APP_BEARER_TOKEN"] = "short"
+        env["ISAAC_BACKEND_BEARER_TOKEN"] = "short"
         with self.assertRaises(ValueError):
             BackendConfig.from_environment(env)
 

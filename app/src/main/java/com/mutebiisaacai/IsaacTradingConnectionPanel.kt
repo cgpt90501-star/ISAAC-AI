@@ -60,7 +60,7 @@ internal fun IsaacTradingConnectionPanel(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("CONNECTION & SECURITY", color = ConnectionCyan, fontSize = 12.sp)
         Text(
-            "Generate one access token and use the same value for ISAAC_APP_BEARER_TOKEN on both Cloudflare Workers. Diagnostics stays read-only; trusted execution stays DEMO-only. Never enter your Exness private signing key here.",
+            "Generate one access token. Use that same value in the existing ISAAC_DIAGNOSTIC_TOKEN secret on the diagnostics Worker and ISAAC_BACKEND_BEARER_TOKEN secret on the trusted Worker. Diagnostics stays read-only; trusted execution stays DEMO-only. Never enter your Exness private signing key here.",
             color = ConnectionMuted, fontSize = 9.sp
         )
         OutlinedTextField(
@@ -76,7 +76,7 @@ internal fun IsaacTradingConnectionPanel(
             Button(enabled = !busy && !diagnosticVault.hasToken(), onClick = {
                 try {
                     token = diagnosticVault.generateAndSaveToken()
-                    status = "One access token saved. Set this same value as ISAAC_APP_BEARER_TOKEN on both Cloudflare Workers."
+                    status = "One access token saved. Use this same value in the existing secret on each Worker."
                 } catch (_: Exception) {
                     status = "Worker access token generation failed on this device."
                 }
