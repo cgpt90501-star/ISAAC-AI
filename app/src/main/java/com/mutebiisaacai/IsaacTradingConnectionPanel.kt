@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -70,6 +71,7 @@ internal fun IsaacTradingConnectionPanel(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("ISAAC Exness diagnostic token") },
             singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -99,6 +101,7 @@ internal fun IsaacTradingConnectionPanel(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Trusted DEMO execution token") },
             singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

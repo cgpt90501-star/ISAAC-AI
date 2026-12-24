@@ -1,6 +1,7 @@
 package com.mutebi.isaacai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import kotlinx.coroutines.runBlocking
@@ -208,6 +209,37 @@ class IsaacTrustedBackendClientTest {
         }
     }
 
+
+
+    @Test
+    fun authenticationFailuresNameTheMatchingWorkerSecretWithoutExposingTokenValues() = runBlocking {
+        val diagnosticToken = "diagnostic-secret-value-".padEnd(43, 'd')
+        val executionToken = "execution-secret-value-".padEnd(43, 'e')
+        val unauthorizedHttp = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(401)
+                .message("Unauthorized")
+                .body("unauthorized".toResponseBody("text/plain".toMediaType()))
+                .build()
+        }.build()
+        val client = IsaacTrustedBackendClient(
+            baseUrl = "https://diagnostics.example/",
+            bearerToken = diagnosticToken,
+            executionBaseUrl = "https://trusted.example/",
+            executionBearerToken = executionToken,
+            http = unauthorizedHttp
+        )
+
+        val diagnosticError = runCatching { client.readStatus() }.exceptionOrNull()?.message.orEmpty()
+        val trustedError = runCatching { client.readAutomationControl() }.exceptionOrNull()?.message.orEmpty()
+
+        assertTrue(diagnosticError.contains("ISAAC_DIAGNOSTIC_TOKEN"))
+        assertTrue(trustedError.contains("ISAAC_BACKEND_BEARER_TOKEN"))
+        assertFalse(diagnosticError.contains(diagnosticToken))
+        assertFalse(trustedError.contains(executionToken))
+    }
 
     @Test
     fun historyAndTradingSnapshotUseTrustedWorkerAndItsIndependentBearerToken() = runBlocking {

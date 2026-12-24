@@ -329,7 +329,8 @@ class IsaacTrustedBackendClient(
                 executionRoot,
                 "v1/risk/state",
                 mapOf("proposed_volume" to proposedVolume),
-                executionBearerToken
+                executionBearerToken,
+                "ISAAC_BACKEND_BEARER_TOKEN"
             )
         )
     }
@@ -553,7 +554,12 @@ class IsaacTrustedBackendClient(
             .build()
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IOException("ISAAC DEMO request was blocked (HTTP ${response.code}); no success is assumed.")
+                val message = if (response.code == 401) {
+                    "Trusted Worker rejected authentication (HTTP 401). Check ISAAC_BACKEND_BEARER_TOKEN on isaac-ai-trusted-backend; no action was accepted."
+                } else {
+                    "ISAAC DEMO request was blocked (HTTP ${response.code}); no success is assumed."
+                }
+                throw IOException(message)
             }
             val body = response.body?.string()
                 ?: throw IOException("ISAAC backend returned an empty response.")
@@ -586,16 +592,17 @@ class IsaacTrustedBackendClient(
     }
 
     private fun get(path: String, query: Map<String, String> = emptyMap()): JSONObject =
-        getFrom(root, path, query, bearerToken)
+        getFrom(root, path, query, bearerToken, "ISAAC_DIAGNOSTIC_TOKEN")
 
     private fun getExecution(path: String): JSONObject =
-        getFrom(executionRoot, path, emptyMap(), executionBearerToken)
+        getFrom(executionRoot, path, emptyMap(), executionBearerToken, "ISAAC_BACKEND_BEARER_TOKEN")
 
     private fun getFrom(
         base: HttpUrl,
         path: String,
         query: Map<String, String>,
-        requestToken: String
+        requestToken: String,
+        secretName: String
     ): JSONObject {
         val builder = base.newBuilder()
             .addPathSegments(path)
@@ -609,8 +616,13 @@ class IsaacTrustedBackendClient(
 
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                // Do not forward response bodies: upstream details may be sensitive.
-                throw IOException("ISAAC backend request failed (HTTP ${response.code}).")
+                // Do not forward response bodies or bearer values: upstream details may be sensitive.
+                val message = if (response.code == 401) {
+                    "Worker rejected authentication (HTTP 401). Check $secretName on the matching ISAAC Worker."
+                } else {
+                    "ISAAC backend request failed (HTTP ${response.code})."
+                }
+                throw IOException(message)
             }
             val body = response.body?.string()
                 ?: throw IOException("ISAAC backend returned an empty response.")
