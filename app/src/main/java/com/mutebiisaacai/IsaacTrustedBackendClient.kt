@@ -595,7 +595,7 @@ class IsaacTrustedBackendClient(
         getFrom(root, path, query, bearerToken, "ISAAC_DIAGNOSTIC_TOKEN")
 
     private fun getExecution(path: String): JSONObject =
-        getFrom(executionRoot, path, emptyMap(), bearerToken, "ISAAC_BACKEND_BEARER_TOKEN")
+        getFrom(root, path, emptyMap(), bearerToken, "ISAAC_DIAGNOSTIC_TOKEN")
 
     private fun getFrom(
         base: HttpUrl,
