@@ -383,6 +383,7 @@ async def automation_diagnostics(
     blockers = []
     probe_errors = {}
     candles = {}
+    exness_rate_limited = False
 
     try:
         account = await cached_account(_read_only_client(config), config.exness.account_id)
@@ -405,6 +406,10 @@ async def automation_diagnostics(
     except Exception as exc:
         account_verified = False
         probe_errors["demo_account"] = _safe_probe_error(exc, config)
+        exness_rate_limited = (
+            getattr(exc, "http_status", None) == 429
+            or type(exc).__name__ == "ExnessRateLimitCooldown"
+        )
     if not account_verified:
         blockers.append("broker_demo_account_not_verified")
 
@@ -420,6 +425,10 @@ async def automation_diagnostics(
     except Exception as exc:
         broker_snapshot_ready = False
         probe_errors["broker_snapshot"] = _safe_probe_error(exc, config)
+        exness_rate_limited = exness_rate_limited or (
+            getattr(exc, "http_status", None) == 429
+            or type(exc).__name__ == "ExnessRateLimitCooldown"
+        )
     if not broker_snapshot_ready:
         blockers.append("fresh_valid_broker_snapshot_unavailable")
 
@@ -438,6 +447,10 @@ async def automation_diagnostics(
     except Exception as exc:
         instrument_ready = False
         probe_errors["eurusd_instrument"] = _safe_probe_error(exc, config)
+        exness_rate_limited = exness_rate_limited or (
+            getattr(exc, "http_status", None) == 429
+            or type(exc).__name__ == "ExnessRateLimitCooldown"
+        )
     if not instrument_ready:
         blockers.append("eurusd_market_conditions_not_verified")
 
@@ -463,6 +476,10 @@ async def automation_diagnostics(
     except Exception as exc:
         signed_tick_ready = False
         probe_errors["signed_market_tick"] = _safe_probe_error(exc, config)
+        exness_rate_limited = exness_rate_limited or (
+            getattr(exc, "http_status", None) == 429
+            or type(exc).__name__ == "ExnessRateLimitCooldown"
+        )
     if not signed_tick_ready:
         blockers.append("fresh_signed_eurusd_tick_unavailable")
 
@@ -543,7 +560,7 @@ async def automation_diagnostics(
     transaction_reconciliation_ready = False
     execution_runtime_ready = False
     runtime = None
-    if journal_ready and broker_snapshot_ready:
+    if journal_ready and broker_snapshot_ready and not exness_rate_limited:
         try:
             from backend.demo_runtime import create_demo_execution_coordinator
             runtime = await create_demo_execution_coordinator(
@@ -571,6 +588,8 @@ async def automation_diagnostics(
                     await runtime["stream"].close()
                 except Exception:
                     pass
+    if exness_rate_limited:
+        blockers.append("exness_auth_rate_limit_cooldown")
     if not transaction_reconciliation_ready:
         blockers.append("durable_transaction_stream_reconciliation_unavailable")
     if not execution_runtime_ready:

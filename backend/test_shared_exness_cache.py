@@ -5,6 +5,7 @@ from backend.shared_exness_cache import (
     cached_read, clear_shared_exness_cache,
     read_instruments, read_instrument_conditions,
 )
+from exness_api.read_only_client import ExnessApiError
 
 
 class SharedExnessCacheTests(unittest.TestCase):
@@ -90,6 +91,32 @@ class SharedExnessCacheTests(unittest.TestCase):
             self.assertEqual(market.instrument_calls, 1)
             self.assertEqual(conditions_a, conditions_b)
             self.assertEqual(market.condition_calls, 1)
+
+        asyncio.run(scenario())
+
+    def test_retry_after_is_honored_and_success_does_not_clear_account_cooldown(self):
+        async def scenario():
+            calls = 0
+
+            async def limited():
+                nonlocal calls
+                calls += 1
+                raise ExnessApiError(
+                    "rate limited", http_status=429, broker_code=1003,
+                    retry_after_seconds=60,
+                )
+
+            with self.assertRaises(ExnessApiError):
+                await cached_read(("snapshot", "demo-retry"), 1.0, limited)
+
+            # A successful different endpoint must not clear the same account's cooldown.
+            async def unrelated_success():
+                return {"ok": True}
+
+            # The cooldown is checked before the loader, even for a different endpoint.
+            with self.assertRaises(RuntimeError):
+                await cached_read(("candles", "demo-retry", "EURUSD"), 1.0, unrelated_success)
+            self.assertEqual(calls, 1)
 
         asyncio.run(scenario())
 

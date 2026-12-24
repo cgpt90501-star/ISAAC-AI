@@ -26,12 +26,18 @@ class ExnessApiError(RuntimeError):
     """Sanitized API/transport failure with safe upstream diagnostic metadata."""
 
     def __init__(self, message: str, *, http_status: int | None = None,
-                 broker_code: int | None = None):
+                 broker_code: int | None = None,
+                 retry_after_seconds: int | None = None):
         super().__init__(message)
         self.http_status = http_status
         self.broker_code = (
             broker_code if isinstance(broker_code, int)
             and not isinstance(broker_code, bool) else None
+        )
+        self.retry_after_seconds = (
+            retry_after_seconds if isinstance(retry_after_seconds, int)
+            and not isinstance(retry_after_seconds, bool)
+            and 0 <= retry_after_seconds <= 86400 else None
         )
 
     def diagnostic_suffix(self) -> str:

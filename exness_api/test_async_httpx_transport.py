@@ -9,9 +9,10 @@ from exness_api.read_only_client import ExnessApiError
 
 
 class _FakeResponse:
-    def __init__(self, status_code, content=b'{"ok":true}'):
+    def __init__(self, status_code, content=b'{"ok":true}', headers=None):
         self.status_code = status_code
         self.content = content
+        self.headers = headers or {}
 
 
 class _FakeAsyncClient:
@@ -62,7 +63,7 @@ class AsyncHttpxTransportTests(unittest.TestCase):
     def test_non_2xx_status_is_sanitized(self):
         async def scenario():
             _FakeAsyncClient.response = _FakeResponse(
-                401, b'{"code":1001,"error_message":"private upstream detail"}'
+                429, b'{"code":1003,"error_message":"private upstream detail","retry_after":37}'
             )
             with patch.object(httpx, "AsyncClient", _FakeAsyncClient):
                 with self.assertRaises(ExnessApiError) as raised:
@@ -70,9 +71,10 @@ class AsyncHttpxTransportTests(unittest.TestCase):
                         "GET", "https://account.example/path",
                         {"EXN-SIGN": "secret"}, None, 2.0
                     )
-            self.assertIn("HTTP 401", str(raised.exception))
-            self.assertEqual(raised.exception.http_status, 401)
-            self.assertEqual(raised.exception.broker_code, 1001)
+            self.assertIn("HTTP 429", str(raised.exception))
+            self.assertEqual(raised.exception.http_status, 429)
+            self.assertEqual(raised.exception.broker_code, 1003)
+            self.assertEqual(raised.exception.retry_after_seconds, 37)
             self.assertNotIn("private upstream detail", str(raised.exception))
             self.assertNotIn("secret", str(raised.exception))
 

@@ -6,7 +6,9 @@ local CPython uses httpx. Redirects are never followed and all reads remain GET.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+import math
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 from typing import Awaitable, Callable
 
@@ -27,6 +29,46 @@ def _safe_broker_error_code(raw: bytes) -> int | None:
         return None
     code = value.get("code")
     return code if isinstance(code, int) and not isinstance(code, bool) else None
+
+
+def _safe_retry_after_seconds(header_value, raw: bytes) -> int | None:
+    """Read only a bounded Retry-After/retry_after delay; never expose body text."""
+    candidates = [header_value]
+    try:
+        value = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError):
+        value = None
+    if isinstance(value, dict):
+        candidates.extend((value.get("retry_after"), value.get("retryAfter")))
+    for candidate in candidates:
+        if isinstance(candidate, bool) or candidate is None:
+            continue
+        try:
+            seconds = float(candidate)
+            if math.isfinite(seconds) and 0 <= seconds <= 86400:
+                return max(1, math.ceil(seconds))
+        except (TypeError, ValueError, OverflowError):
+            pass
+        if isinstance(candidate, str):
+            try:
+                retry_at = parsedate_to_datetime(candidate)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                seconds = (retry_at - datetime.now(timezone.utc)).total_seconds()
+                if 0 <= seconds <= 86400:
+                    return max(1, math.ceil(seconds))
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return None
+
+
+def _response_header(response, name: str):
+    try:
+        headers = response.headers
+        getter = getattr(headers, "get", None)
+        return getter(name) if callable(getter) else None
+    except Exception:
+        return None
 
 
 AsyncTransport = Callable[
@@ -61,10 +103,14 @@ async def _https_transport(
             response = await worker_fetch(url, **options)
             if response.status < 200 or response.status >= 300:
                 error_body = await response.text()
+                error_bytes = error_body.encode("utf-8")
                 raise ExnessApiError(
                     f"Exness request failed with HTTP {response.status}.",
                     http_status=response.status,
-                    broker_code=_safe_broker_error_code(error_body.encode("utf-8")),
+                    broker_code=_safe_broker_error_code(error_bytes),
+                    retry_after_seconds=_safe_retry_after_seconds(
+                        _response_header(response, "Retry-After"), error_bytes,
+                    ),
                 )
             raw_buffer = await response.arrayBuffer()
             return bytes(Uint8Array.new(raw_buffer).to_py())
@@ -92,6 +138,9 @@ async def _https_transport(
                     f"Exness request failed with HTTP {response.status_code}.",
                     http_status=response.status_code,
                     broker_code=_safe_broker_error_code(response.content),
+                    retry_after_seconds=_safe_retry_after_seconds(
+                        _response_header(response, "Retry-After"), response.content,
+                    ),
                 )
             return response.content
     except ExnessApiError:

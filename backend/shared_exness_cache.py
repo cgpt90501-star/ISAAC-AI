@@ -15,6 +15,7 @@ T = TypeVar("T")
 _CACHE: dict[tuple, tuple[float, object]] = {}
 _LOCKS: dict[tuple, asyncio.Lock] = {}
 _BACKOFF_UNTIL: dict[tuple, float] = {}
+_BACKOFF_ATTEMPTS: dict[tuple, int] = {}
 
 
 def _rate_limit_scope(key: tuple) -> tuple:
@@ -60,11 +61,26 @@ async def cached_read(key: tuple, ttl_seconds: float,
             except (TypeError, ValueError):
                 status = None
             if status == 429:
-                # A fixed conservative cooldown prevents a tight retry loop
-                # even when a client library exposes different status fields.
-                _BACKOFF_UNTIL[cooldown_scope] = time.monotonic() + 10.0
+                # Honor Exness Retry-After/retry_after when supplied. If absent,
+                # use bounded exponential backoff instead of a rapid retry loop.
+                requested = getattr(error, "retry_after_seconds", None)
+                if (not isinstance(requested, int) or isinstance(requested, bool)
+                        or requested < 1 or requested > 86400):
+                    attempts = min(_BACKOFF_ATTEMPTS.get(cooldown_scope, 0) + 1, 5)
+                    _BACKOFF_ATTEMPTS[cooldown_scope] = attempts
+                    requested = min(10 * (2 ** (attempts - 1)), 300)
+                now = time.monotonic()
+                _BACKOFF_UNTIL[cooldown_scope] = max(
+                    _BACKOFF_UNTIL.get(cooldown_scope, 0.0),
+                    now + requested,
+                )
             raise
-        _BACKOFF_UNTIL.pop(cooldown_scope, None)
+        # A successful endpoint must not erase an active account-wide cooldown
+        # imposed by a different endpoint. Expired cooldown state is discarded
+        # only after its deadline has passed.
+        if time.monotonic() >= _BACKOFF_UNTIL.get(cooldown_scope, 0.0):
+            _BACKOFF_UNTIL.pop(cooldown_scope, None)
+            _BACKOFF_ATTEMPTS.pop(cooldown_scope, None)
         _CACHE[key] = (time.monotonic() + max(0.0, ttl_seconds), copy.deepcopy(value))
         return copy.deepcopy(value)
 
@@ -74,6 +90,7 @@ def clear_shared_exness_cache() -> None:
     _CACHE.clear()
     _LOCKS.clear()
     _BACKOFF_UNTIL.clear()
+    _BACKOFF_ATTEMPTS.clear()
 
 
 async def read_account(client, account_id: str) -> dict:
