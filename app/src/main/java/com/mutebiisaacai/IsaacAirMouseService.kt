@@ -411,6 +411,7 @@ class IsaacAirMouseService : LifecycleService() {
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 x = dp(8); y = dp(80)
+                alpha = 0.8f
             }
             debug.attachParams(debugParams)
             windowManager?.addView(debug, debugParams)
