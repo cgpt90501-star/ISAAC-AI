@@ -226,15 +226,23 @@ class IsaacAirMouseService : LifecycleService() {
                 state.initialized = true
                 state.anchorX = nx
                 state.anchorY = ny
+                state.lastSampleAt = now
                 state.cursorX = if (handIndex == 0) screenWidth * 0.5f else screenWidth * 0.65f
                 state.cursorY = screenHeight * 0.5f
                 state.lastCursorX = state.cursorX
                 state.lastCursorY = state.cursorY
             } else {
-                val dx = (nx - state.anchorX) * screenWidth * SENSITIVITY
-                val dy = (ny - state.anchorY) * screenHeight * SENSITIVITY
+                val dtSeconds = ((now - state.lastSampleAt).coerceAtLeast(1L) / 1000f).coerceIn(0.008f, 0.12f)
+                val rawDx = nx - state.anchorX
+                val rawDy = ny - state.anchorY
+                val handSpeed = hypot(rawDx, rawDy) / dtSeconds
+                // Keep the requested 2.5x baseline, adding only a restrained gain for fast sweeps.
+                val dynamicGain = (SENSITIVITY + (handSpeed * 0.10f).coerceIn(0f, 0.85f))
+                val dx = rawDx * screenWidth * dynamicGain
+                val dy = rawDy * screenHeight * dynamicGain
                 state.anchorX = nx
                 state.anchorY = ny
+                state.lastSampleAt = now
                 val tx = (state.cursorX + dx).coerceIn(2f, screenWidth - 2f)
                 val ty = (state.cursorY + dy).coerceIn(2f, screenHeight - 2f)
                 state.cursorX = filterPair.first.filter(tx, now)
@@ -388,6 +396,7 @@ class IsaacAirMouseService : LifecycleService() {
         var anchorX = 0f; var anchorY = 0f
         var cursorX = 0f; var cursorY = 0f
         var lastCursorX = 0f; var lastCursorY = 0f
+        var lastSampleAt = 0L
         var pinch = false; var scroll = false
         var pinchStartedAt = 0L; var lastActionAt = 0L
         var longPressSent = false; var dragStarted = false
@@ -552,9 +561,11 @@ class IsaacAirMouseService : LifecycleService() {
 }
 
 private class OneEuroFilter(
-    private val minCutoff: Float = 1.35f,
-    private val beta: Float = 0.055f,
-    private val derivativeCutoff: Float = 1.0f
+    // A higher minimum cutoff keeps slow aiming responsive; beta increases filtering
+    // bandwidth as movement speed rises, avoiding the "lazy cursor" feel.
+    private val minCutoff: Float = 3.2f,
+    private val beta: Float = 0.22f,
+    private val derivativeCutoff: Float = 1.5f
 ) {
     private var previousTime = 0L
     private var previousValue = 0f
@@ -573,8 +584,10 @@ private class OneEuroFilter(
         val cutoff = minCutoff + beta * kotlin.math.abs(filteredDerivative)
         val a = alpha(cutoff, dt)
         val filtered = a * value + (1f - a) * previousValue
+        // A tiny 5ms lead compensates for inference/render scheduling without large overshoot.
+        val lead = (filteredDerivative * 0.005f).coerceIn(-3.5f, 3.5f)
         previousTime = timestampMs; previousValue = filtered; previousDerivative = filteredDerivative
-        return filtered
+        return filtered + lead
     }
 
     private fun alpha(cutoff: Float, dt: Float): Float {
