@@ -57,9 +57,9 @@ class AssistantProxyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(CAPTURE["payload"]["model"],"openai/gpt-oss-20b")
         self.assertNotIn("GROQ_KEY",body)
 
-    async def test_read_only_diagnostics_worker_cannot_proxy_assistant_requests(self):
+    async def test_system_connector_requires_demo_execution_gate_for_assistant_proxy(self):
         response=await self._request(enabled=False)
-        self.assertEqual(response.status_code,404)
+        self.assertEqual(response.status_code,403)
 
     async def test_missing_provider_secret_fails_closed(self):
         response=await self._request(key="")
