@@ -256,6 +256,7 @@ class IsaacAirMouseService : LifecycleService() {
             } else {
                 if (isPinched && !state.pinch) {
                     state.pinchStartedAt = now
+                    state.lastActionAt = now
                     state.longPressSent = false
                     state.dragStarted = false
                 }
