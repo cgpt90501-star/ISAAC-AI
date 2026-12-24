@@ -43,9 +43,7 @@ jobs:
           mkdir -p app/src/main/assets
           MODEL=app/src/main/assets/hand_landmarker.task
           if [ ! -s "$MODEL" ]; then
-            curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 180 \\
-              -o "$MODEL" \\
-              https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+            curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 180 -o "$MODEL" "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
           fi
           test -s "$MODEL"
           test "$(wc -c < "$MODEL")" -gt 1000000
