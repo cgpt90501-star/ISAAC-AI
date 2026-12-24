@@ -146,8 +146,8 @@ class IsaacHandsFreeService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun requestGroq(messages: JSONArray, maxTokens: Int): String {
-        val bearerToken = IsaacBackendTokenVault(this).read()
-            ?: throw IllegalStateException("Connect Everything to the trusted ISAAC backend before using the assistant.")
+        val bearerToken = IsaacDiagnosticTokenVault(this).read()
+            ?: throw IllegalStateException("Generate or save the single ISAAC Worker access token before using the assistant.")
         return runBlocking {
             IsaacTrustedBackendClient(bearerToken = bearerToken)
                 .requestAssistantResponse(messages, maxTokens)

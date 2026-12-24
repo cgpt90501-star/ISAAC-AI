@@ -55,18 +55,13 @@ internal fun isVerifiedStrategySignal(
 }
 
 /**
- * Dashboard calls both Workers: diagnostics must use its own token, while
- * execution/control/history calls use the trusted DEMO backend token.
+ * Both isolated Workers receive the same single app-generated bearer token.
+ * Worker-specific permissions and DEMO-only execution gates remain server-side.
  */
 private fun dashboardBackendClient(context: android.content.Context): IsaacTrustedBackendClient {
-    val diagnosticToken = IsaacDiagnosticTokenVault(context).read()
-        ?: throw IllegalStateException("Diagnostic token is not saved on this phone.")
-    val executionToken = IsaacBackendTokenVault(context).read()
-        ?: throw IllegalStateException("Trusted backend token is not saved on this phone.")
-    return IsaacTrustedBackendClient(
-        bearerToken = diagnosticToken,
-        executionBearerToken = executionToken
-    )
+    val bearerToken = IsaacDiagnosticTokenVault(context).read()
+        ?: throw IllegalStateException("The single ISAAC Worker access token is not saved on this phone.")
+    return IsaacTrustedBackendClient(bearerToken = bearerToken)
 }
 
 /**
@@ -114,7 +109,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
     LaunchedEffect(selectedTab, apiConnected) {
         if (selectedTab == "HISTORY" && apiConnected) {
             try {
-                val token = IsaacBackendTokenVault(appContext).read()
+                val token = IsaacDiagnosticTokenVault(appContext).read()
                     ?: throw IllegalStateException("Backend token is not saved on this phone.")
                 tradingHistory = dashboardBackendClient(appContext).readTradingHistory()
                 historyLoadError = null
@@ -277,8 +272,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         controlScope.launch {
             manualBusy = true
             try {
-                val token = IsaacBackendTokenVault(appContext).read()
-                    ?: throw IllegalStateException("Save the trusted backend token in Settings first.")
+                val token = IsaacDiagnosticTokenVault(appContext).read()
+                    ?: throw IllegalStateException("Save the single ISAAC Worker access token in Settings first.")
                 val entryText = String.format(Locale.US, "%.5f", entry)
                 val requestId = UUID.randomUUID().toString().replace("-", "")
                 val request = DemoPositionRequest(
@@ -304,8 +299,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         controlScope.launch {
             aiBusy = true
             try {
-                val token = IsaacBackendTokenVault(appContext).read()
-                    ?: throw IllegalStateException("Save the trusted backend token in Settings first.")
+                val token = IsaacDiagnosticTokenVault(appContext).read()
+                    ?: throw IllegalStateException("Save the single ISAAC Worker access token in Settings first.")
                 val action = if (aiState == "RUNNING") "stop" else "start"
                 val state = dashboardBackendClient(appContext).setAiTradingControl(action)
                 aiState = state.state
@@ -331,8 +326,8 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
         controlScope.launch {
             manualBusy = true
             try {
-                val token = IsaacBackendTokenVault(appContext).read()
-                    ?: throw IllegalStateException("Trusted backend token is unavailable.")
+                val token = IsaacDiagnosticTokenVault(appContext).read()
+                    ?: throw IllegalStateException("ISAAC Worker access token is unavailable.")
                 val result = dashboardBackendClient(appContext).closeDemoPosition(
                     intentId, positionId, "manual-close-" + UUID.randomUUID().toString().replace("-", ""),
                     String.format(Locale.US, "%.5f", closePrice)
@@ -392,7 +387,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         controlScope.launch {
                             controlBusy = true
                             try {
-                                val token = IsaacBackendTokenVault(appContext).read() ?: throw IllegalStateException("Trusted backend token is not saved.")
+                                val token = IsaacDiagnosticTokenVault(appContext).read() ?: throw IllegalStateException("ISAAC Worker access token is not saved.")
                                 val action = if (robotState == "RUNNING") "stop" else "start"
                                 val state = dashboardBackendClient(appContext).setAutomationControl(action)
                                 robotState = state.state
