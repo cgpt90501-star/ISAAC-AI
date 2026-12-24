@@ -262,7 +262,7 @@ jobs:
           fi
 
       - name: Run Android display instrumentation tests
-        if: ${{ !contains(github.event.head_commit.message, 'Air Mouse') }}
+        # Run UI regression tests on every build, including isolated Air Mouse changes.
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
