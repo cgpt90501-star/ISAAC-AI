@@ -38,6 +38,7 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -66,6 +67,8 @@ class IsaacAirMouseService : LifecycleService() {
     private var fpsFrames = 0
     private var fpsWindowStart = 0L
     private var modelReady = false
+    private var lastPreviewAt = 0L
+    private val pendingFrameCleanup = ConcurrentHashMap<Long, () -> Unit>()
 
     override fun onCreate() {
         super.onCreate()
@@ -95,6 +98,8 @@ class IsaacAirMouseService : LifecycleService() {
         running = false
         try { cameraProvider?.unbindAll() } catch (_: Exception) {}
         try { landmarker?.close() } catch (_: Exception) {}
+        pendingFrameCleanup.values.forEach { try { it.invoke() } catch (_: Exception) {} }
+        pendingFrameCleanup.clear()
         landmarker = null
         try { analysisExecutor.shutdownNow() } catch (_: Exception) {}
         try { pointerOverlay?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
@@ -136,7 +141,10 @@ class IsaacAirMouseService : LifecycleService() {
             .setMinHandDetectionConfidence(0.5f)
             .setMinHandPresenceConfidence(0.5f)
             .setMinTrackingConfidence(0.5f)
-            .setResultListener { result, _ -> onLandmarks(result) }
+            .setResultListener { result, timestamp ->
+                pendingFrameCleanup.remove(timestamp)?.invoke()
+                onLandmarks(result)
+            }
             .setErrorListener { }
             .build()
 
@@ -168,8 +176,22 @@ class IsaacAirMouseService : LifecycleService() {
                         val timestamp = max(SystemClock.uptimeMillis(), lastTimestamp + 1L)
                         lastTimestamp = timestamp
                         val mpImage = BitmapImageBuilder(uprightMirrored).build()
-                        mainHandler.post { debugOverlay?.setFrame(uprightMirrored) }
-                        landmarker?.detectAsync(mpImage, timestamp)
+                        pendingFrameCleanup[timestamp] = {
+                            try { mpImage.close() } catch (_: Exception) {}
+                            try { if (!uprightMirrored.isRecycled) uprightMirrored.recycle() } catch (_: Exception) {}
+                        }
+                        if (timestamp - lastPreviewAt >= 100L) {
+                            lastPreviewAt = timestamp
+                            val previewCopy = uprightMirrored.copy(Bitmap.Config.ARGB_8888, false)
+                            mainHandler.post {
+                                val overlay = debugOverlay
+                                if (overlay != null) overlay.setFrame(previewCopy)
+                                else if (!previewCopy.isRecycled) previewCopy.recycle()
+                            }
+                        }
+                        val detector = landmarker
+                        if (detector != null) detector.detectAsync(mpImage, timestamp)
+                        else pendingFrameCleanup.remove(timestamp)?.invoke()
                     } catch (_: Exception) {
                         // A bad camera frame is discarded; the analyzer continues with the next frame.
                     } finally {
@@ -464,7 +486,12 @@ class IsaacAirMouseService : LifecycleService() {
         private var dragging = false
         private val closeRect = RectF()
 
-        fun setFrame(bitmap: Bitmap) { frame = bitmap; postInvalidate() }
+        fun setFrame(bitmap: Bitmap) {
+            val previous = frame
+            frame = bitmap
+            if (previous !== bitmap && previous != null && !previous.isRecycled) previous.recycle()
+            postInvalidate()
+        }
         fun setTracking(points: List<List<Pair<Float, Float>>>, rate: Float, pinch: Boolean, scroll: Boolean) {
             hands = points; currentFps = rate; pinchOn = pinch; scrollOn = scroll; postInvalidate()
         }
