@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import android.util.Log
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -109,8 +110,10 @@ class IsaacAirMouseService : LifecycleService() {
             stopSelf()
             return
         }
-        createLandmarker()
-        if (modelReady) startCamera() else stopSelf()
+        analysisExecutor.execute {
+            createLandmarker()
+            mainHandler.post { if (running && modelReady) startCamera() else stopSelf() }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -121,6 +124,7 @@ class IsaacAirMouseService : LifecycleService() {
 
     override fun onDestroy() {
         running = false
+        AirMouseAccessibilityService.cancelActive()
         try { cameraProvider?.unbindAll() } catch (_: Exception) {}
         try { landmarker?.close() } catch (_: Exception) {}
         pendingFrameCleanup.values.forEach { (image, slot) ->
@@ -179,14 +183,20 @@ class IsaacAirMouseService : LifecycleService() {
             try {
                 landmarker = HandLandmarker.createFromOptions(this, options(gpu))
                 modelReady = true
+                Log.i(TAG, "MediaPipe delegate: GPU")
                 return
-            } catch (_: Exception) { landmarker = null }
+            } catch (error: Exception) {
+                Log.w(TAG, "GPU delegate unavailable; falling back to CPU", error)
+                landmarker = null
+            }
         }
         try {
             val cpu = BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(Delegate.CPU).build()
             landmarker = HandLandmarker.createFromOptions(this, options(cpu))
             modelReady = true
-        } catch (_: Exception) {
+            Log.i(TAG, "MediaPipe delegate: CPU")
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to initialize MediaPipe Hand Landmarker", error)
             modelReady = false
         }
     }
@@ -322,13 +332,13 @@ class IsaacAirMouseService : LifecycleService() {
             if (noHandSince == 0L) noHandSince = now
             if (now - noHandSince > HAND_LOST_MS) {
                 AirMouseAccessibilityService.cancelActive()
-                pointerOverlay?.update(emptyList())
+                mainHandler.post { pointerOverlay?.update(emptyList()) }
                 handStates.clear()
                 filters.clear()
                 multiGestureActive = false
                 lastHandSeenAt = 0L
             }
-            if (!previewHiddenForLowFps) debugOverlay?.setTracking(emptyList(), fps, false, false)
+            if (!previewHiddenForLowFps) mainHandler.post { debugOverlay?.setTracking(emptyList(), fps, false, false) }
             return
         }
 
@@ -475,11 +485,14 @@ class IsaacAirMouseService : LifecycleService() {
             if (lowFpsSince == 0L) lowFpsSince = now
             if (now - lowFpsSince >= LOW_FPS_HIDE_MS) {
                 previewHiddenForLowFps = true
-                debugOverlay?.hideForLowFps()
+                mainHandler.post { debugOverlay?.hideForLowFps() }
             }
         } else lowFpsSince = 0L
-        pointerOverlay?.update(output)
-        if (!previewHiddenForLowFps) debugOverlay?.setTracking(debugHands, fps, anyPinch, anyScroll)
+        mainHandler.post {
+            if (!running) return@post
+            pointerOverlay?.update(output)
+            if (!previewHiddenForLowFps) debugOverlay?.setTracking(debugHands, fps, anyPinch, anyScroll)
+        }
         // A lost second hand is removed immediately; a lost first hand cancels held actions.
         handStates.keys.filter { it >= hands.size }.toList().forEach { handStates.remove(it); filters.remove(it) }
     }
@@ -799,6 +812,7 @@ class IsaacAirMouseService : LifecycleService() {
     companion object {
         const val ACTION_STOP = "com.mutebi.isaacai.AIR_MOUSE_STOP"
         private const val CHANNEL_ID = "isaac_air_mouse"
+        private const val TAG = "IsaacAirMouse"
         private const val NOTIFICATION_ID = 7102
         private const val MODEL_ASSET = "hand_landmarker.task"
         private const val SENSITIVITY = 2.5f
