@@ -82,6 +82,7 @@ class IsaacAirMouseService : LifecycleService() {
     private var previewHiddenForLowFps = false
     private var lastHandSeenAt = 0L
     private var noHandSince = 0L
+    private var handLossHandled = false
     private var lowFpsSince = 0L
     private var lastKnownCursorX = 0f
     private var lastKnownCursorY = 0f
@@ -350,7 +351,8 @@ class IsaacAirMouseService : LifecycleService() {
         val hands = result.landmarks()
         if (hands.isEmpty()) {
             if (noHandSince == 0L) noHandSince = now
-            if (now - noHandSince > HAND_LOST_MS) {
+            if (now - noHandSince > HAND_LOST_MS && !handLossHandled) {
+                handLossHandled = true
                 AirMouseAccessibilityService.cancelActive()
                 mainHandler.post { pointerOverlay?.update(emptyList()) }
                 handStates.clear()
@@ -371,6 +373,7 @@ class IsaacAirMouseService : LifecycleService() {
             multiGestureActive = false
         }
         noHandSince = 0L
+        handLossHandled = false
         if (lastHandSeenAt == 0L && handStates.isNotEmpty()) {
             handStates.clear()
             filters.clear()
