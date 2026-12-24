@@ -360,6 +360,10 @@ async def create_demo_execution_coordinator(*, config, journal, enabled=False,
         demo_account_id=config.exness.account_id,
         preflight=preflight.broker_approval,
     )
+    # Connection-time verification: subsequent broker mutations reuse this
+    # account/permission/EURUSD specification evidence instead of re-reading
+    # the same static data for every order.
+    await trading.verify_demo_connection()
     verifier = ExnessBrokerSnapshotVerifier(read_client, market_client=market, clock_ms=clock_ms)
     coordinator = DemoExecutionCoordinator(
         journal=journal,
