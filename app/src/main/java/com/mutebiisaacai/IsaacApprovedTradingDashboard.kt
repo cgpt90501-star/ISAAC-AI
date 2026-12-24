@@ -55,12 +55,12 @@ internal fun isVerifiedStrategySignal(
 }
 
 /**
- * Both isolated Workers receive the same single app-generated bearer token.
- * Worker-specific permissions and DEMO-only execution gates remain server-side.
+ * Diagnostics and DEMO execution share one System Connector and one app-generated bearer token.
+ * DEMO-only execution gates remain enforced server-side.
  */
 private fun dashboardBackendClient(context: android.content.Context): IsaacTrustedBackendClient {
     val bearerToken = IsaacDiagnosticTokenVault(context).read()
-        ?: throw IllegalStateException("The single ISAAC Worker access token is not saved on this phone.")
+        ?: throw IllegalStateException("The ISAAC System Connector access token is not saved on this phone.")
     return IsaacTrustedBackendClient(bearerToken = bearerToken)
 }
 
@@ -273,7 +273,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             manualBusy = true
             try {
                 val token = IsaacDiagnosticTokenVault(appContext).read()
-                    ?: throw IllegalStateException("Save the single ISAAC Worker access token in Settings first.")
+                    ?: throw IllegalStateException("Save the ISAAC System Connector access token in Settings first.")
                 val entryText = String.format(Locale.US, "%.5f", entry)
                 val requestId = UUID.randomUUID().toString().replace("-", "")
                 val request = DemoPositionRequest(
@@ -327,7 +327,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
             manualBusy = true
             try {
                 val token = IsaacDiagnosticTokenVault(appContext).read()
-                    ?: throw IllegalStateException("ISAAC Worker access token is unavailable.")
+                    ?: throw IllegalStateException("ISAAC System Connector access token is unavailable.")
                 val result = dashboardBackendClient(appContext).closeDemoPosition(
                     intentId, positionId, "manual-close-" + UUID.randomUUID().toString().replace("-", ""),
                     String.format(Locale.US, "%.5f", closePrice)
@@ -387,7 +387,7 @@ fun IsaacApprovedTradingDashboard(onBack: () -> Unit) {
                         controlScope.launch {
                             controlBusy = true
                             try {
-                                val token = IsaacDiagnosticTokenVault(appContext).read() ?: throw IllegalStateException("ISAAC Worker access token is not saved.")
+                                val token = IsaacDiagnosticTokenVault(appContext).read() ?: throw IllegalStateException("ISAAC System Connector access token is not saved.")
                                 val action = if (robotState == "RUNNING") "stop" else "start"
                                 val state = dashboardBackendClient(appContext).setAutomationControl(action)
                                 robotState = state.state
