@@ -60,7 +60,7 @@ internal fun IsaacTradingConnectionPanel(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("CONNECTION & SECURITY", color = ConnectionCyan, fontSize = 12.sp)
         Text(
-            "Generate one access token. Use that same value in the existing ISAAC_DIAGNOSTIC_TOKEN secret on the diagnostics Worker and ISAAC_BACKEND_BEARER_TOKEN secret on the trusted Worker. Diagnostics stays read-only; trusted execution stays DEMO-only. Never enter your Exness private signing key here.",
+            "Generate one access token. Save that same value only as ISAAC_DIAGNOSTIC_TOKEN in the isaac-exness-diagnostics System Connector. Diagnostics and DEMO execution use this single Worker; the server enforces DEMO-only execution. Never enter your Exness private signing key here.",
             color = ConnectionMuted, fontSize = 9.sp
         )
         OutlinedTextField(
@@ -76,7 +76,7 @@ internal fun IsaacTradingConnectionPanel(
             Button(enabled = !busy && !diagnosticVault.hasToken(), onClick = {
                 try {
                     token = diagnosticVault.generateAndSaveToken()
-                    status = "One access token saved. Use this same value in the existing secret on each Worker."
+                    status = "One access token saved. Add it to ISAAC_DIAGNOSTIC_TOKEN on the single System Connector."
                 } catch (_: Exception) {
                     status = "Worker access token generation failed on this device."
                 }
@@ -281,15 +281,15 @@ internal fun IsaacTradingConnectionPanel(
                                     controller.blockers.filterNot { it == "demo_order_execution_disabled_pending_operator_authorization" }
                                         .joinToString(" · ").takeIf { it.isNotBlank() },
                                     if (!positionMonitorReady) "Trusted position monitor is not ready; new entries are locked." else null
-                                ).joinToString(" · ").ifBlank { "Both Workers and all required dependencies verified" }
-                                readiness = "Diagnostics Worker, trusted execution Worker, DEMO account, shared market data, independent controllers, durable journal and trusted position monitor checked"
+                                ).joinToString(" · ").ifBlank { "Single System Connector and all required dependencies verified" }
+                                readiness = "Single System Connector, verified DEMO account, shared market data, independent controllers, durable journal and trusted position monitors checked"
                                 when {
                                     !positionMonitorReady ->
-                                        "Workers connected, but the trusted DEMO position monitor is not ready. New entries remain locked; existing positions can still be closed."
+                                        "System Connector connected, but the DEMO position monitors are not ready. New entries remain locked; existing positions can still be closed."
                                     ruleRunning ->
                                         "Everything connected. Rule-based DEMO automation is already running."
                                     authorizationPending ->
-                                        "Read-only connections verified, but the trusted Worker has not authorized DEMO execution."
+                                        "Read-only connections verified, but the System Connector has not authorized DEMO execution."
                                     else ->
                                         "Everything connected. DEMO trading is authorized and waiting for the separate Start Automatic action."
                                 }

@@ -236,19 +236,21 @@ class IsaacTrustedBackendClientTest {
                 .build()
         }.build()
         val client = IsaacTrustedBackendClient(
-            baseUrl = "https://diagnostics.example/",
+            baseUrl = "https://system-connector.example/",
             bearerToken = sharedToken,
-            executionBaseUrl = "https://trusted.example/",
+            executionBaseUrl = "https://system-connector.example/",
             http = unauthorizedHttp
         )
 
         val diagnosticError = runCatching { client.readStatus() }.exceptionOrNull()?.message.orEmpty()
-        val trustedError = runCatching { client.readAutomationControl() }.exceptionOrNull()?.message.orEmpty()
+        val executionError = runCatching { client.readAutomationControl() }.exceptionOrNull()?.message.orEmpty()
 
         assertTrue(diagnosticError.contains("ISAAC_DIAGNOSTIC_TOKEN"))
-        assertTrue(trustedError.contains("ISAAC_BACKEND_BEARER_TOKEN"))
+        assertTrue(executionError.contains("ISAAC_DIAGNOSTIC_TOKEN"))
+        assertFalse(diagnosticError.contains("ISAAC_BACKEND_BEARER_TOKEN"))
+        assertFalse(executionError.contains("ISAAC_BACKEND_BEARER_TOKEN"))
         assertFalse(diagnosticError.contains(sharedToken))
-        assertFalse(trustedError.contains(sharedToken))
+        assertFalse(executionError.contains(sharedToken))
     }
 
     @Test
@@ -289,9 +291,9 @@ class IsaacTrustedBackendClientTest {
                 .build()
         }.build()
         val client = IsaacTrustedBackendClient(
-            baseUrl = "https://diagnostics.example/",
+            baseUrl = "https://system-connector.example/",
             bearerToken = sharedToken,
-            executionBaseUrl = "https://trusted.example/",
+            executionBaseUrl = "https://system-connector.example/",
             http = fakeHttp
         )
 
@@ -299,11 +301,22 @@ class IsaacTrustedBackendClientTest {
         client.readTradingSnapshot()
 
         assertEquals(2, requests.size)
-        assertEquals("trusted.example", requests[0].url.host)
+        assertEquals("system-connector.example", requests[0].url.host)
         assertEquals("/v1/trading/history", requests[0].url.encodedPath)
-        assertEquals("trusted.example", requests[1].url.host)
+        assertEquals("system-connector.example", requests[1].url.host)
         assertEquals("/v1/trading/snapshot", requests[1].url.encodedPath)
         assertTrue(requests.all { it.header("Authorization") == "Bearer $sharedToken" })
+    }
+
+    @Test
+    fun rejectsSeparateDiagnosticsAndExecutionWorkerOrigins() {
+        assertThrows(IllegalArgumentException::class.java) {
+            IsaacTrustedBackendClient(
+                baseUrl = "https://diagnostics.example/",
+                bearerToken = "one-shared-worker-token-".padEnd(40, 's'),
+                executionBaseUrl = "https://another-worker.example/"
+            )
+        }
     }
 
     @Test

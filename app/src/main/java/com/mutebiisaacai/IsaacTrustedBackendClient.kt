@@ -37,11 +37,15 @@ class IsaacTrustedBackendClient(
         .build()
 ) {
     private val root: HttpUrl = requireSecureBackendUrl(baseUrl)
-    private val executionRoot: HttpUrl = requireSecureBackendUrl(executionBaseUrl)
+    private val executionRoot: HttpUrl = requireSecureBackendUrl(executionBaseUrl).also { candidate ->
+        require(candidate == root) {
+            "ISAAC diagnostics and DEMO execution must use the same System Connector Worker."
+        }
+    }
 
     init {
         require(bearerToken.length in 32..512 && bearerToken.none(Char::isWhitespace)) {
-            "A valid ISAAC Worker access token is required."
+            "A valid ISAAC System Connector access token is required."
         }
     }
 
@@ -51,7 +55,7 @@ class IsaacTrustedBackendClient(
      * and contains no credentials or account identifiers.
      */
     suspend fun checkTrustedWorkerHealth(): TrustedWorkerHealth = withContext(Dispatchers.IO) {
-        val json = getPublicHealth(executionRoot)
+        val json = getPublicHealth(root)
         val valid = isVerifiedTrustedHealth(json)
         TrustedWorkerHealth(
             reachable = true,
@@ -322,11 +326,11 @@ class IsaacTrustedBackendClient(
         }
         parseRiskState(
             getFrom(
-                executionRoot,
+                root,
                 "v1/risk/state",
                 mapOf("proposed_volume" to proposedVolume),
                 bearerToken,
-                "ISAAC_BACKEND_BEARER_TOKEN"
+                "ISAAC_DIAGNOSTIC_TOKEN"
             )
         )
     }
@@ -541,7 +545,7 @@ class IsaacTrustedBackendClient(
 
 
     private fun postJson(path: String, payload: JSONObject, httpClient: OkHttpClient = http): JSONObject {
-        val url = executionRoot.newBuilder().addPathSegments(path).build()
+        val url = root.newBuilder().addPathSegments(path).build()
         val request = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $bearerToken")
@@ -551,7 +555,7 @@ class IsaacTrustedBackendClient(
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val message = if (response.code == 401) {
-                    "System Connector rejected authentication (HTTP 401). Check ISAAC_DIAGNOSTIC_TOKEN on isaac-exness-diagnostics; no action was accepted."
+                    "System Connector rejected authentication (HTTP 401). Check ISAAC_DIAGNOSTIC_TOKEN on the isaac-exness-diagnostics System Connector; no action was accepted."
                 } else {
                     "ISAAC DEMO request was blocked (HTTP ${response.code}); no success is assumed."
                 }
@@ -575,14 +579,14 @@ class IsaacTrustedBackendClient(
             .build()
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IOException("Trusted DEMO Worker health check failed (HTTP ${response.code}).")
+                throw IOException("ISAAC System Connector health check failed (HTTP ${response.code}).")
             }
             val body = response.body?.string()
-                ?: throw IOException("Trusted DEMO Worker returned an empty health response.")
+                ?: throw IOException("ISAAC System Connector returned an empty health response.")
             return try {
                 JSONObject(body)
             } catch (_: Exception) {
-                throw IOException("Trusted DEMO Worker returned invalid health data.")
+                throw IOException("ISAAC System Connector returned invalid health data.")
             }
         }
     }
@@ -614,7 +618,7 @@ class IsaacTrustedBackendClient(
             if (!response.isSuccessful) {
                 // Do not forward response bodies or bearer values: upstream details may be sensitive.
                 val message = if (response.code == 401) {
-                    "Worker rejected authentication (HTTP 401). Check $secretName on the matching ISAAC Worker."
+                    "Worker rejected authentication (HTTP 401). Check $secretName on isaac-exness-diagnostics."
                 } else {
                     "ISAAC backend request failed (HTTP ${response.code})."
                 }
