@@ -54,6 +54,11 @@ class AirMouseAccessibilityService : AccessibilityService() {
     }
 
     private fun beginStrokeOnMain(x: Float, y: Float) {
+        if (multiA != null || multiB != null) {
+            endMultiOnMain()
+            main.postDelayed({ beginStrokeOnMain(x, y) }, 100L)
+            return
+        }
         if (activeStroke != null) return
         val path = Path().apply { moveTo(x, y); lineTo(x + 0.01f, y + 0.01f) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 80L, true)
@@ -122,6 +127,11 @@ class AirMouseAccessibilityService : AccessibilityService() {
     }
 
     private fun beginMultiOnMain(ax: Float, ay: Float, bx: Float, by: Float) {
+        if (activeStroke != null) {
+            endStrokeOnMain()
+            main.postDelayed({ beginMultiOnMain(ax, ay, bx, by) }, 50L)
+            return
+        }
         if (multiA != null || multiB != null) return
         val pa = Path().apply { moveTo(ax, ay); lineTo(ax + 0.01f, ay + 0.01f) }
         val pb = Path().apply { moveTo(bx, by); lineTo(bx + 0.01f, by + 0.01f) }
