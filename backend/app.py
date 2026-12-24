@@ -544,6 +544,10 @@ async def automation_diagnostics(
                     }
         except Exception as exc:
             probe_errors["strategy_candles"] = _safe_probe_error(exc, config)
+            exness_rate_limited = exness_rate_limited or (
+                getattr(exc, "http_status", None) == 429
+                or type(exc).__name__ == "ExnessRateLimitCooldown"
+            )
             strategy_context = {}
             strategy_context_ready = False
             strategy_signal = {"label": "NO TRADE", "reason": "Signed strategy analysis failed."}
