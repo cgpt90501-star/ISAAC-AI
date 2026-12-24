@@ -41,8 +41,13 @@ class AirMouseAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() { endStrokeOnMain(); endMultiOnMain() }
+    override fun onInterrupt() {
+        pendingScrollDelta = 0f
+        endStrokeOnMain()
+        endMultiOnMain()
+    }
     override fun onDestroy() {
+        pendingScrollDelta = 0f
         endStrokeOnMain()
         endMultiOnMain()
         if (instance === this) instance = null
@@ -73,7 +78,7 @@ class AirMouseAccessibilityService : AccessibilityService() {
         }
         if (activeStroke != null) return
         val path = Path().apply { moveTo(x, y); lineTo(x + 0.01f, y + 0.01f) }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 80L, true)
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 40L, true)
         activeStroke = stroke
         strokeX = x + 0.01f
         strokeY = y + 0.01f
@@ -97,7 +102,7 @@ class AirMouseAccessibilityService : AccessibilityService() {
 
     private fun releaseStrokeBestEffort(stroke: GestureDescription.StrokeDescription, x: Float, y: Float) {
         val releasePath = Path().apply { moveTo(x, y); lineTo(x + 0.01f, y + 0.01f) }
-        val release = try { stroke.continueStroke(releasePath, 0L, 80L, false) } catch (_: Exception) { null }
+        val release = try { stroke.continueStroke(releasePath, 0L, 40L, false) } catch (_: Exception) { null }
         if (release != null) dispatchOne(release) {}
     }
 
@@ -110,7 +115,7 @@ class AirMouseAccessibilityService : AccessibilityService() {
         val x = next?.first ?: strokeX
         val y = next?.second ?: strokeY
         val path = Path().apply { moveTo(strokeX, strokeY); lineTo(x, y) }
-        val continued = try { previous.continueStroke(path, 0L, 80L, !finish) }
+        val continued = try { previous.continueStroke(path, 0L, 40L, !finish) }
             catch (_: Exception) { null }
         if (continued == null) {
             // A failed continuation must not silently abandon a held contact.
@@ -163,8 +168,8 @@ class AirMouseAccessibilityService : AccessibilityService() {
         if (multiA != null || multiB != null) return
         val pa = Path().apply { moveTo(ax, ay); lineTo(ax + 0.01f, ay + 0.01f) }
         val pb = Path().apply { moveTo(bx, by); lineTo(bx + 0.01f, by + 0.01f) }
-        val a = GestureDescription.StrokeDescription(pa, 0L, 80L, true)
-        val b = GestureDescription.StrokeDescription(pb, 0L, 80L, true)
+        val a = GestureDescription.StrokeDescription(pa, 0L, 40L, true)
+        val b = GestureDescription.StrokeDescription(pb, 0L, 40L, true)
         multiA = a; multiB = b
         multiAX = ax + 0.01f; multiAY = ay + 0.01f
         multiBX = bx + 0.01f; multiBY = by + 0.01f
@@ -199,8 +204,8 @@ class AirMouseAccessibilityService : AccessibilityService() {
         val by = next?.get(3) ?: multiBY
         val pa = Path().apply { moveTo(multiAX, multiAY); lineTo(ax, ay) }
         val pb = Path().apply { moveTo(multiBX, multiBY); lineTo(bx, by) }
-        val a = try { oldA.continueStroke(pa, 0L, 80L, !finish) } catch (_: Exception) { null }
-        val b = try { oldB.continueStroke(pb, 0L, 80L, !finish) } catch (_: Exception) { null }
+        val a = try { oldA.continueStroke(pa, 0L, 40L, !finish) } catch (_: Exception) { null }
+        val b = try { oldB.continueStroke(pb, 0L, 40L, !finish) } catch (_: Exception) { null }
         if (a == null || b == null) {
             // If only one finger continuation failed, release both contacts independently.
             // This avoids leaving the other finger logically held after a partial failure.
@@ -298,8 +303,12 @@ class AirMouseAccessibilityService : AccessibilityService() {
             service.main.post { service.endMultiOnMain() }
         }
         fun cancelActive() {
-            endStroke()
-            endMultiTouch()
+            val service = instance ?: return
+            service.main.post {
+                service.pendingScrollDelta = 0f
+                service.endStrokeOnMain()
+                service.endMultiOnMain()
+            }
         }
     }
 }
