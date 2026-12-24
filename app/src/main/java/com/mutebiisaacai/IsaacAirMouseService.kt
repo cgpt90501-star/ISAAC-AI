@@ -114,7 +114,7 @@ class IsaacAirMouseService : LifecycleService() {
         }
         analysisExecutor.execute {
             createLandmarker()
-            mainHandler.post { if (running && modelReady) startCamera() else stopSelf() }
+            mainHandler.post { if (running && modelReady) startCamera() else { try { landmarker?.close() } catch (_: Exception) {}; landmarker = null; stopSelf() } }
         }
     }
 
@@ -218,13 +218,22 @@ class IsaacAirMouseService : LifecycleService() {
                 }
                 onLandmarks(result)
             }
-            .setErrorListener { }
+            .setErrorListener { error ->
+                Log.e(TAG, "MediaPipe inference error", error)
+                pendingFrameCleanup.entries.toList().forEach { entry ->
+                    if (pendingFrameCleanup.remove(entry.key, entry.value)) {
+                        try { entry.value.first.close() } catch (_: Exception) {}
+                        framePool.offer(entry.value.second)
+                    }
+                }
+            }
             .build()
 
     private fun startCamera() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             try {
+                if (!running) return@addListener
                 val provider = future.get()
                 cameraProvider = provider
                 val analysis = ImageAnalysis.Builder()
@@ -410,13 +419,21 @@ class IsaacAirMouseService : LifecycleService() {
                 val rawDx = nx - state.anchorX
                 val rawDy = ny - state.anchorY
                 val handSpeed = hypot(rawDx, rawDy) / dtSeconds
-                val pixelSpeed = hypot(rawDx * screenWidth, rawDy * screenHeight) / dtSeconds
-                if (pixelSpeed < STILL_SPEED_PX_PER_SECOND) {
-                    if (state.stillSince == 0L) state.stillSince = now
-                    if (now - state.stillSince >= STILL_LOCK_MS) state.stillLocked = true
-                } else if (pixelSpeed > STILL_UNLOCK_PX_PER_SECOND) {
-                    state.stillSince = 0L
-                    state.stillLocked = false
+                if (state.stillWindowFrames == 0) {
+                    state.stillWindowX = nx
+                    state.stillWindowY = ny
+                }
+                state.stillWindowFrames++
+                if (state.stillWindowFrames >= STILL_WINDOW_FRAMES) {
+                    val windowTravel = hypot(
+                        (nx - state.stillWindowX) * screenWidth,
+                        (ny - state.stillWindowY) * screenHeight
+                    )
+                    if (windowTravel < DEADZONE_PX) state.stillLocked = true
+                    else if (windowTravel > STILL_UNLOCK_DISTANCE_PX) state.stillLocked = false
+                    state.stillWindowX = nx
+                    state.stillWindowY = ny
+                    state.stillWindowFrames = 0
                 }
                 // Keep the requested 2.5x baseline, adding only a restrained gain for fast sweeps.
                 val dynamicGain = (SENSITIVITY + (handSpeed * 0.55f).coerceIn(0f, 0.85f))
@@ -514,7 +531,7 @@ class IsaacAirMouseService : LifecycleService() {
         mainHandler.post {
             if (!running) return@post
             pointerOverlay?.update(output)
-            if (!previewHiddenForLowFps) debugOverlay?.setTracking(debugHands, fps, anyPinch, anyScroll)
+            if (!previewHiddenForLowFps) debugOverlay?.setTracking(debugHands, fps, anyPinch, anyScroll, multiGestureActive)
         }
         // A lost second hand is removed immediately; a lost first hand cancels held actions.
         handStates.keys.filter { it >= hands.size }.toList().forEach { handStates.remove(it); filters.remove(it) }
@@ -619,7 +636,8 @@ class IsaacAirMouseService : LifecycleService() {
         var lastStrokeUpdateAt = 0L
         var angleInitialized = false
         var pointerAngle = 0f
-        var stillSince = 0L
+        var stillWindowX = 0f; var stillWindowY = 0f
+        var stillWindowFrames = 0
         var stillLocked = false
         var scrollAnchorY = 0f; var scrollAccumulated = 0f
         var anchorX = 0f; var anchorY = 0f
@@ -757,7 +775,7 @@ class IsaacAirMouseService : LifecycleService() {
             postInvalidate()
         }
         fun hideForLowFps() { visibility = GONE }
-        fun setTracking(points: List<List<Pair<Float, Float>>>, rate: Float, pinch: Boolean, scroll: Boolean) {
+        fun setTracking(points: List<List<Pair<Float, Float>>>, rate: Float, pinch: Boolean, scroll: Boolean, twoPointer: Boolean = false) {
             hands = points; currentFps = rate; pinchOn = pinch; scrollOn = scroll; postInvalidate()
         }
 
@@ -800,7 +818,7 @@ class IsaacAirMouseService : LifecycleService() {
                 canvas.restore()
             }
             text.textSize = 9f * density
-            val stateLabel = if (hands.size >= 2 && pinchOn) "TWO_POINTER" else if (scrollOn) "SCROLL" else if (pinchOn) "CLICK_DRAG" else "MOVE"
+            val stateLabel = if (twoPointer) "TWO_POINTER" else if (scrollOn) "SCROLL" else if (pinchOn) "CLICK_DRAG" else "MOVE"
             canvas.drawText("FPS %.0f  Hands %d  State %s  Pinch %s  Scroll %s".format(currentFps, hands.size, stateLabel, if (pinchOn) "ON" else "OFF", if (scrollOn) "ON" else "OFF"),
                 5f * density, h - 10f * density, text)
         }
@@ -849,9 +867,8 @@ class IsaacAirMouseService : LifecycleService() {
         private const val SCROLL_START = 0.40f
         private const val SCROLL_RELEASE = 0.60f
         private const val DEADZONE_PX = 2.5f
-        private const val STILL_SPEED_PX_PER_SECOND = 3.5f
-        private const val STILL_UNLOCK_PX_PER_SECOND = 8.0f
-        private const val STILL_LOCK_MS = 150L
+        private const val STILL_WINDOW_FRAMES = 5
+        private const val STILL_UNLOCK_DISTANCE_PX = 4.0f
         private const val LONG_PRESS_MS = 520L
         private const val SCROLL_INTERVAL_MS = 50L
         private const val DRAG_INTERVAL_MS = 50L
