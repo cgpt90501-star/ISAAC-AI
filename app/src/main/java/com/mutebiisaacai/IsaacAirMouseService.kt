@@ -172,6 +172,7 @@ class IsaacAirMouseService : LifecycleService() {
         val first = hands[0]
         val rawX = 1f - first[8].x()
         val rawY = first[8].y()
+        val now = SystemClock.uptimeMillis()
         if (originX.isNaN()) {
             originX = rawX
             originY = rawY
@@ -190,7 +191,6 @@ class IsaacAirMouseService : LifecycleService() {
             cursorY = filteredY
         }
 
-        val now = SystemClock.uptimeMillis()
         val thumb = first[4]
         val index = first[8]
         val middle = first[12]
