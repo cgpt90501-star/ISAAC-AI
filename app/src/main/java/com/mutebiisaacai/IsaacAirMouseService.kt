@@ -348,6 +348,9 @@ class IsaacAirMouseService : LifecycleService() {
     @Synchronized
     private fun onLandmarks(result: HandLandmarkerResult) {
         val now = SystemClock.uptimeMillis()
+        // Count detector results even when no hand is visible; FPS is camera/inference
+        // throughput, not the number of frames that happened to contain a hand.
+        updateFps(now)
         val hands = result.landmarks()
         if (hands.isEmpty()) {
             if (noHandSince == 0L) noHandSince = now
@@ -557,14 +560,6 @@ class IsaacAirMouseService : LifecycleService() {
             handStates.values.forEach { it.lastMultiX = Float.NaN; it.lastMultiY = Float.NaN }
         }
 
-        updateFps(now)
-        if (fps < 25f) {
-            if (lowFpsSince == 0L) lowFpsSince = now
-            if (now - lowFpsSince >= LOW_FPS_HIDE_MS) {
-                previewHiddenForLowFps = true
-                mainHandler.post { debugOverlay?.hideForLowFps() }
-            }
-        } else lowFpsSince = 0L
         mainHandler.post {
             if (!running) return@post
             pointerOverlay?.update(output)
@@ -581,6 +576,15 @@ class IsaacAirMouseService : LifecycleService() {
             fps = fpsFrames * 1000f / (now - fpsWindowStart).toFloat()
             fpsFrames = 0
             fpsWindowStart = now
+        }
+        if (fps < 25f) {
+            if (lowFpsSince == 0L) lowFpsSince = now
+            if (now - lowFpsSince >= LOW_FPS_HIDE_MS && !previewHiddenForLowFps) {
+                previewHiddenForLowFps = true
+                mainHandler.post { debugOverlay?.hideForLowFps() }
+            }
+        } else {
+            lowFpsSince = 0L
         }
     }
 
