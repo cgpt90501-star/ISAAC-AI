@@ -47,6 +47,7 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.abs
@@ -128,16 +129,22 @@ class IsaacAirMouseService : LifecycleService() {
         running = false
         AirMouseAccessibilityService.cancelActive()
         try { cameraProvider?.unbindAll() } catch (_: Exception) {}
+        // Stop frame production before reclaiming pooled bitmaps. A frame may be
+        // between ImageAnalysis delivery and pendingFrameCleanup registration.
+        try {
+            analysisExecutor.shutdownNow()
+            analysisExecutor.awaitTermination(750L, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {}
         try { landmarker?.close() } catch (_: Exception) {}
-        pendingFrameCleanup.values.forEach { (image, slot) ->
-            try { image.close() } catch (_: Exception) {}
-            framePool.offer(slot)
+        pendingFrameCleanup.entries.toList().forEach { entry ->
+            if (pendingFrameCleanup.remove(entry.key, entry.value)) {
+                try { entry.value.first.close() } catch (_: Exception) {}
+                framePool.offer(entry.value.second)
+            }
         }
-        pendingFrameCleanup.clear()
         framePool.forEach { slot -> slot.recycle() }
         framePool.clear()
         landmarker = null
-        try { analysisExecutor.shutdownNow() } catch (_: Exception) {}
         try { pointerOverlay?.remove() } catch (_: Exception) {}
         try { debugOverlay?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
         pointerOverlay = null
