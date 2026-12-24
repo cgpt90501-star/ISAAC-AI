@@ -82,6 +82,8 @@ class IsaacAirMouseService : LifecycleService() {
     private var lastHandSeenAt = 0L
     private var noHandSince = 0L
     private var lowFpsSince = 0L
+    private var lastKnownCursorX = 0f
+    private var lastKnownCursorY = 0f
     private var multiGestureActive = false
     private val pendingFrameCleanup = ConcurrentHashMap<Long, Pair<MPImage, FrameSlot>>()
     private val framePool = ConcurrentLinkedQueue<FrameSlot>()
@@ -399,8 +401,8 @@ class IsaacAirMouseService : LifecycleService() {
                 state.anchorX = nx
                 state.anchorY = ny
                 state.lastSampleAt = now
-                state.cursorX = if (handIndex == 0) screenWidth * 0.5f else screenWidth * 0.65f
-                state.cursorY = screenHeight * 0.5f
+                state.cursorX = if (lastKnownCursorX > 0f) lastKnownCursorX else if (handIndex == 0) screenWidth * 0.5f else screenWidth * 0.65f
+                state.cursorY = if (lastKnownCursorY > 0f) lastKnownCursorY else screenHeight * 0.5f
                 state.lastCursorX = state.cursorX
                 state.lastCursorY = state.cursorY
             } else {
@@ -456,6 +458,7 @@ class IsaacAirMouseService : LifecycleService() {
             state.scroll = scroll
             state.lastCursorX = state.cursorX
             state.lastCursorY = state.cursorY
+            if (handIndex == 0) { lastKnownCursorX = state.cursorX; lastKnownCursorY = state.cursorY }
             if (handIndex == 0 || isPinched) output.add(PointerState(state.cursorX, state.cursorY, angle, isPinched, scroll, handIndex))
             debugHands.add(lm.map { Pair(it.x(), it.y()) })
         }
@@ -475,7 +478,13 @@ class IsaacAirMouseService : LifecycleService() {
             a.lastMultiX = a.cursorX; a.lastMultiY = a.cursorY
             b.lastMultiX = b.cursorX; b.lastMultiY = b.cursorY
         } else {
-            if (multiGestureActive) AirMouseAccessibilityService.endMultiTouch()
+            if (multiGestureActive) {
+                AirMouseAccessibilityService.endMultiTouch()
+                if (hands.size < 2 && output.firstOrNull()?.pinched == true) {
+                    val first = handStates[0]
+                    if (first != null) AirMouseAccessibilityService.beginStroke(first.cursorX, first.cursorY)
+                }
+            }
             multiGestureActive = false
             handStates.values.forEach { it.lastMultiX = Float.NaN; it.lastMultiY = Float.NaN }
         }
@@ -822,7 +831,7 @@ class IsaacAirMouseService : LifecycleService() {
         private const val SCROLL_RELEASE = 0.60f
         private const val DEADZONE_PX = 2.5f
         private const val LONG_PRESS_MS = 520L
-        private const val SCROLL_INTERVAL_MS = 65L
+        private const val SCROLL_INTERVAL_MS = 50L
         private const val DRAG_INTERVAL_MS = 50L
         private const val FRAME_POOL_SIZE = 3
         private const val HAND_SETTLE_MS = 150L
