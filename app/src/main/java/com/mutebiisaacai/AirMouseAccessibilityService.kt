@@ -106,6 +106,23 @@ class AirMouseAccessibilityService : AccessibilityService() {
         if (release != null) dispatchOne(release) {}
     }
 
+    private fun nonZeroGesturePath(
+        startX: Float,
+        startY: Float,
+        endX: Float,
+        endY: Float
+    ): Path = Path().apply {
+        moveTo(startX, startY)
+        if (isStationaryGestureSegment(startX, startY, endX, endY)) {
+            // Keep a held contact alive with a tiny out-and-back path instead
+            // of submitting a zero-length segment that Android may reject.
+            lineTo(startX + 0.5f, startY)
+            lineTo(startX, startY)
+        } else {
+            lineTo(endX, endY)
+        }
+    }
+
     private fun pumpStroke() {
         if (strokeBusy) return
         val previous = activeStroke ?: return
@@ -114,7 +131,7 @@ class AirMouseAccessibilityService : AccessibilityService() {
         if (next == null && !finish) return
         val x = next?.first ?: strokeX
         val y = next?.second ?: strokeY
-        val path = Path().apply { moveTo(strokeX, strokeY); lineTo(x, y) }
+        val path = nonZeroGesturePath(strokeX, strokeY, x, y)
         val continued = try { previous.continueStroke(path, 0L, 40L, !finish) }
             catch (_: Exception) { null }
         if (continued == null) {
@@ -225,8 +242,8 @@ class AirMouseAccessibilityService : AccessibilityService() {
         val ay = next?.get(1) ?: multiAY
         val bx = next?.get(2) ?: multiBX
         val by = next?.get(3) ?: multiBY
-        val pa = Path().apply { moveTo(multiAX, multiAY); lineTo(ax, ay) }
-        val pb = Path().apply { moveTo(multiBX, multiBY); lineTo(bx, by) }
+        val pa = nonZeroGesturePath(multiAX, multiAY, ax, ay)
+        val pb = nonZeroGesturePath(multiBX, multiBY, bx, by)
         val a = try { oldA.continueStroke(pa, 0L, 40L, !finish) } catch (_: Exception) { null }
         val b = try { oldB.continueStroke(pb, 0L, 40L, !finish) } catch (_: Exception) { null }
         if (a == null || b == null) {
