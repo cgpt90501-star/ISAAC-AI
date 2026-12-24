@@ -21,4 +21,10 @@ class AirMouseGestureRulesTest {
         assertFalse(shouldUsePrimaryHandGesture(1, 2, false))
         assertFalse(shouldUsePrimaryHandGesture(1, 2, true))
     }
+
+    @Test fun stationaryHoldIsDetectedSoAZeroLengthContinuationIsAvoided() {
+        assertTrue(isStationaryGestureSegment(100f, 100f, 100f, 100f))
+        assertTrue(isStationaryGestureSegment(100f, 100f, 100.05f, 100.05f))
+        assertFalse(isStationaryGestureSegment(100f, 100f, 101f, 100f))
+    }
 }
