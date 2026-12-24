@@ -355,6 +355,14 @@ class IsaacAirMouseService : LifecycleService() {
             return
         }
 
+        if (noHandSince != 0L && now - noHandSince >= HAND_REACQUIRE_RESET_MS) {
+            // Do not reuse stale pinch/filter anchors after a brief camera occlusion:
+            // release any held contact and reacquire from the last visible cursor point.
+            AirMouseAccessibilityService.cancelActive()
+            handStates.clear()
+            filters.clear()
+            multiGestureActive = false
+        }
         noHandSince = 0L
         if (lastHandSeenAt == 0L && handStates.isNotEmpty()) {
             handStates.clear()
@@ -892,6 +900,7 @@ class IsaacAirMouseService : LifecycleService() {
         private const val HAND_SETTLE_MS = 150L
         private const val STROKE_UPDATE_MS = 50L
         private const val HAND_LOST_MS = 300L
+        private const val HAND_REACQUIRE_RESET_MS = 120L
         private const val LOW_FPS_HIDE_MS = 2000L
         private const val DRAG_SLOP_PX = 20f
         private const val SCROLL_GAIN = 0.65f
