@@ -6,13 +6,22 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import androidx.camera.core.CameraSelector
@@ -29,50 +38,50 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 
+/**
+ * On-device hand tracking and pointer renderer.
+ * Camera frames are rotated using ImageInfo.rotationDegrees before inference.
+ */
 class IsaacAirMouseService : LifecycleService() {
-    private lateinit var worker: ExecutorService
+    private lateinit var analysisExecutor: ExecutorService
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var landmarker: HandLandmarker? = null
-    private var overlay: CursorOverlay? = null
+    private var cameraProvider: ProcessCameraProvider? = null
+    private var pointerOverlay: PointerOverlay? = null
+    private var debugOverlay: DebugOverlay? = null
     private var windowManager: WindowManager? = null
-    private var provider: ProcessCameraProvider? = null
-    private var originX = Float.NaN
-    private var originY = Float.NaN
-    private var cursorX = 0f
-    private var cursorY = 0f
-    private var secondX = 0f
-    private var secondY = 0f
-    private var lastX = Float.NaN
-    private var lastY = Float.NaN
-    private var lastSecondX = Float.NaN
-    private var lastSecondY = Float.NaN
-    private var filteredX = 0f
-    private var filteredY = 0f
-    private val filterX = OneEuroFilter()
-    private val filterY = OneEuroFilter()
-    private var pinch = false
-    private var longPressSent = false
-    private var pinchStartedAt = 0L
-    private var previousScrollY = Float.NaN
-    private var lastScrollAt = 0L
-    private var screenWidth = 1
-    private var screenHeight = 1
+    private var screenWidth = 1f
+    private var screenHeight = 1f
+    private val filters = mutableMapOf<Int, Pair<OneEuroFilter, OneEuroFilter>>()
+    private val handStates = mutableMapOf<Int, HandState>()
+    private var lastTimestamp = 0L
+    private var lastFrameNanos = 0L
+    private var fps = 0f
+    private var fpsFrames = 0
+    private var fpsWindowStart = 0L
     private var modelReady = false
 
     override fun onCreate() {
         super.onCreate()
         running = true
-        worker = Executors.newSingleThreadExecutor()
+        analysisExecutor = Executors.newSingleThreadExecutor()
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
         val metrics = resources.displayMetrics
-        screenWidth = metrics.widthPixels
-        screenHeight = metrics.heightPixels
+        screenWidth = metrics.widthPixels.toFloat()
+        screenHeight = metrics.heightPixels.toFloat()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        showOverlay()
+        if (!showOverlays()) {
+            stopSelf()
+            return
+        }
         createLandmarker()
-        startCamera()
+        if (modelReady) startCamera() else stopSelf()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -83,69 +92,90 @@ class IsaacAirMouseService : LifecycleService() {
 
     override fun onDestroy() {
         running = false
-        try { provider?.unbindAll() } catch (_: Exception) {}
+        try { cameraProvider?.unbindAll() } catch (_: Exception) {}
         try { landmarker?.close() } catch (_: Exception) {}
         landmarker = null
-        try { worker.shutdownNow() } catch (_: Exception) {}
-        try { overlay?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
-        overlay = null
+        try { analysisExecutor.shutdownNow() } catch (_: Exception) {}
+        try { pointerOverlay?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
+        try { debugOverlay?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
+        pointerOverlay = null
+        debugOverlay = null
+        handStates.clear()
+        filters.clear()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent): IBinder? = super.onBind(intent)
 
     private fun createLandmarker() {
+        val gpu = try {
+            BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(Delegate.GPU).build()
+        } catch (_: Exception) { null }
+        if (gpu != null) {
+            try {
+                landmarker = HandLandmarker.createFromOptions(this, options(gpu))
+                modelReady = true
+                return
+            } catch (_: Exception) { landmarker = null }
+        }
         try {
-            val gpu = BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(Delegate.GPU).build()
-            landmarker = HandLandmarker.createFromOptions(this, options(gpu))
+            val cpu = BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(Delegate.CPU).build()
+            landmarker = HandLandmarker.createFromOptions(this, options(cpu))
             modelReady = true
         } catch (_: Exception) {
-            try {
-                val cpu = BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(Delegate.CPU).build()
-                landmarker = HandLandmarker.createFromOptions(this, options(cpu))
-                modelReady = true
-            } catch (_: Exception) {
-                modelReady = false
-                stopSelf()
-            }
+            modelReady = false
         }
     }
 
-    private fun options(base: BaseOptions): HandLandmarker.HandLandmarkerOptions {
-        return HandLandmarker.HandLandmarkerOptions.builder()
+    private fun options(base: BaseOptions): HandLandmarker.HandLandmarkerOptions =
+        HandLandmarker.HandLandmarkerOptions.builder()
             .setBaseOptions(base)
             .setRunningMode(RunningMode.LIVE_STREAM)
             .setNumHands(2)
-            .setMinHandDetectionConfidence(0.55f)
-            .setMinHandPresenceConfidence(0.55f)
-            .setMinTrackingConfidence(0.55f)
+            .setMinHandDetectionConfidence(0.5f)
+            .setMinHandPresenceConfidence(0.5f)
+            .setMinTrackingConfidence(0.5f)
             .setResultListener { result, _ -> onLandmarks(result) }
             .setErrorListener { }
             .build()
-    }
 
     private fun startCamera() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             try {
-                val cameraProvider = future.get()
-                provider = cameraProvider
+                val provider = future.get()
+                cameraProvider = provider
                 val analysis = ImageAnalysis.Builder()
                     .setTargetResolution(android.util.Size(640, 480))
+                    .setTargetRotation(Surface.ROTATION_0)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
-                analysis.setAnalyzer(worker) { image ->
+                analysis.setAnalyzer(analysisExecutor) { proxy ->
                     try {
-                        val bitmap = image.toBitmap()
-                        val mpImage = BitmapImageBuilder(bitmap).build()
-                        landmarker?.detectAsync(mpImage, SystemClock.uptimeMillis())
+                        val source = proxy.toBitmap()
+                        val rotation = proxy.imageInfo.rotationDegrees
+                        val transform = Matrix().apply {
+                            postRotate(rotation.toFloat())
+                            // Front-camera preview and landmarks use the same mirrored orientation.
+                            postScale(-1f, 1f)
+                        }
+                        val uprightMirrored = Bitmap.createBitmap(
+                            source, 0, 0, source.width, source.height, transform, true
+                        )
+                        if (uprightMirrored !== source) source.recycle()
+                        val timestamp = max(SystemClock.uptimeMillis(), lastTimestamp + 1L)
+                        lastTimestamp = timestamp
+                        val mpImage = BitmapImageBuilder(uprightMirrored).build()
+                        mainHandler.post { debugOverlay?.setFrame(uprightMirrored) }
+                        landmarker?.detectAsync(mpImage, timestamp)
                     } catch (_: Exception) {
+                        // A bad camera frame is discarded; the analyzer continues with the next frame.
                     } finally {
-                        image.close()
+                        proxy.close()
                     }
                 }
-                cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
+                provider.unbindAll()
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
             } catch (_: Exception) {
                 stopSelf()
             }
@@ -154,139 +184,173 @@ class IsaacAirMouseService : LifecycleService() {
 
     @Synchronized
     private fun onLandmarks(result: HandLandmarkerResult) {
-        if (!modelReady) return
+        val now = SystemClock.uptimeMillis()
         val hands = result.landmarks()
         if (hands.isEmpty()) {
-            pinch = false
-            longPressSent = false
-            originX = Float.NaN
-            originY = Float.NaN
-            lastX = Float.NaN
-            lastY = Float.NaN
-            lastSecondX = Float.NaN
-            lastSecondY = Float.NaN
-            overlay?.update(null, null, false)
+            handStates.values.forEach { it.pinch = false; it.longPressSent = false }
+            handStates.clear()
+            filters.clear()
+            AirMouseAccessibilityService.cancelActive()
+            pointerOverlay?.update(emptyList())
+            debugOverlay?.setTracking(emptyList(), fps, false, false)
             return
         }
 
-        val first = hands[0]
-        val rawX = 1f - first[8].x()
-        val rawY = first[8].y()
-        val now = SystemClock.uptimeMillis()
-        if (originX.isNaN()) {
-            originX = rawX
-            originY = rawY
-            cursorX = screenWidth * 0.5f
-            cursorY = screenHeight * 0.5f
-            filteredX = cursorX
-            filteredY = cursorY
-        } else {
-            val targetX = (cursorX + (rawX - originX) * screenWidth * SENSITIVITY).coerceIn(4f, screenWidth - 4f)
-            val targetY = (cursorY + (rawY - originY) * screenHeight * SENSITIVITY).coerceIn(4f, screenHeight - 4f)
-            originX = rawX
-            originY = rawY
-            filteredX = filterX.filter(targetX, now)
-            filteredY = filterY.filter(targetY, now)
-            cursorX = filteredX
-            cursorY = filteredY
-        }
+        val output = ArrayList<PointerState>(hands.size)
+        val debugHands = ArrayList<List<Pair<Float, Float>>>(hands.size)
+        var anyPinch = false
+        var anyScroll = false
 
-        val thumb = first[4]
-        val index = first[8]
-        val middle = first[12]
-        val pinchDistance = distance(thumb.x(), thumb.y(), index.x(), index.y())
-        val middleDistance = distance(thumb.x(), thumb.y(), middle.x(), middle.y())
-        val scrollMode = pinchDistance < SCROLL_PINCH && middleDistance < SCROLL_PINCH
-        val isPinched = if (pinch) pinchDistance < PINCH_RELEASE else pinchDistance < PINCH_START
+        hands.take(2).forEachIndexed { handIndex, lm ->
+            if (lm.size < 21) return@forEachIndexed
+            val wrist = lm[0]
+            val thumb = lm[4]
+            val index = lm[8]
+            val middle = lm[12]
+            val palmScale = max(0.035f, hypot(lm[0].x() - lm[9].x(), lm[0].y() - lm[9].y()))
+            val pinchRatio = hypot(thumb.x() - index.x(), thumb.y() - index.y()) / palmScale
+            val middleRatio = hypot(thumb.x() - middle.x(), thumb.y() - middle.y()) / palmScale
+            val state = handStates.getOrPut(handIndex) { HandState() }
+            val scroll = if (state.scroll) pinchRatio < SCROLL_RELEASE && middleRatio < SCROLL_RELEASE
+                        else pinchRatio < SCROLL_START && middleRatio < SCROLL_START
+            val isPinched = if (state.pinch) pinchRatio < PINCH_RELEASE else pinchRatio < PINCH_START
+            anyPinch = anyPinch || isPinched
+            anyScroll = anyScroll || scroll
 
-        var secondPoint: Pair<Float, Float>? = null
-        var secondPinched = false
-        if (hands.size > 1) {
-            val second = hands[1]
-            secondPoint = mapSecond(second[8].x(), second[8].y())
-            secondPinched = distance(second[4].x(), second[4].y(), second[8].x(), second[8].y()) < PINCH_START
-        }
+            // Coordinates already have the front-camera mirror applied to the bitmap.
+            val nx = index.x().coerceIn(0f, 1f)
+            val ny = index.y().coerceIn(0f, 1f)
+            val filterPair = filters.getOrPut(handIndex) { OneEuroFilter() to OneEuroFilter() }
+            if (!state.initialized) {
+                state.initialized = true
+                state.anchorX = nx
+                state.anchorY = ny
+                state.cursorX = if (handIndex == 0) screenWidth * 0.5f else screenWidth * 0.65f
+                state.cursorY = screenHeight * 0.5f
+                state.lastCursorX = state.cursorX
+                state.lastCursorY = state.cursorY
+            } else {
+                val dx = (nx - state.anchorX) * screenWidth * SENSITIVITY
+                val dy = (ny - state.anchorY) * screenHeight * SENSITIVITY
+                state.anchorX = nx
+                state.anchorY = ny
+                val tx = (state.cursorX + dx).coerceIn(2f, screenWidth - 2f)
+                val ty = (state.cursorY + dy).coerceIn(2f, screenHeight - 2f)
+                state.cursorX = filterPair.first.filter(tx, now)
+                state.cursorY = filterPair.second.filter(ty, now)
+            }
 
-        if (scrollMode) {
-            if (!previousScrollY.isNaN()) {
-                val delta = cursorY - previousScrollY
-                if (now - lastScrollAt > 75L && kotlin.math.abs(delta) > 1.2f) {
-                    AirMouseAccessibilityService.scroll(delta)
-                    lastScrollAt = now
+            val angle = Math.toDegrees(atan2(index.x() - wrist.x(), wrist.y() - index.y()).toDouble()).toFloat()
+            val moved = hypot(state.cursorX - state.lastCursorX, state.cursorY - state.lastCursorY)
+            if (scroll) {
+                if (!state.scroll) state.lastScrollY = state.cursorY
+                val delta = state.lastScrollY - state.cursorY
+                if (abs(delta) >= 0.35f && now - state.lastActionAt >= SCROLL_INTERVAL_MS) {
+                    AirMouseAccessibilityService.scrollAt(state.cursorX, state.cursorY, delta)
+                    state.lastActionAt = now
+                    state.lastScrollY = state.cursorY
                 }
+                state.pinch = false
+                state.longPressSent = false
+            } else {
+                if (isPinched && !state.pinch) {
+                    state.pinchStartedAt = now
+                    state.longPressSent = false
+                    state.dragStarted = false
+                }
+                if (isPinched && !state.longPressSent && now - state.pinchStartedAt >= LONG_PRESS_MS) {
+                    AirMouseAccessibilityService.longPress(state.cursorX, state.cursorY)
+                    state.longPressSent = true
+                    state.lastActionAt = now
+                } else if (isPinched && state.longPressSent && moved > 1.4f && now - state.lastActionAt >= DRAG_INTERVAL_MS) {
+                    AirMouseAccessibilityService.drag(state.lastCursorX, state.lastCursorY, state.cursorX, state.cursorY)
+                    state.dragStarted = true
+                    state.lastActionAt = now
+                }
+                if (!isPinched && state.pinch && !state.longPressSent && now - state.pinchStartedAt < LONG_PRESS_MS) {
+                    AirMouseAccessibilityService.tap(state.cursorX, state.cursorY)
+                }
+                state.pinch = isPinched
             }
-            previousScrollY = cursorY
-            pinch = false
-            longPressSent = false
-        } else {
-            previousScrollY = Float.NaN
-            if (isPinched && !pinch) {
-                pinchStartedAt = now
-                longPressSent = false
-            }
-            if (isPinched && !longPressSent && now - pinchStartedAt >= LONG_PRESS_MS) {
-                AirMouseAccessibilityService.longPress(cursorX, cursorY)
-                longPressSent = true
-            }
-            if (!isPinched && pinch && !longPressSent) {
-                AirMouseAccessibilityService.tap(cursorX, cursorY)
-            }
-            pinch = isPinched
+            state.scroll = scroll
+            state.lastCursorX = state.cursorX
+            state.lastCursorY = state.cursorY
+            output.add(PointerState(state.cursorX, state.cursorY, angle, isPinched, scroll, handIndex))
+            debugHands.add(lm.map { Pair(it.x(), it.y()) })
         }
 
-        if (hands.size > 1 && secondPinched && secondPoint != null) {
-            val sx = secondPoint.first
-            val sy = secondPoint.second
-            if (!lastX.isNaN() && !lastSecondX.isNaN()) {
-                AirMouseAccessibilityService.twoFinger(lastX, lastY, cursorX, cursorY, lastSecondX, lastSecondY, sx, sy)
+        // Two simultaneous pinches provide two-finger motion. Android receives paired strokes.
+        if (hands.size >= 2 && output.size >= 2 && output[0].pinched && output[1].pinched) {
+            val a = handStates[0]!!
+            val b = handStates[1]!!
+            if (!a.lastMultiX.isNaN() && !b.lastMultiX.isNaN()) {
+                AirMouseAccessibilityService.multiTouch(
+                    a.lastMultiX, a.lastMultiY, a.cursorX, a.cursorY,
+                    b.lastMultiX, b.lastMultiY, b.cursorX, b.cursorY
+                )
             }
-            lastSecondX = sx
-            lastSecondY = sy
+            a.lastMultiX = a.cursorX; a.lastMultiY = a.cursorY
+            b.lastMultiX = b.cursorX; b.lastMultiY = b.cursorY
         } else {
-            lastSecondX = Float.NaN
-            lastSecondY = Float.NaN
+            handStates.values.forEach { it.lastMultiX = Float.NaN; it.lastMultiY = Float.NaN }
         }
 
-        if (pinch && longPressSent && !lastX.isNaN()) {
-            AirMouseAccessibilityService.drag(lastX, lastY, cursorX, cursorY)
-        }
-        lastX = cursorX
-        lastY = cursorY
-        overlay?.update(Pair(cursorX, cursorY), if (secondPinched) secondPoint else null, scrollMode)
+        updateFps(now)
+        pointerOverlay?.update(output)
+        debugOverlay?.setTracking(debugHands, fps, anyPinch, anyScroll)
+        // A lost second hand is removed immediately; a lost first hand cancels held actions.
+        handStates.keys.filter { it >= hands.size }.toList().forEach { handStates.remove(it); filters.remove(it) }
     }
 
-    private fun mapSecond(x: Float, y: Float): Pair<Float, Float> {
-        return Pair((1f - x).coerceIn(0f, 1f) * screenWidth, y.coerceIn(0f, 1f) * screenHeight)
+    private fun updateFps(now: Long) {
+        if (fpsWindowStart == 0L) fpsWindowStart = now
+        fpsFrames++
+        if (now - fpsWindowStart >= 1000L) {
+            fps = fpsFrames * 1000f / (now - fpsWindowStart).toFloat()
+            fpsFrames = 0
+            fpsWindowStart = now
+        }
     }
 
-    private fun distance(x1: Float, y1: Float, x2: Float, y2: Float): Float =
-        hypot(x1 - x2, y1 - y2)
-
-    private fun showOverlay() {
-        val view = CursorOverlay(this)
+    private fun showOverlays(): Boolean {
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else WindowManager.LayoutParams.TYPE_PHONE
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                   else WindowManager.LayoutParams.TYPE_PHONE
+        val cursor = PointerOverlay(this)
+        val cursorParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
-        try {
-            windowManager?.addView(view, params)
-            overlay = view
+        return try {
+            windowManager?.addView(cursor, cursorParams)
+            pointerOverlay = cursor
+            val debug = DebugOverlay(this)
+            val debugParams = WindowManager.LayoutParams(
+                dp(160), dp(220), type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = dp(8); y = dp(80)
+            }
+            windowManager?.addView(debug, debugParams)
+            debugOverlay = debug
+            true
         } catch (_: Exception) {
-            stopSelf()
+            try { pointerOverlay?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
+            false
         }
     }
 
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Hand Control", NotificationManager.IMPORTANCE_LOW))
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Hand Control", NotificationManager.IMPORTANCE_LOW)
+            )
         }
     }
 
@@ -304,35 +368,159 @@ class IsaacAirMouseService : LifecycleService() {
             .build()
     }
 
-    private class CursorOverlay(context: Context) : View(context) {
+    private data class PointerState(
+        val x: Float, val y: Float, val angle: Float,
+        val pinched: Boolean, val scrolling: Boolean, val hand: Int
+    )
+
+    private class HandState {
+        var initialized = false
+        var anchorX = 0f; var anchorY = 0f
+        var cursorX = 0f; var cursorY = 0f
+        var lastCursorX = 0f; var lastCursorY = 0f
+        var pinch = false; var scroll = false
+        var pinchStartedAt = 0L; var lastActionAt = 0L
+        var longPressSent = false; var dragStarted = false
+        var lastScrollY = 0f
+        var lastMultiX = Float.NaN; var lastMultiY = Float.NaN
+    }
+
+    private class PointerOverlay(context: Context) : View(context) {
+        private val density = resources.displayMetrics.density
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        @Volatile private var first: Pair<Float, Float>? = null
-        @Volatile private var second: Pair<Float, Float>? = null
-        @Volatile private var scrolling = false
-        fun update(a: Pair<Float, Float>?, b: Pair<Float, Float>?, scroll: Boolean) {
-            first = a; second = b; scrolling = scroll
-            postInvalidate()
-        }
+        @Volatile private var pointers: List<PointerState> = emptyList()
+        fun update(value: List<PointerState>) { pointers = value.toList(); postInvalidateOnAnimation() }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            first?.let { drawDot(canvas, it.first, it.second, 10f, 0xFFFFD36A.toInt()) }
-            second?.let { drawDot(canvas, it.first, it.second, 9f, 0xFF64D8FF.toInt()) }
-            if (scrolling) {
-                paint.color = 0xFFFFD36A.toInt()
-                paint.textSize = 34f
-                canvas.drawText("↕", 28f, 72f, paint)
+            pointers.forEach { p ->
+                canvas.save()
+                canvas.rotate(p.angle, p.x, p.y)
+                val path = Path().apply {
+                    moveTo(p.x, p.y)
+                    lineTo(p.x, p.y + 22f * density)
+                    lineTo(p.x + 5f * density, p.y + 17f * density)
+                    lineTo(p.x + 10f * density, p.y + 27f * density)
+                    lineTo(p.x + 14f * density, p.y + 25f * density)
+                    lineTo(p.x + 9f * density, p.y + 14f * density)
+                    lineTo(p.x + 19f * density, p.y + 14f * density)
+                    close()
+                }
+                paint.style = Paint.Style.FILL
+                paint.color = if (p.pinched) Color.rgb(255, 205, 95) else Color.WHITE
+                paint.setShadowLayer(2.5f * density, 1f * density, 2f * density, 0x99000000.toInt())
+                canvas.drawPath(path, paint)
+                paint.clearShadowLayer()
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1.35f * density
+                paint.color = Color.BLACK
+                canvas.drawPath(path, paint)
+                paint.style = Paint.Style.FILL
+                if (p.scrolling) {
+                    paint.color = Color.rgb(255, 205, 95)
+                    paint.textSize = 18f * density
+                    canvas.drawText("↕", p.x + 22f * density, p.y + 5f * density, paint)
+                }
+                canvas.restore()
             }
         }
-        private fun drawDot(canvas: Canvas, x: Float, y: Float, radius: Float, color: Int) {
-            paint.color = color
-            paint.style = Paint.Style.FILL
-            canvas.drawCircle(x, y, radius, paint)
-            paint.color = 0xAAFFFFFF.toInt()
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2f
-            canvas.drawCircle(x, y, radius + 4f, paint)
-            paint.style = Paint.Style.FILL
+    }
+
+    private inner class DebugOverlay(context: Context) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 10f * density }
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(80, 220, 160); strokeWidth = 1.2f * density }
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.YELLOW; style = Paint.Style.FILL }
+        private var frame: Bitmap? = null
+        private var hands: List<List<Pair<Float, Float>>> = emptyList()
+        private var currentFps = 0f
+        private var pinchOn = false
+        private var scrollOn = false
+        private var windowParams: WindowManager.LayoutParams? = null
+        private var downRawX = 0f; private var downRawY = 0f
+        private var downWindowX = 0; private var downWindowY = 0
+        private var dragging = false
+        private val closeRect = RectF()
+
+        fun setFrame(bitmap: Bitmap) { frame = bitmap; postInvalidate() }
+        fun setTracking(points: List<List<Pair<Float, Float>>>, rate: Float, pinch: Boolean, scroll: Boolean) {
+            hands = points; currentFps = rate; pinchOn = pinch; scrollOn = scroll; postInvalidate()
         }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat(); val h = height.toFloat()
+            bg.color = 0xDD101010.toInt(); canvas.drawRoundRect(0f, 0f, w, h, 9f * density, 9f * density, bg)
+            text.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            canvas.drawText("AIR MOUSE", 7f * density, 15f * density, text)
+            closeRect.set(w - 25f * density, 2f * density, w - 2f * density, 23f * density)
+            text.color = Color.RED; canvas.drawText("X", w - 17f * density, 16f * density, text); text.color = Color.WHITE
+            val imageRect = RectF(5f * density, 27f * density, w - 5f * density, h - 32f * density)
+            frame?.let { bmp ->
+                val scale = max(imageRect.width() / bmp.width, imageRect.height() / bmp.height)
+                val dw = bmp.width * scale; val dh = bmp.height * scale
+                val dst = RectF(imageRect.centerX() - dw / 2, imageRect.centerY() - dh / 2,
+                    imageRect.centerX() + dw / 2, imageRect.centerY() + dh / 2)
+                canvas.save(); canvas.clipRect(imageRect)
+                canvas.drawBitmap(bmp, null, dst, bg)
+                val connections = arrayOf(
+                    intArrayOf(0,1,2,3,4), intArrayOf(0,5,6,7,8),
+                    intArrayOf(5,9,10,11,12), intArrayOf(9,13,14,15,16),
+                    intArrayOf(13,17,18,19,20), intArrayOf(0,17), intArrayOf(5,9,13,17)
+                )
+                hands.forEach { hand ->
+                    fun point(i: Int): Pair<Float, Float> {
+                        val p = hand[i]
+                        return Pair(dst.left + p.first * dw, dst.top + p.second * dh)
+                    }
+                    connections.forEach { chain ->
+                        for (i in 0 until chain.size - 1) {
+                            val a = point(chain[i]); val b = point(chain[i + 1])
+                            canvas.drawLine(a.first, a.second, b.first, b.second, line)
+                        }
+                    }
+                    hand.take(21).forEachIndexed { i, _ ->
+                        val p = point(i); canvas.drawCircle(p.first, p.second, 1.8f * density, dot)
+                    }
+                }
+                canvas.restore()
+            }
+            text.textSize = 9f * density
+            canvas.drawText("FPS %.0f  Hands %d  Pinch %s  Scroll %s".format(currentFps, hands.size, if (pinchOn) "ON" else "OFF", if (scrollOn) "ON" else "OFF"),
+                5f * density, h - 10f * density, text)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val params = windowParams ?: return true
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX; downRawY = event.rawY
+                    downWindowX = params.x; downWindowY = params.y
+                    dragging = event.y < 25f * density && event.x < width - 25f * density
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging) {
+                        params.x = downWindowX + (event.rawX - downRawX).toInt()
+                        params.y = downWindowY + (event.rawY - downRawY).toInt()
+                        try { windowManager?.updateViewLayout(this, params) } catch (_: Exception) {}
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (closeRect.contains(event.x, event.y)) {
+                        visibility = GONE
+                        try { windowManager?.removeView(this) } catch (_: Exception) {}
+                        debugOverlay = null
+                    }
+                    return true
+                }
+            }
+            return true
+        }
+
+        fun attachParams(params: WindowManager.LayoutParams) { windowParams = params }
     }
 
     companion object {
@@ -341,19 +529,21 @@ class IsaacAirMouseService : LifecycleService() {
         private const val NOTIFICATION_ID = 7102
         private const val MODEL_ASSET = "hand_landmarker.task"
         private const val SENSITIVITY = 2.5f
-        private const val PINCH_START = 0.045f
-        private const val PINCH_RELEASE = 0.065f
-        private const val SCROLL_PINCH = 0.055f
+        private const val PINCH_START = 0.28f
+        private const val PINCH_RELEASE = 0.39f
+        private const val SCROLL_START = 0.30f
+        private const val SCROLL_RELEASE = 0.42f
         private const val LONG_PRESS_MS = 520L
+        private const val SCROLL_INTERVAL_MS = 65L
+        private const val DRAG_INTERVAL_MS = 55L
         @Volatile var running = false
             private set
     }
 }
 
-
 private class OneEuroFilter(
-    private val minCutoff: Float = 1.2f,
-    private val beta: Float = 0.035f,
+    private val minCutoff: Float = 1.35f,
+    private val beta: Float = 0.055f,
     private val derivativeCutoff: Float = 1.0f
 ) {
     private var previousTime = 0L
@@ -363,25 +553,21 @@ private class OneEuroFilter(
 
     fun filter(value: Float, timestampMs: Long): Float {
         if (!initialized) {
-            initialized = true
-            previousTime = timestampMs
-            previousValue = value
+            initialized = true; previousTime = timestampMs; previousValue = value
             return value
         }
         val dt = ((timestampMs - previousTime).coerceAtLeast(1L) / 1000f).coerceIn(0.001f, 0.2f)
         val derivative = (value - previousValue) / dt
-        val derivativeAlpha = smoothingAlpha(derivativeCutoff, dt)
+        val derivativeAlpha = alpha(derivativeCutoff, dt)
         val filteredDerivative = derivativeAlpha * derivative + (1f - derivativeAlpha) * previousDerivative
         val cutoff = minCutoff + beta * kotlin.math.abs(filteredDerivative)
-        val alpha = smoothingAlpha(cutoff, dt)
-        val filtered = alpha * value + (1f - alpha) * previousValue
-        previousTime = timestampMs
-        previousValue = filtered
-        previousDerivative = filteredDerivative
+        val a = alpha(cutoff, dt)
+        val filtered = a * value + (1f - a) * previousValue
+        previousTime = timestampMs; previousValue = filtered; previousDerivative = filteredDerivative
         return filtered
     }
 
-    private fun smoothingAlpha(cutoff: Float, dt: Float): Float {
+    private fun alpha(cutoff: Float, dt: Float): Float {
         val tau = 1f / (2f * Math.PI.toFloat() * cutoff.coerceAtLeast(0.01f))
         return 1f / (1f + tau / dt)
     }
