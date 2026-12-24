@@ -17,6 +17,7 @@ jobs:
   # deployment and live health verification have all passed.
   build:
     needs: cloudflare-worker-compatibility
+    if: ${{ always() && (needs.cloudflare-worker-compatibility.result == 'success' || needs.cloudflare-worker-compatibility.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -410,6 +411,8 @@ jobs:
 
   cloudflare-worker-compatibility:
     name: System Connector Cloudflare Runtime and Deployment
+    # Android-only Air Mouse commits must not redeploy or touch the existing Worker.
+    if: ${{ !contains(github.event.head_commit.message, 'Air Mouse') && !contains(github.event.head_commit.message, 'air-mouse') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
