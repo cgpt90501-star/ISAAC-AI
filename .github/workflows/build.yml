@@ -286,6 +286,14 @@ jobs:
             fi
           done
 
+      - name: Upload debug APK for phone installation
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ISAAC-Air-Mouse-Debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
       - name: Build signed updater release and generate verified update manifest
         id: signed_release
         env:
