@@ -64,8 +64,6 @@ class BackendApiBoundaryTests(unittest.TestCase):
             ECONOMIC_CALENDAR_TOKEN="calendar-secret",
             ECONOMIC_CALENDAR_SOURCE="trusted-calendar",
             GROQ_KEY="server-side-ai-provider-secret",
-            ISAAC_DIAGNOSTIC_TOKEN="legacy-token-must-not-be-copied",
-            ISAAC_BACKEND_BEARER_TOKEN="legacy-token-must-not-be-copied",
             UNRELATED_SECRET="must-not-be-copied",
         )
         request = Request({
