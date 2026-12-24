@@ -1,3 +1,5 @@
+import java.net.URL
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -99,7 +101,7 @@ tasks.register("downloadHandLandmarkerModel") {
         val model = handLandmarkerModel.asFile
         if (!model.exists() || model.length() < 1_000_000L) {
             model.parentFile.mkdirs()
-            val source = java.net.URL("https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task")
+            val source = URL("https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task")
             source.openStream().use { input -> model.outputStream().use { output -> input.copyTo(output) } }
         }
         check(model.exists() && model.length() > 1_000_000L) { "MediaPipe hand_landmarker.task download failed." }
