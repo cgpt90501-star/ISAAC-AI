@@ -4573,6 +4573,13 @@ fun IsaacApp() {
                         DropdownMenuItem(text = { Text("Updates and news", color = Color.White) }, onClick = { showWorkspaceMenu = false; showUpdatesPage = true })
                         DropdownMenuItem(text = { Text("Smart Updater", color = Gold) }, onClick = { showWorkspaceMenu = false; showSmartUpdater = true })
                         DropdownMenuItem(text = { Text("Home workspace", color = Color.White) }, onClick = { showWorkspaceMenu = false; workspace = "HOME" })
+                        DropdownMenuItem(
+                            text = { Text("Hand Control - Air Mouse", color = Gold) },
+                            onClick = {
+                                showWorkspaceMenu = false
+                                IsaacAirMousePermissionGate.toggle(context)
+                            }
+                        )
                     }
                 }
 
