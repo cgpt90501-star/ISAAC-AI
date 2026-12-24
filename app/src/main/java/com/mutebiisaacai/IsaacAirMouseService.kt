@@ -419,7 +419,7 @@ class IsaacAirMouseService : LifecycleService() {
                     state.stillLocked = false
                 }
                 // Keep the requested 2.5x baseline, adding only a restrained gain for fast sweeps.
-                val dynamicGain = (SENSITIVITY + (handSpeed * 0.10f).coerceIn(0f, 0.85f))
+                val dynamicGain = (SENSITIVITY + (handSpeed * 0.55f).coerceIn(0f, 0.85f))
                 val dx = rawDx * screenWidth * dynamicGain
                 val dy = rawDy * screenHeight * dynamicGain
                 state.anchorX = nx
@@ -433,7 +433,13 @@ class IsaacAirMouseService : LifecycleService() {
                 }
             }
 
-            val angle = Math.toDegrees(atan2(index.x() - wrist.x(), wrist.y() - index.y()).toDouble()).toFloat()
+            val rawAngle = Math.toDegrees(atan2(index.x() - wrist.x(), wrist.y() - index.y()).toDouble()).toFloat()
+            if (!state.angleInitialized) { state.pointerAngle = rawAngle; state.angleInitialized = true }
+            else {
+                var angleDelta = (rawAngle - state.pointerAngle + 540f) % 360f - 180f
+                state.pointerAngle += angleDelta * 0.25f
+            }
+            val angle = state.pointerAngle
             val moved = hypot(state.cursorX - state.lastCursorX, state.cursorY - state.lastCursorY)
             if (scroll) {
                 if (!wasScrolling) {
@@ -529,7 +535,7 @@ class IsaacAirMouseService : LifecycleService() {
                    else WindowManager.LayoutParams.TYPE_PHONE
         return try {
             val wm = windowManager ?: return false
-            val cursor = PointerOverlay(this, wm, dp(36), type)
+            val cursor = PointerOverlay(this, wm, dp(28), type)
             pointerOverlay = cursor
             val debug = DebugOverlay(this)
             val debugParams = WindowManager.LayoutParams(
@@ -611,6 +617,8 @@ class IsaacAirMouseService : LifecycleService() {
         var pinchStartX = 0f; var pinchStartY = 0f
         var pinchAnchorNx = 0f; var pinchAnchorNy = 0f
         var lastStrokeUpdateAt = 0L
+        var angleInitialized = false
+        var pointerAngle = 0f
         var stillSince = 0L
         var stillLocked = false
         var scrollAnchorY = 0f; var scrollAccumulated = 0f
@@ -694,6 +702,7 @@ class IsaacAirMouseService : LifecycleService() {
             super.onDraw(canvas)
             val p = pointer ?: return
             canvas.save()
+            canvas.scale(0.93f, 0.93f)
             canvas.rotate(p.angle, 0f, 0f)
             val path = Path().apply {
                 moveTo(0f, 0f)
