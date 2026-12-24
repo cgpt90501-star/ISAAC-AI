@@ -149,6 +149,7 @@ class IsaacAirMouseService : LifecycleService() {
                 val analysis = ImageAnalysis.Builder()
                     .setTargetResolution(android.util.Size(640, 480))
                     .setTargetRotation(Surface.ROTATION_0)
+                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis.setAnalyzer(analysisExecutor) { proxy ->
@@ -208,13 +209,12 @@ class IsaacAirMouseService : LifecycleService() {
             val thumb = lm[4]
             val index = lm[8]
             val middle = lm[12]
-            val palmScale = max(0.035f, hypot(lm[0].x() - lm[9].x(), lm[0].y() - lm[9].y()))
+            val palmScale = max(0.025f, hypot(lm[5].x() - lm[17].x(), lm[5].y() - lm[17].y()))
             val pinchRatio = hypot(thumb.x() - index.x(), thumb.y() - index.y()) / palmScale
             val middleRatio = hypot(thumb.x() - middle.x(), thumb.y() - middle.y()) / palmScale
             val state = handStates.getOrPut(handIndex) { HandState() }
-            val scroll = if (state.scroll) pinchRatio < SCROLL_RELEASE && middleRatio < SCROLL_RELEASE
-                        else pinchRatio < SCROLL_START && middleRatio < SCROLL_START
-            val isPinched = if (state.pinch) pinchRatio < PINCH_RELEASE else pinchRatio < PINCH_START
+            val scroll = if (state.scroll) middleRatio < SCROLL_RELEASE else middleRatio < SCROLL_START
+            val isPinched = !scroll && (if (state.pinch) pinchRatio < PINCH_RELEASE else pinchRatio < PINCH_START)
             anyPinch = anyPinch || isPinched
             anyScroll = anyScroll || scroll
 
@@ -243,10 +243,12 @@ class IsaacAirMouseService : LifecycleService() {
                 state.anchorX = nx
                 state.anchorY = ny
                 state.lastSampleAt = now
-                val tx = (state.cursorX + dx).coerceIn(2f, screenWidth - 2f)
-                val ty = (state.cursorY + dy).coerceIn(2f, screenHeight - 2f)
-                state.cursorX = filterPair.first.filter(tx, now)
-                state.cursorY = filterPair.second.filter(ty, now)
+                if (!isPinched && !scroll && hypot(dx, dy) >= DEADZONE_PX) {
+                    val tx = (state.cursorX + dx).coerceIn(2f, screenWidth - 2f)
+                    val ty = (state.cursorY + dy).coerceIn(2f, screenHeight - 2f)
+                    state.cursorX = filterPair.first.filter(tx, now)
+                    state.cursorY = filterPair.second.filter(ty, now)
+                }
             }
 
             val angle = Math.toDegrees(atan2(index.x() - wrist.x(), wrist.y() - index.y()).toDouble()).toFloat()
@@ -548,10 +550,11 @@ class IsaacAirMouseService : LifecycleService() {
         private const val NOTIFICATION_ID = 7102
         private const val MODEL_ASSET = "hand_landmarker.task"
         private const val SENSITIVITY = 2.5f
-        private const val PINCH_START = 0.28f
-        private const val PINCH_RELEASE = 0.39f
-        private const val SCROLL_START = 0.30f
-        private const val SCROLL_RELEASE = 0.42f
+        private const val PINCH_START = 0.42f
+        private const val PINCH_RELEASE = 0.62f
+        private const val SCROLL_START = 0.40f
+        private const val SCROLL_RELEASE = 0.60f
+        private const val DEADZONE_PX = 2.5f
         private const val LONG_PRESS_MS = 520L
         private const val SCROLL_INTERVAL_MS = 65L
         private const val DRAG_INTERVAL_MS = 55L
@@ -563,9 +566,9 @@ class IsaacAirMouseService : LifecycleService() {
 private class OneEuroFilter(
     // A higher minimum cutoff keeps slow aiming responsive; beta increases filtering
     // bandwidth as movement speed rises, avoiding the "lazy cursor" feel.
-    private val minCutoff: Float = 3.2f,
-    private val beta: Float = 0.22f,
-    private val derivativeCutoff: Float = 1.5f
+    private val minCutoff: Float = 1.0f,
+    private val beta: Float = 0.007f,
+    private val derivativeCutoff: Float = 1.0f
 ) {
     private var previousTime = 0L
     private var previousValue = 0f
@@ -585,7 +588,7 @@ private class OneEuroFilter(
         val a = alpha(cutoff, dt)
         val filtered = a * value + (1f - a) * previousValue
         // A tiny 5ms lead compensates for inference/render scheduling without large overshoot.
-        val lead = (filteredDerivative * 0.005f).coerceIn(-3.5f, 3.5f)
+        val lead = if (kotlin.math.abs(filteredDerivative) < 8f) 0f else (filteredDerivative * 0.030f).coerceIn(-12f, 12f)
         previousTime = timestampMs; previousValue = filtered; previousDerivative = filteredDerivative
         return filtered + lead
     }
