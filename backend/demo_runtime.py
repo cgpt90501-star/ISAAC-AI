@@ -128,6 +128,7 @@ class SignedExnessPreflightEvidence:
         self._connection_account = None
         self._connection_conditions = None
         self._connection_instruments = None
+        self._connection_verified_at_ms = None
 
     async def verify_connection(self):
         """Verify static DEMO/account/instrument permissions once at connect time."""
@@ -151,6 +152,7 @@ class SignedExnessPreflightEvidence:
         self._connection_account = dict(account)
         self._connection_conditions = dict(conditions)
         self._connection_instruments = tuple(instruments)
+        self._connection_verified_at_ms = self.clock_ms()
         return {"account": dict(account), "instrument_conditions": dict(conditions),
                 "instruments": tuple(instruments), "account_mode": "DEMO"}
 
@@ -250,8 +252,10 @@ class SignedExnessPreflightEvidence:
         if (not isinstance(account, dict) or not isinstance(conditions, dict)
                 or not isinstance(instruments, tuple) or "EURUSD" not in instruments):
             raise ValueError("Connection-time DEMO verification is missing; reconnect before trading.")
-        account_at = self.clock_ms()
-        conditions_at = account_at
+        account_at = self._connection_verified_at_ms
+        conditions_at = self._connection_verified_at_ms
+        if not isinstance(account_at, int):
+            raise ValueError("Connection-time DEMO verification timestamp is missing.")
         snapshot = await self.read_client.read_trading_snapshot()
         snapshot_at = self.clock_ms()
         validate_trading_state_snapshot({
