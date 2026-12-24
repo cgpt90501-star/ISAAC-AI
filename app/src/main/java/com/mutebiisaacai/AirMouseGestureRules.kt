@@ -10,3 +10,15 @@ internal fun shouldUsePrimaryHandGesture(
     detectedHandCount: Int,
     secondaryHandPinched: Boolean
 ): Boolean = handIndex == 0 && (detectedHandCount < 2 || !secondaryHandPinched)
+
+/**
+ * Accessibility continuation paths must have non-zero length, even when the
+ * user is holding still during a long press.
+ */
+internal fun isStationaryGestureSegment(
+    startX: Float,
+    startY: Float,
+    endX: Float,
+    endY: Float
+): Boolean = kotlin.math.abs(endX - startX) < 0.1f &&
+    kotlin.math.abs(endY - startY) < 0.1f
