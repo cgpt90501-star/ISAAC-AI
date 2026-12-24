@@ -212,8 +212,8 @@ class IsaacAirMouseService : LifecycleService() {
             .setMinHandPresenceConfidence(0.5f)
             .setMinTrackingConfidence(0.5f)
             .setResultListener { result, timestamp ->
-                val resultTimestamp: Long = timestamp.toLong()
-                val frameResources: Pair<MPImage, FrameSlot>? = pendingFrameCleanup.remove(resultTimestamp)
+                val resultTimestamp: Long = timestamp.toLongOrNull() ?: -1L
+                val frameResources: Pair<MPImage, FrameSlot>? = if (resultTimestamp >= 0L) pendingFrameCleanup.remove(resultTimestamp) else null
                 if (frameResources != null) {
                     try { frameResources.first.close() } catch (_: Exception) {}
                     framePool.offer(frameResources.second)
