@@ -49,7 +49,8 @@ class IsaacAirMouseService : LifecycleService() {
     private var lastSecondY = Float.NaN
     private var filteredX = 0f
     private var filteredY = 0f
-    private var filterReady = false
+    private val filterX = OneEuroFilter()
+    private val filterY = OneEuroFilter()
     private var pinch = false
     private var longPressSent = false
     private var pinchStartedAt = 0L
@@ -178,16 +179,13 @@ class IsaacAirMouseService : LifecycleService() {
             cursorY = screenHeight * 0.5f
             filteredX = cursorX
             filteredY = cursorY
-            filterReady = true
         } else {
             val targetX = (cursorX + (rawX - originX) * screenWidth * SENSITIVITY).coerceIn(4f, screenWidth - 4f)
             val targetY = (cursorY + (rawY - originY) * screenHeight * SENSITIVITY).coerceIn(4f, screenHeight - 4f)
             originX = rawX
             originY = rawY
-            val dt = 1f / 30f
-            val alpha = (0.62f + hypot(targetX - filteredX, targetY - filteredY) / 900f).coerceIn(0.62f, 0.92f)
-            filteredX += (targetX - filteredX) * alpha
-            filteredY += (targetY - filteredY) * alpha
+            filteredX = filterX.filter(targetX, now)
+            filteredY = filterY.filter(targetY, now)
             cursorX = filteredX
             cursorY = filteredY
         }
@@ -349,5 +347,42 @@ class IsaacAirMouseService : LifecycleService() {
         private const val LONG_PRESS_MS = 520L
         @Volatile var running = false
             private set
+    }
+}
+
+
+private class OneEuroFilter(
+    private val minCutoff: Float = 1.2f,
+    private val beta: Float = 0.035f,
+    private val derivativeCutoff: Float = 1.0f
+) {
+    private var previousTime = 0L
+    private var previousValue = 0f
+    private var previousDerivative = 0f
+    private var initialized = false
+
+    fun filter(value: Float, timestampMs: Long): Float {
+        if (!initialized) {
+            initialized = true
+            previousTime = timestampMs
+            previousValue = value
+            return value
+        }
+        val dt = ((timestampMs - previousTime).coerceAtLeast(1L) / 1000f).coerceIn(0.001f, 0.2f)
+        val derivative = (value - previousValue) / dt
+        val derivativeAlpha = smoothingAlpha(derivativeCutoff, dt)
+        val filteredDerivative = derivativeAlpha * derivative + (1f - derivativeAlpha) * previousDerivative
+        val cutoff = minCutoff + beta * kotlin.math.abs(filteredDerivative)
+        val alpha = smoothingAlpha(cutoff, dt)
+        val filtered = alpha * value + (1f - alpha) * previousValue
+        previousTime = timestampMs
+        previousValue = filtered
+        previousDerivative = filteredDerivative
+        return filtered
+    }
+
+    private fun smoothingAlpha(cutoff: Float, dt: Float): Float {
+        val tau = 1f / (2f * Math.PI.toFloat() * cutoff.coerceAtLeast(0.01f))
+        return 1f / (1f + tau / dt)
     }
 }
