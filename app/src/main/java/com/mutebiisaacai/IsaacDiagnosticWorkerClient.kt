@@ -49,7 +49,7 @@ class IsaacDiagnosticWorkerClient(
 
     suspend fun diagnose(): JSONObject = withContext(Dispatchers.IO) {
         val token = bearerToken?.takeIf(::isValidToken)
-            ?: throw IllegalArgumentException("Generate and save the diagnostic token first.")
+            ?: throw IllegalArgumentException("Generate and save the Worker access token first.")
         get("diagnose", authenticated = true, token = token)
     }
 
@@ -63,7 +63,7 @@ class IsaacDiagnosticWorkerClient(
         http.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException(
-                    if (response.code == 401) "Diagnostic token rejected (HTTP 401). Check ISAAC_DIAGNOSTIC_TOKEN in Cloudflare."
+                    if (response.code == 401) "Worker rejected the access token (HTTP 401). Check ISAAC_APP_BEARER_TOKEN on the diagnostics Worker."
                     else "Diagnostic Worker request failed (HTTP ${response.code})."
                 )
             }

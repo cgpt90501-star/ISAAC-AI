@@ -42,11 +42,9 @@ internal fun IsaacTradingConnectionPanel(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val diagnosticVault = remember(context) { IsaacDiagnosticTokenVault(context) }
-    // Diagnostic and trusted execution Workers have independent bearer secrets.
-    val legacyVault = remember(context) { IsaacBackendTokenVault(context) }
+    // One encrypted app token is shared by both Worker endpoints. Worker roles remain separate.
     val scope = rememberCoroutineScope()
     var token by remember { mutableStateOf(diagnosticVault.read().orEmpty()) }
-    var executionToken by remember { mutableStateOf(legacyVault.read().orEmpty()) }
     var status by remember { mutableStateOf("Diagnostics have not been run.") }
     var account by remember { mutableStateOf("Not verified") }
     var market by remember { mutableStateOf("Not supplied by diagnostic Worker") }
@@ -62,14 +60,14 @@ internal fun IsaacTradingConnectionPanel(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("CONNECTION & SECURITY", color = ConnectionCyan, fontSize = 12.sp)
         Text(
-            "Diagnostics and trusted DEMO execution use separate private tokens. Save each token in the matching Cloudflare Worker secret. Never enter your Exness private signing key here.",
+            "Generate one access token and use the same value for ISAAC_APP_BEARER_TOKEN on both Cloudflare Workers. Diagnostics stays read-only; trusted execution stays DEMO-only. Never enter your Exness private signing key here.",
             color = ConnectionMuted, fontSize = 9.sp
         )
         OutlinedTextField(
             value = token,
             onValueChange = { token = it },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("ISAAC Exness diagnostic token") },
+            label = { Text("ISAAC Worker access token") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
@@ -78,7 +76,7 @@ internal fun IsaacTradingConnectionPanel(
             Button(enabled = !busy && !diagnosticVault.hasToken(), onClick = {
                 try {
                     token = diagnosticVault.generateAndSaveToken()
-                    status = "New diagnostic token saved. Update ISAAC_DIAGNOSTIC_TOKEN on isaac-exness-diagnostics."
+                    status = "One access token saved. Set this same value as ISAAC_APP_BEARER_TOKEN on both Cloudflare Workers."
                 } catch (_: Exception) {
                     status = "Diagnostic token generation failed on this device."
                 }
@@ -88,50 +86,13 @@ internal fun IsaacTradingConnectionPanel(
                 onClick = {
                     try {
                         diagnosticVault.save(token)
-                        status = "Diagnostic token saved securely on this device."
+                        status = "One access token saved securely on this device."
                     } catch (_: Exception) {
                         status = "Diagnostic token format invalid or secure storage unavailable."
                     }
                 }
             ) { Text("SAVE SECURELY", fontSize = 9.sp) }
         }
-        OutlinedTextField(
-            value = executionToken,
-            onValueChange = { executionToken = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Trusted DEMO execution token") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(enabled = !busy && !legacyVault.hasToken(), onClick = {
-                try {
-                    executionToken = legacyVault.generateAndSaveToken()
-                    status = "New trusted token saved. Update ISAAC_BACKEND_BEARER_TOKEN on isaac-ai-trusted-backend."
-                } catch (_: Exception) {
-                    status = "Trusted token generation failed on this device."
-                }
-            }) { Text(if (legacyVault.hasToken()) "BACKEND TOKEN SAVED" else "GENERATE BACKEND TOKEN", fontSize = 8.sp) }
-            Button(
-                enabled = executionToken.length in 32..512 && !executionToken.any(Char::isWhitespace) && !busy,
-                onClick = {
-                    try {
-                        legacyVault.save(executionToken)
-                        status = "Trusted execution token saved securely on this device."
-                    } catch (_: Exception) {
-                        status = "Trusted token format invalid or secure storage unavailable."
-                    }
-                }
-            ) { Text("SAVE BACKEND TOKEN", fontSize = 8.sp) }
-        }
-        Button(
-            enabled = executionToken.length in 32..512 && !executionToken.any(Char::isWhitespace),
-            onClick = {
-                clipboard.setText(AnnotatedString(executionToken))
-                status = "Trusted execution token copied. Treat it like a password."
-            }
-        ) { Text("COPY BACKEND TOKEN", fontSize = 9.sp) }
         Button(
             enabled = token.length in 32..512 && !token.any(Char::isWhitespace),
             onClick = {
@@ -140,15 +101,13 @@ internal fun IsaacTradingConnectionPanel(
             }
         ) { Text("COPY TOKEN", fontSize = 9.sp) }
 
-        Button(enabled = !busy && diagnosticVault.hasToken() && legacyVault.hasToken(), onClick = {
+        Button(enabled = !busy && diagnosticVault.hasToken(), onClick = {
             scope.launch {
                 busy = true
                 status = "Checking ISAAC Exness Diagnostics Worker…"
                 try {
                     val savedToken = diagnosticVault.read()
                         ?: throw IllegalStateException("Generate and save the diagnostic token first.")
-                    val savedExecutionToken = legacyVault.read()
-                        ?: throw IllegalStateException("Save the trusted DEMO execution token first.")
                     val client = IsaacDiagnosticWorkerClient(bearerToken = savedToken)
                     val health = client.checkHealth()
                     if (!health.identityVerified) {
@@ -162,8 +121,7 @@ internal fun IsaacTradingConnectionPanel(
                         status = "Worker responded, but its identity check failed. No trading data was accepted."
                     } else {
                         val tradingClient = IsaacTrustedBackendClient(
-                            bearerToken = savedToken,
-                            executionBearerToken = savedExecutionToken
+                            bearerToken = savedToken
                         )
                         val trustedHealth = tradingClient.checkTrustedWorkerHealth()
                         check(trustedHealth.identityVerified) { trustedHealth.message }

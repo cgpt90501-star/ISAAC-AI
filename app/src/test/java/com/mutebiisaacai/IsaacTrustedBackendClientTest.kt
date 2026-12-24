@@ -26,6 +26,18 @@ class IsaacTrustedBackendClientTest {
     }
 
     @Test
+    fun bothWorkerClientsAcceptTheSameSingleBearerToken() {
+        val shared = "one-app-token-for-diagnostics-and-trading-123456"
+        val diagnosticClient = IsaacDiagnosticWorkerClient(bearerToken = shared)
+        val trustedClient = IsaacTrustedBackendClient(bearerToken = shared)
+        assertTrue(IsaacDiagnosticWorkerClient.isValidToken(shared))
+        assertEquals("https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
+            IsaacTrustedBackendClient.DEFAULT_BASE_URL)
+        assertEquals("https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/",
+            IsaacTrustedBackendClient.DEFAULT_EXECUTION_BASE_URL)
+    }
+
+    @Test
     fun routesTradingMutationsToTheExistingTrustedBackendWorker() {
         assertEquals("https://isaac-ai-trusted-backend.mutebiisaac333.workers.dev/",
             IsaacTrustedBackendClient.DEFAULT_EXECUTION_BASE_URL)

@@ -28,7 +28,6 @@ class IsaacTrustedBackendClient(
     baseUrl: String = DEFAULT_BASE_URL,
     private val bearerToken: String,
     executionBaseUrl: String = DEFAULT_EXECUTION_BASE_URL,
-    private val executionBearerToken: String = bearerToken,
     private val http: OkHttpClient = defaultHttpClient(),
     private val assistantHttp: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -42,10 +41,7 @@ class IsaacTrustedBackendClient(
 
     init {
         require(bearerToken.length in 32..512 && bearerToken.none(Char::isWhitespace)) {
-            "A valid diagnostic access token is required."
-        }
-        require(executionBearerToken.length in 32..512 && executionBearerToken.none(Char::isWhitespace)) {
-            "A valid trusted execution access token is required."
+            "A valid ISAAC Worker access token is required."
         }
     }
 
@@ -329,8 +325,8 @@ class IsaacTrustedBackendClient(
                 executionRoot,
                 "v1/risk/state",
                 mapOf("proposed_volume" to proposedVolume),
-                executionBearerToken,
-                "ISAAC_BACKEND_BEARER_TOKEN"
+                bearerToken,
+                "ISAAC_APP_BEARER_TOKEN"
             )
         )
     }
@@ -548,14 +544,14 @@ class IsaacTrustedBackendClient(
         val url = executionRoot.newBuilder().addPathSegments(path).build()
         val request = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer $executionBearerToken")
+            .header("Authorization", "Bearer $bearerToken")
             .header("Accept", "application/json")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val message = if (response.code == 401) {
-                    "Trusted Worker rejected authentication (HTTP 401). Check ISAAC_BACKEND_BEARER_TOKEN on isaac-ai-trusted-backend; no action was accepted."
+                    "Trusted Worker rejected authentication (HTTP 401). Check ISAAC_APP_BEARER_TOKEN on isaac-ai-trusted-backend; no action was accepted."
                 } else {
                     "ISAAC DEMO request was blocked (HTTP ${response.code}); no success is assumed."
                 }
@@ -592,10 +588,10 @@ class IsaacTrustedBackendClient(
     }
 
     private fun get(path: String, query: Map<String, String> = emptyMap()): JSONObject =
-        getFrom(root, path, query, bearerToken, "ISAAC_DIAGNOSTIC_TOKEN")
+        getFrom(root, path, query, bearerToken, "ISAAC_APP_BEARER_TOKEN")
 
     private fun getExecution(path: String): JSONObject =
-        getFrom(executionRoot, path, emptyMap(), executionBearerToken, "ISAAC_BACKEND_BEARER_TOKEN")
+        getFrom(executionRoot, path, emptyMap(), bearerToken, "ISAAC_APP_BEARER_TOKEN")
 
     private fun getFrom(
         base: HttpUrl,

@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 class IsaacDiagnosticTokenVaultTest {
 
     @Test
-    fun firstGeneratedDiagnosticTokenIsPersistedAndHasStrongShape() {
+    fun firstGeneratedSharedWorkerTokenIsPersistedAndHasStrongShape() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("isaac_exness_diagnostic_secure_store", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
@@ -27,7 +27,7 @@ class IsaacDiagnosticTokenVaultTest {
     }
 
     @Test
-    fun generatingAgainCannotSilentlyReplaceAnExistingDiagnosticToken() {
+    fun generatingAgainCannotSilentlyReplaceAnExistingSharedToken() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("isaac_exness_diagnostic_secure_store", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
