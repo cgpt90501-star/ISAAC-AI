@@ -19,6 +19,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.PorterDuff
 import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
@@ -37,6 +38,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
@@ -45,6 +47,7 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -79,7 +82,9 @@ class IsaacAirMouseService : LifecycleService() {
     private var noHandSince = 0L
     private var lowFpsSince = 0L
     private var multiGestureActive = false
-    private val pendingFrameCleanup = ConcurrentHashMap<Long, () -> Unit>()
+    private val pendingFrameCleanup = ConcurrentHashMap<Long, Pair<MPImage, FrameSlot>>()
+    private val framePool = ConcurrentLinkedQueue<FrameSlot>()
+    private var framePoolSignature = ""
 
     override fun onCreate() {
         super.onCreate()
@@ -118,8 +123,13 @@ class IsaacAirMouseService : LifecycleService() {
         running = false
         try { cameraProvider?.unbindAll() } catch (_: Exception) {}
         try { landmarker?.close() } catch (_: Exception) {}
-        pendingFrameCleanup.values.forEach { try { it.invoke() } catch (_: Exception) {} }
+        pendingFrameCleanup.values.forEach { (image, slot) ->
+            try { image.close() } catch (_: Exception) {}
+            framePool.offer(slot)
+        }
         pendingFrameCleanup.clear()
+        framePool.forEach { slot -> slot.recycle() }
+        framePool.clear()
         landmarker = null
         try { analysisExecutor.shutdownNow() } catch (_: Exception) {}
         try { pointerOverlay?.remove() } catch (_: Exception) {}
@@ -190,7 +200,10 @@ class IsaacAirMouseService : LifecycleService() {
             .setMinHandPresenceConfidence(0.5f)
             .setMinTrackingConfidence(0.5f)
             .setResultListener { result, timestamp ->
-                pendingFrameCleanup.remove(timestamp)?.invoke()
+                pendingFrameCleanup.remove(timestamp)?.let { (mpImage, slot) ->
+                    try { mpImage.close() } catch (_: Exception) {}
+                    framePool.offer(slot)
+                }
                 onLandmarks(result)
             }
             .setErrorListener { }
@@ -209,28 +222,25 @@ class IsaacAirMouseService : LifecycleService() {
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis.setAnalyzer(analysisExecutor) { proxy ->
+                    var acquired: FrameSlot? = null
+                    var submittedTimestamp = 0L
                     try {
-                        val source = proxy.toBitmap()
                         val rotation = proxy.imageInfo.rotationDegrees
-                        val transform = Matrix().apply {
-                            postRotate(rotation.toFloat())
-                            // Front-camera preview and landmarks use the same mirrored orientation.
-                            postScale(-1f, 1f)
-                        }
-                        val uprightMirrored = Bitmap.createBitmap(
-                            source, 0, 0, source.width, source.height, transform, true
-                        )
-                        if (uprightMirrored !== source) source.recycle()
+                        ensureFramePool(proxy.width, proxy.height, rotation)
+                        val slot = framePool.poll() ?: return@setAnalyzer
+                        acquired = slot
+                        copyRgbaFrame(proxy, slot)
+                        slot.canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                        slot.canvas.drawBitmap(slot.source, slot.transform, slot.paint)
                         val timestamp = max(SystemClock.uptimeMillis(), lastTimestamp + 1L)
                         lastTimestamp = timestamp
-                        val mpImage = BitmapImageBuilder(uprightMirrored).build()
-                        pendingFrameCleanup[timestamp] = {
-                            try { mpImage.close() } catch (_: Exception) {}
-                            try { if (!uprightMirrored.isRecycled) uprightMirrored.recycle() } catch (_: Exception) {}
-                        }
+                        submittedTimestamp = timestamp
+                        val mpImage = BitmapImageBuilder(slot.upright).build()
+                        pendingFrameCleanup[timestamp] = mpImage to slot
+                        acquired = null
                         if (timestamp - lastPreviewAt >= 100L) {
                             lastPreviewAt = timestamp
-                            val previewCopy = uprightMirrored.copy(Bitmap.Config.ARGB_8888, false)
+                            val previewCopy = slot.upright.copy(Bitmap.Config.ARGB_8888, false)
                             mainHandler.post {
                                 val overlay = debugOverlay
                                 if (overlay != null) overlay.setFrame(previewCopy)
@@ -238,11 +248,29 @@ class IsaacAirMouseService : LifecycleService() {
                             }
                         }
                         val detector = landmarker
-                        if (detector != null) detector.detectAsync(mpImage, timestamp)
-                        else pendingFrameCleanup.remove(timestamp)?.invoke()
+                        if (detector != null) {
+                            try { detector.detectAsync(mpImage, timestamp) }
+                            catch (error: Exception) {
+                                pendingFrameCleanup.remove(timestamp)?.let { (image, frame) ->
+                                    try { image.close() } catch (_: Exception) {}
+                                    framePool.offer(frame)
+                                }
+                            }
+                        } else {
+                            pendingFrameCleanup.remove(timestamp)?.let { (image, frame) ->
+                                try { image.close() } catch (_: Exception) {}
+                                framePool.offer(frame)
+                            }
+                        }
                     } catch (_: Exception) {
-                        // A bad camera frame is discarded; the analyzer continues with the next frame.
+                        if (submittedTimestamp != 0L) {
+                            pendingFrameCleanup.remove(submittedTimestamp)?.let { (image, frame) ->
+                                try { image.close() } catch (_: Exception) {}
+                                framePool.offer(frame)
+                            }
+                        }
                     } finally {
+                        if (acquired != null) framePool.offer(acquired)
                         proxy.close()
                     }
                 }
@@ -252,6 +280,38 @@ class IsaacAirMouseService : LifecycleService() {
                 stopSelf()
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun ensureFramePool(width: Int, height: Int, rotation: Int) {
+        val signature = "$width:$height:$rotation"
+        if (framePoolSignature == signature && framePool.isNotEmpty()) return
+        if (framePoolSignature.isNotEmpty()) return
+        val rotated = rotation == 90 || rotation == 270
+        repeat(FRAME_POOL_SIZE) {
+            framePool.offer(FrameSlot(width, height, if (rotated) height else width, if (rotated) width else height, rotation))
+        }
+        framePoolSignature = signature
+    }
+
+    private fun copyRgbaFrame(proxy: androidx.camera.core.ImageProxy, slot: FrameSlot) {
+        val plane = proxy.planes.first()
+        val buffer = plane.buffer.duplicate()
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        val pixels = slot.pixels
+        for (y in 0 until slot.source.height) {
+            val row = y * rowStride
+            val out = y * slot.source.width
+            for (x in 0 until slot.source.width) {
+                val offset = row + x * pixelStride
+                val r = buffer.get(offset).toInt() and 0xff
+                val g = buffer.get(offset + 1).toInt() and 0xff
+                val b = buffer.get(offset + 2).toInt() and 0xff
+                val a = buffer.get(offset + 3).toInt() and 0xff
+                pixels[out + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        slot.source.setPixels(pixels, 0, slot.source.width, 0, 0, slot.source.width, slot.source.height)
     }
 
     @Synchronized
@@ -483,6 +543,27 @@ class IsaacAirMouseService : LifecycleService() {
             .setOngoing(true)
             .addAction(android.R.drawable.ic_media_pause, "Stop", stopIntent)
             .build()
+    }
+
+    private class FrameSlot(
+        width: Int, height: Int, outputWidth: Int, outputHeight: Int, rotation: Int
+    ) {
+        val source = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val upright = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(upright)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        val pixels = IntArray(width * height)
+        val transform = Matrix().apply {
+            setRotate(rotation.toFloat())
+            val bounds = RectF(0f, 0f, width.toFloat(), height.toFloat())
+            mapRect(bounds)
+            postTranslate(-bounds.left, -bounds.top)
+            postScale(-1f, 1f, outputWidth / 2f, outputHeight / 2f)
+        }
+        fun recycle() {
+            if (!source.isRecycled) source.recycle()
+            if (!upright.isRecycled) upright.recycle()
+        }
     }
 
     private data class PointerState(
@@ -729,6 +810,7 @@ class IsaacAirMouseService : LifecycleService() {
         private const val LONG_PRESS_MS = 520L
         private const val SCROLL_INTERVAL_MS = 65L
         private const val DRAG_INTERVAL_MS = 50L
+        private const val FRAME_POOL_SIZE = 3
         private const val HAND_SETTLE_MS = 150L
         private const val STROKE_UPDATE_MS = 50L
         private const val HAND_LOST_MS = 300L
