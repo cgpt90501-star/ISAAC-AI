@@ -3,83 +3,234 @@ package com.mutebi.isaacai
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
-import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * Android accessibility gestures are the platform-supported way to emulate taps and
- * multi-touch paths. They are not native mouse events and may be limited by target apps.
+ * Gesture dispatcher for Air Mouse. All state and dispatchGesture calls are serialized
+ * on the accessibility service main thread. Continuing strokes preserve a held contact.
  */
 class AirMouseAccessibilityService : AccessibilityService() {
-    @Volatile private var gestureBusy = false
+    private val main = Handler(Looper.getMainLooper())
+    private var activeStroke: GestureDescription.StrokeDescription? = null
+    private var strokeX = 0f
+    private var strokeY = 0f
+    private var strokeBusy = false
+    private var strokeEndRequested = false
+    private var pendingStrokePoint: Pair<Float, Float>? = null
+
+    private var multiA: GestureDescription.StrokeDescription? = null
+    private var multiB: GestureDescription.StrokeDescription? = null
+    private var multiAX = 0f
+    private var multiAY = 0f
+    private var multiBX = 0f
+    private var multiBY = 0f
+    private var multiBusy = false
+    private var multiEndRequested = false
+    private var pendingMulti: FloatArray? = null
 
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() { gestureBusy = false }
+    override fun onInterrupt() { endStrokeOnMain(); endMultiOnMain() }
     override fun onDestroy() {
-        gestureBusy = false
+        endStrokeOnMain()
+        endMultiOnMain()
         if (instance === this) instance = null
         super.onDestroy()
     }
 
-    private fun dispatch(paths: List<Pair<Path, Long>>): Boolean {
-        if (Build.VERSION.SDK_INT < 24 || gestureBusy || paths.isEmpty()) return false
-        return try {
-            val builder = GestureDescription.Builder()
-            paths.forEach { (path, duration) ->
-                builder.addStroke(GestureDescription.StrokeDescription(path, 0L, max(1L, duration)))
-            }
-            gestureBusy = true
-            val accepted = dispatchGesture(builder.build(), object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) { gestureBusy = false }
-                override fun onCancelled(gestureDescription: GestureDescription?) { gestureBusy = false }
-            }, null)
-            if (!accepted) gestureBusy = false
-            accepted
-        } catch (_: Exception) {
-            gestureBusy = false
-            false
+    private fun dispatchOne(stroke: GestureDescription.StrokeDescription, completed: () -> Unit) {
+        val accepted = try {
+            dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(),
+                object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) { completed() }
+                    override fun onCancelled(gestureDescription: GestureDescription?) { completed() }
+                }, null)
+        } catch (_: Exception) { false }
+        if (!accepted) completed()
+    }
+
+    private fun beginStrokeOnMain(x: Float, y: Float) {
+        if (activeStroke != null) return
+        val path = Path().apply { moveTo(x, y); lineTo(x + 0.01f, y + 0.01f) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 80L, true)
+        activeStroke = stroke
+        strokeX = x + 0.01f
+        strokeY = y + 0.01f
+        strokeEndRequested = false
+        strokeBusy = true
+        dispatchOne(stroke) { strokeBusy = false; pumpStroke() }
+    }
+
+    private fun moveStrokeOnMain(x: Float, y: Float) {
+        if (activeStroke == null) { beginStrokeOnMain(x, y); return }
+        pendingStrokePoint = x to y
+        pumpStroke()
+    }
+
+    private fun endStrokeOnMain() {
+        if (activeStroke == null) return
+        strokeEndRequested = true
+        pendingStrokePoint = null
+        pumpStroke()
+    }
+
+    private fun pumpStroke() {
+        if (strokeBusy) return
+        val previous = activeStroke ?: return
+        val next = pendingStrokePoint
+        val finish = strokeEndRequested && next == null
+        if (next == null && !finish) return
+        val x = next?.first ?: strokeX
+        val y = next?.second ?: strokeY
+        val path = Path().apply { moveTo(strokeX, strokeY); lineTo(x, y) }
+        val continued = try { previous.continueStroke(path, 0L, 80L, !finish) }
+            catch (_: Exception) { null }
+        if (continued == null) {
+            activeStroke = null
+            strokeEndRequested = false
+            pendingStrokePoint = null
+            return
+        }
+        activeStroke = if (finish) null else continued
+        strokeX = x
+        strokeY = y
+        if (next != null) pendingStrokePoint = null
+        if (finish) strokeEndRequested = false
+        strokeBusy = true
+        dispatchOne(continued) {
+            strokeBusy = false
+            if (activeStroke == null) {
+                strokeEndRequested = false
+                pendingStrokePoint = null
+            } else pumpStroke()
+        }
+    }
+
+    private fun dispatchMulti(a: GestureDescription.StrokeDescription, b: GestureDescription.StrokeDescription, done: () -> Unit) {
+        val accepted = try {
+            dispatchGesture(GestureDescription.Builder().addStroke(a).addStroke(b).build(),
+                object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) { done() }
+                    override fun onCancelled(gestureDescription: GestureDescription?) { done() }
+                }, null)
+        } catch (_: Exception) { false }
+        if (!accepted) done()
+    }
+
+    private fun beginMultiOnMain(ax: Float, ay: Float, bx: Float, by: Float) {
+        if (multiA != null || multiB != null) return
+        val pa = Path().apply { moveTo(ax, ay); lineTo(ax + 0.01f, ay + 0.01f) }
+        val pb = Path().apply { moveTo(bx, by); lineTo(bx + 0.01f, by + 0.01f) }
+        val a = GestureDescription.StrokeDescription(pa, 0L, 80L, true)
+        val b = GestureDescription.StrokeDescription(pb, 0L, 80L, true)
+        multiA = a; multiB = b
+        multiAX = ax + 0.01f; multiAY = ay + 0.01f
+        multiBX = bx + 0.01f; multiBY = by + 0.01f
+        multiEndRequested = false
+        multiBusy = true
+        dispatchMulti(a, b) { multiBusy = false; pumpMulti() }
+    }
+
+    private fun moveMultiOnMain(ax: Float, ay: Float, bx: Float, by: Float) {
+        if (multiA == null || multiB == null) { beginMultiOnMain(ax, ay, bx, by); return }
+        pendingMulti = floatArrayOf(ax, ay, bx, by)
+        pumpMulti()
+    }
+
+    private fun endMultiOnMain() {
+        if (multiA == null || multiB == null) return
+        multiEndRequested = true
+        pendingMulti = null
+        pumpMulti()
+    }
+
+    private fun pumpMulti() {
+        if (multiBusy) return
+        val oldA = multiA ?: return
+        val oldB = multiB ?: return
+        val next = pendingMulti
+        val finish = multiEndRequested && next == null
+        if (next == null && !finish) return
+        val ax = next?.get(0) ?: multiAX
+        val ay = next?.get(1) ?: multiAY
+        val bx = next?.get(2) ?: multiBX
+        val by = next?.get(3) ?: multiBY
+        val pa = Path().apply { moveTo(multiAX, multiAY); lineTo(ax, ay) }
+        val pb = Path().apply { moveTo(multiBX, multiBY); lineTo(bx, by) }
+        val a = try { oldA.continueStroke(pa, 0L, 80L, !finish) } catch (_: Exception) { null }
+        val b = try { oldB.continueStroke(pb, 0L, 80L, !finish) } catch (_: Exception) { null }
+        if (a == null || b == null) {
+            multiA = null; multiB = null; multiEndRequested = false; pendingMulti = null
+            return
+        }
+        multiA = if (finish) null else a
+        multiB = if (finish) null else b
+        multiAX = ax; multiAY = ay; multiBX = bx; multiBY = by
+        if (next != null) pendingMulti = null
+        if (finish) multiEndRequested = false
+        multiBusy = true
+        dispatchMulti(a, b) {
+            multiBusy = false
+            if (multiA == null || multiB == null) {
+                multiA = null; multiB = null; pendingMulti = null; multiEndRequested = false
+            } else pumpMulti()
         }
     }
 
     companion object {
         @Volatile private var instance: AirMouseAccessibilityService? = null
 
+        fun beginStroke(x: Float, y: Float) {
+            val service = instance ?: return
+            service.main.post { service.beginStrokeOnMain(x, y) }
+        }
+        fun continueStroke(x: Float, y: Float) {
+            val service = instance ?: return
+            service.main.post { service.moveStrokeOnMain(x, y) }
+        }
+        fun endStroke() {
+            val service = instance ?: return
+            service.main.post { service.endStrokeOnMain() }
+        }
         fun tap(x: Float, y: Float) {
-            val path = Path().apply { moveTo(x, y); lineTo(x + 0.5f, y + 0.5f) }
-            instance?.dispatch(listOf(path to 55L))
+            beginStroke(x, y)
+            endStroke()
         }
-
         fun longPress(x: Float, y: Float) {
-            val path = Path().apply { moveTo(x, y) }
-            instance?.dispatch(listOf(path to 650L))
+            beginStroke(x, y)
         }
-
-        fun drag(x1: Float, y1: Float, x2: Float, y2: Float) {
-            val path = Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
-            instance?.dispatch(listOf(path to 65L))
-        }
-
         fun scrollAt(x: Float, y: Float, delta: Float) {
             val service = instance ?: return
-            val metrics = service.resources.displayMetrics
-            val distance = (abs(delta) * 4.0f).coerceIn(12f, metrics.heightPixels * 0.30f)
-            val endY = if (delta > 0) y - distance else y + distance
-            val path = Path().apply { moveTo(x, y); lineTo(x, endY) }
-            service.dispatch(listOf(path to (70L + abs(delta).toLong()).coerceIn(70L, 220L)))
+            service.main.post {
+                if (service.multiA != null || service.activeStroke != null) return@post
+                val metrics = service.resources.displayMetrics
+                val distance = (abs(delta) * 2.2f).coerceIn(8f, metrics.heightPixels * 0.22f)
+                val endY = if (delta > 0) y - distance else y + distance
+                val path = Path().apply { moveTo(x, y); lineTo(x, endY) }
+                val stroke = GestureDescription.StrokeDescription(path, 0L,
+                    (65L + abs(delta).toLong()).coerceIn(65L, 180L))
+                service.dispatchOne(stroke) {}
+            }
         }
-
-        fun multiTouch(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float, dx: Float, dy: Float) {
-            val first = Path().apply { moveTo(ax, ay); lineTo(bx, by) }
-            val second = Path().apply { moveTo(cx, cy); lineTo(dx, dy) }
-            instance?.dispatch(listOf(first to 55L, second to 55L))
+        fun beginMultiTouch(ax: Float, ay: Float, bx: Float, by: Float) {
+            val service = instance ?: return
+            service.main.post { service.beginMultiOnMain(ax, ay, bx, by) }
         }
-
+        fun continueMultiTouch(ax: Float, ay: Float, bx: Float, by: Float) {
+            val service = instance ?: return
+            service.main.post { service.moveMultiOnMain(ax, ay, bx, by) }
+        }
+        fun endMultiTouch() {
+            val service = instance ?: return
+            service.main.post { service.endMultiOnMain() }
+        }
         fun cancelActive() {
-            // A dispatched accessibility gesture is finite and is completed/cancelled by Android.
-            // Clearing the service reference prevents any new gesture after tracking loss.
+            endStroke()
+            endMultiTouch()
         }
     }
 }
