@@ -4,6 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.IOException
@@ -200,6 +206,64 @@ class IsaacTrustedBackendClientTest {
         assertThrows(IllegalArgumentException::class.java) {
             IsaacTrustedBackendClient.requireSecureBackendUrl("https://example.com/#secret")
         }
+    }
+
+
+    @Test
+    fun historyAndTradingSnapshotUseTrustedWorkerAndItsIndependentBearerToken() = runBlocking {
+        val diagnosticToken = "d".repeat(43)
+        val executionToken = "e".repeat(43)
+        val requests = mutableListOf<Request>()
+        val fakeHttp = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val payload = if (request.url.encodedPath == "/v1/trading/history") {
+                JSONObject().apply {
+                    put("source", "EXNESS_SIGNED_DEAL_HISTORY")
+                    put("account_mode", "DEMO_ONLY")
+                    put("order_execution_enabled", false)
+                    put("items", JSONArray())
+                    put("count", 0)
+                }
+            } else {
+                JSONObject().apply {
+                    put("source", "EXNESS_SIGNED_READ_ONLY")
+                    put("snapshot", JSONObject().apply {
+                        put("account_state", JSONObject().apply {
+                            put("balance", "10000.00")
+                            put("equity", "10000.00")
+                            put("used_margin", "0.00")
+                        })
+                        put("positions", JSONArray())
+                        put("orders", JSONArray())
+                    })
+                }
+            }
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(payload.toString().toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
+        val client = IsaacTrustedBackendClient(
+            baseUrl = "https://diagnostics.example/",
+            bearerToken = diagnosticToken,
+            executionBaseUrl = "https://trusted.example/",
+            executionBearerToken = executionToken,
+            http = fakeHttp
+        )
+
+        client.readTradingHistory()
+        client.readTradingSnapshot()
+
+        assertEquals(2, requests.size)
+        assertEquals("trusted.example", requests[0].url.host)
+        assertEquals("/v1/trading/history", requests[0].url.encodedPath)
+        assertEquals("trusted.example", requests[1].url.host)
+        assertEquals("/v1/trading/snapshot", requests[1].url.encodedPath)
+        assertTrue(requests.all { it.header("Authorization") == "Bearer $executionToken" })
     }
 
     @Test

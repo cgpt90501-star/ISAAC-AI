@@ -460,7 +460,7 @@ class IsaacTrustedBackendClient(
 
     /** Read the broker's bounded signed seven-day EURUSD deal history. */
     suspend fun readTradingHistory(): JSONObject = withContext(Dispatchers.IO) {
-        val json = get("v1/trading/history")
+        val json = getExecution("v1/trading/history")
         require(json.optString("source") == "EXNESS_SIGNED_DEAL_HISTORY" &&
             json.optString("account_mode") == "DEMO_ONLY" &&
             !json.optBoolean("order_execution_enabled", true)) {
@@ -475,7 +475,7 @@ class IsaacTrustedBackendClient(
 
     /** Read broker-confirmed account, orders and positions; never trades. */
     suspend fun readTradingSnapshot(): JSONObject = withContext(Dispatchers.IO) {
-        val json = get("v1/trading/snapshot")
+        val json = getExecution("v1/trading/snapshot")
         require(json.optString("source") == "EXNESS_SIGNED_READ_ONLY") {
             "Trading snapshot source could not be verified."
         }
