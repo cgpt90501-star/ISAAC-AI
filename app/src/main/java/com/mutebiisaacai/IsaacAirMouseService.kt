@@ -38,6 +38,7 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
@@ -275,7 +276,7 @@ class IsaacAirMouseService : LifecycleService() {
             state.scroll = scroll
             state.lastCursorX = state.cursorX
             state.lastCursorY = state.cursorY
-            output.add(PointerState(state.cursorX, state.cursorY, angle, isPinched, scroll, handIndex))
+            if (handIndex == 0 || isPinched) output.add(PointerState(state.cursorX, state.cursorY, angle, isPinched, scroll, handIndex))
             debugHands.add(lm.map { Pair(it.x(), it.y()) })
         }
 
@@ -335,6 +336,7 @@ class IsaacAirMouseService : LifecycleService() {
                 gravity = Gravity.TOP or Gravity.START
                 x = dp(8); y = dp(80)
             }
+            debug.attachParams(debugParams)
             windowManager?.addView(debug, debugParams)
             debugOverlay = debug
             true
