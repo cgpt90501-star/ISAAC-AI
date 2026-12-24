@@ -410,6 +410,14 @@ class IsaacAirMouseService : LifecycleService() {
                 val rawDx = nx - state.anchorX
                 val rawDy = ny - state.anchorY
                 val handSpeed = hypot(rawDx, rawDy) / dtSeconds
+                val pixelSpeed = hypot(rawDx * screenWidth, rawDy * screenHeight) / dtSeconds
+                if (pixelSpeed < STILL_SPEED_PX_PER_SECOND) {
+                    if (state.stillSince == 0L) state.stillSince = now
+                    if (now - state.stillSince >= STILL_LOCK_MS) state.stillLocked = true
+                } else if (pixelSpeed > STILL_UNLOCK_PX_PER_SECOND) {
+                    state.stillSince = 0L
+                    state.stillLocked = false
+                }
                 // Keep the requested 2.5x baseline, adding only a restrained gain for fast sweeps.
                 val dynamicGain = (SENSITIVITY + (handSpeed * 0.10f).coerceIn(0f, 0.85f))
                 val dx = rawDx * screenWidth * dynamicGain
@@ -417,7 +425,7 @@ class IsaacAirMouseService : LifecycleService() {
                 state.anchorX = nx
                 state.anchorY = ny
                 state.lastSampleAt = now
-                if ((!freezeForPinch || state.dragStarted) && !scroll && hypot(dx, dy) >= DEADZONE_PX) {
+                if ((!freezeForPinch || state.dragStarted) && !scroll && !state.stillLocked && hypot(dx, dy) >= DEADZONE_PX) {
                     val tx = (state.cursorX + dx).coerceIn(2f, screenWidth - 2f)
                     val ty = (state.cursorY + dy).coerceIn(2f, screenHeight - 2f)
                     state.cursorX = filterPair.first.filter(tx, now)
@@ -603,6 +611,8 @@ class IsaacAirMouseService : LifecycleService() {
         var pinchStartX = 0f; var pinchStartY = 0f
         var pinchAnchorNx = 0f; var pinchAnchorNy = 0f
         var lastStrokeUpdateAt = 0L
+        var stillSince = 0L
+        var stillLocked = false
         var scrollAnchorY = 0f; var scrollAccumulated = 0f
         var anchorX = 0f; var anchorY = 0f
         var cursorX = 0f; var cursorY = 0f
@@ -830,6 +840,9 @@ class IsaacAirMouseService : LifecycleService() {
         private const val SCROLL_START = 0.40f
         private const val SCROLL_RELEASE = 0.60f
         private const val DEADZONE_PX = 2.5f
+        private const val STILL_SPEED_PX_PER_SECOND = 3.5f
+        private const val STILL_UNLOCK_PX_PER_SECOND = 8.0f
+        private const val STILL_LOCK_MS = 150L
         private const val LONG_PRESS_MS = 520L
         private const val SCROLL_INTERVAL_MS = 50L
         private const val DRAG_INTERVAL_MS = 50L
