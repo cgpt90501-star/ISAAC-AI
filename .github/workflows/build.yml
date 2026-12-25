@@ -48,6 +48,11 @@ jobs:
           uv sync --all-groups
           npm install --no-save --no-package-lock wrangler@4.175.0
           uv run pywrangler sync --force
+          # Remove broker, trading, calendar and legacy backend credentials.
+          # The assistant's ISAAC_DIAGNOSTIC_TOKEN and GROQ_KEY are retained.
+          for secret_name in EXN_API_KEY EXN_PRIVATE_KEY EXN_ACCOUNT_ID EXN_DEMO_ACCOUNT_ID ISAAC_BACKEND_BEARER_TOKEN ECONOMIC_CALENDAR_URL ECONOMIC_CALENDAR_TOKEN ECONOMIC_CALENDAR_SOURCE; do
+            npx wrangler secret delete "$secret_name" --config wrangler.jsonc || true
+          done
           printf '%s' "$GROQ_KEY" | npx wrangler secret put GROQ_KEY --config wrangler.jsonc
           uv run pywrangler deploy --config wrangler.jsonc
           HEALTH_URL="https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/health"
