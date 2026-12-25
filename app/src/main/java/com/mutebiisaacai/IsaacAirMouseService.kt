@@ -400,6 +400,8 @@ class IsaacAirMouseService : LifecycleService() {
         if (hands.isEmpty()) {
             if (noHandSince == 0L) noHandSince = now
             if (now - noHandSince > HAND_LOST_MS && !handLossHandled) {
+                // Keep the last cursor position through brief detector dropouts.
+                // Hide and cancel held actions only after the full 300ms loss timeout.
                 handLossHandled = true
                 AirMouseAccessibilityService.cancelActive()
                 publishUiSnapshot(UiSnapshot(emptyList(), emptyList(), fps, false, false, false))
@@ -408,7 +410,8 @@ class IsaacAirMouseService : LifecycleService() {
                 multiGestureActive = false
                 lastHandSeenAt = 0L
             }
-            if (!previewHiddenForLowFps) publishUiSnapshot(UiSnapshot(emptyList(), emptyList(), fps, false, false, false))
+            // Before HAND_LOST_MS, deliberately keep the last UI snapshot so a single
+            // missed inference result does not make the pointer disappear or flicker.
             return
         }
 
@@ -658,7 +661,7 @@ class IsaacAirMouseService : LifecycleService() {
                    else WindowManager.LayoutParams.TYPE_PHONE
         return try {
             val wm = windowManager ?: return false
-            val cursor = PointerOverlay(this, wm, dp(28), type)
+            val cursor = PointerOverlay(this, wm, dp(32), type)
             pointerOverlay = cursor
             val debug = DebugOverlay(this)
             val debugParams = WindowManager.LayoutParams(
