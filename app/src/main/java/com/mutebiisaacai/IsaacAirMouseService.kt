@@ -655,15 +655,10 @@ class IsaacAirMouseService : LifecycleService() {
             fpsFrames = 0
             fpsWindowStart = now
         }
-        if (fps < 25f) {
-            if (lowFpsSince == 0L) lowFpsSince = now
-            if (now - lowFpsSince >= LOW_FPS_HIDE_MS && !previewHiddenForLowFps) {
-                previewHiddenForLowFps = true
-                mainHandler.post { debugOverlay?.hideForLowFps() }
-            }
-        } else {
-            lowFpsSince = 0L
-        }
+        // Keep the preview and diagnostics visible even when inference is slow.
+        // Hiding the only diagnostic panel would conceal the exact failure state
+        // needed to recover on older devices.
+        if (fps >= 25f) lowFpsSince = 0L
     }
 
     private fun showOverlays(): Boolean {
