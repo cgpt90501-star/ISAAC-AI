@@ -1,3 +1,0 @@
-cryptography>=44,<47
-websocket-client>=1.8,<2
-httpx>=0.27,<1

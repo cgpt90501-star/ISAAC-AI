@@ -3970,8 +3970,6 @@ fun IsaacApp() {
                 workspace = "HOME"
             }
         )
-    } else if (workspace == "TRADING") {
-        IsaacApprovedTradingDashboard(onBack = { workspace = "HOME" })
     } else if (workspace == "LIVING_ROOM") {
         IsaacThreeRoomExperience(
             mode = livingRoomMode,
@@ -4044,9 +4042,7 @@ fun IsaacApp() {
                             },
                             onHorizontalDrag = { _, dragAmount -> horizontalDistance += dragAmount },
                             onDragEnd = {
-                                if (!showUpdatesPage && startedAtWorkspaceLeftEdge && horizontalDistance > 70f) {
-                                    workspace = "TRADING"
-                                } else if (!showUpdatesPage && horizontalDistance < -70f) {
+                                if (!showUpdatesPage && horizontalDistance < -70f) {
                                     showUpdatesPage = true
                                 }
                                 horizontalDistance = 0f
