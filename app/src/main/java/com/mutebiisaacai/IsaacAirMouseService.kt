@@ -49,6 +49,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.abs
@@ -67,6 +68,18 @@ class IsaacAirMouseService : LifecycleService() {
     // Keep at most one UI render queued. If inference outruns the UI thread,
     // newer pointer states replace older ones instead of building a backlog.
     private val uiRenderPending = AtomicBoolean(false)
+    private val previewRenderPending = AtomicBoolean(false)
+    private val pendingPreviewFrame = AtomicReference<Bitmap?>(null)
+    private val previewRenderRunnable = Runnable {
+        val bitmap = pendingPreviewFrame.getAndSet(null)
+        if (bitmap != null) {
+            val overlay = debugOverlay
+            if (running && overlay != null) overlay.setFrame(bitmap)
+            else if (!bitmap.isRecycled) bitmap.recycle()
+        }
+        previewRenderPending.set(false)
+        if (pendingPreviewFrame.get() != null) schedulePreviewRender()
+    }
     @Volatile private var latestUiSnapshot: UiSnapshot? = null
     private val uiRenderRunnable = Runnable {
         val snapshot = latestUiSnapshot
@@ -148,19 +161,28 @@ class IsaacAirMouseService : LifecycleService() {
         try { cameraProvider?.unbindAll() } catch (_: Exception) {}
         // Stop frame production before reclaiming pooled bitmaps. A frame may be
         // between ImageAnalysis delivery and pendingFrameCleanup registration.
-        try {
+        val analyzerStopped = try {
             analysisExecutor.shutdownNow()
             analysisExecutor.awaitTermination(750L, TimeUnit.MILLISECONDS)
-        } catch (_: Exception) {}
+        } catch (_: Exception) { false }
+        mainHandler.removeCallbacks(previewRenderRunnable)
+        pendingPreviewFrame.getAndSet(null)?.let { if (!it.isRecycled) it.recycle() }
         try { landmarker?.close() } catch (_: Exception) {}
-        pendingFrameCleanup.entries.toList().forEach { entry ->
-            if (pendingFrameCleanup.remove(entry.key, entry.value)) {
-                try { entry.value.first.close() } catch (_: Exception) {}
-                framePool.offer(entry.value.second)
+        if (analyzerStopped) {
+            pendingFrameCleanup.entries.toList().forEach { entry ->
+                if (pendingFrameCleanup.remove(entry.key, entry.value)) {
+                    try { entry.value.first.close() } catch (_: Exception) {}
+                    framePool.offer(entry.value.second)
+                }
             }
+            framePool.forEach { slot -> slot.recycle() }
+            framePool.clear()
+        } else {
+            // Do not recycle bitmaps while a camera analyzer may still be reading them.
+            pendingFrameCleanup.clear()
+            framePool.clear()
+            Log.w(TAG, "Analyzer shutdown exceeded 750ms; deferred bitmap recycling to avoid a use-after-recycle crash.")
         }
-        framePool.forEach { slot -> slot.recycle() }
-        framePool.clear()
         landmarker = null
         try { pointerOverlay?.remove() } catch (_: Exception) {}
         try { debugOverlay?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
@@ -288,11 +310,7 @@ class IsaacAirMouseService : LifecycleService() {
                         if (timestamp - lastPreviewAt >= 100L) {
                             lastPreviewAt = timestamp
                             val previewCopy = slot.upright.copy(Bitmap.Config.ARGB_8888, false)
-                            mainHandler.post {
-                                val overlay = debugOverlay
-                                if (overlay != null) overlay.setFrame(previewCopy)
-                                else if (!previewCopy.isRecycled) previewCopy.recycle()
-                            }
+                            publishPreviewFrame(previewCopy)
                         }
                         val detector = landmarker
                         if (detector != null) {
@@ -579,6 +597,17 @@ class IsaacAirMouseService : LifecycleService() {
         publishUiSnapshot(UiSnapshot(output.toList(), debugHands.toList(), fps, anyPinch, anyScroll, multiGestureActive))
         // A lost second hand is removed immediately; a lost first hand cancels held actions.
         handStates.keys.filter { it >= hands.size }.toList().forEach { handStates.remove(it); filters.remove(it) }
+    }
+
+    private fun publishPreviewFrame(bitmap: Bitmap) {
+        pendingPreviewFrame.getAndSet(bitmap)?.let { old ->
+            if (old !== bitmap && !old.isRecycled) old.recycle()
+        }
+        schedulePreviewRender()
+    }
+
+    private fun schedulePreviewRender() {
+        if (previewRenderPending.compareAndSet(false, true)) mainHandler.post(previewRenderRunnable)
     }
 
     private fun publishUiSnapshot(snapshot: UiSnapshot) {
