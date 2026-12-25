@@ -38,6 +38,9 @@ require("check(!sourceBitmap!!.isRecycled)" in analyzer and "check(inferenceBitm
         "source is checked before transform and inference gets a distinct bitmap")
 require("framePool" not in source and "FrameSlot" not in source and "pendingFrameCleanup" not in source,
         "no shared frame pool or reusable in-flight bitmap remains")
+
+require("val angle = 0f" in source and "atan2(" not in source,
+        "cursor arrow remains upright so its visible tip stays aligned with the pointer hotspot")
 require(".recycle()" not in analyzer,
         "analyzer contains no direct recycle call after detectAsync")
 
