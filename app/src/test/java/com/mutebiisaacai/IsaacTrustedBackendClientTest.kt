@@ -8,7 +8,7 @@ class IsaacTrustedBackendClientTest {
     @Test
     fun assistantUsesHttpsServiceOrigin() {
         assertEquals(
-            "https://isaac-exness-diagnostics.mutebiisa333.workers.dev/",
+            "https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/",
             IsaacTrustedBackendClient.DEFAULT_BASE_URL
         )
     }
