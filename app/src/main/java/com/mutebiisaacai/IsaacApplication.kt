@@ -1270,14 +1270,6 @@ fun IsaacApp() {
     fun openGoogleKeep(): Boolean =
         openExternalApp("com.google.android.keep", "GOOGLE KEEP")
 
-    fun openTradingView() {
-        openWebsite(
-            "TRADING CHARTS",
-            "https://www.tradingview.com/chart/"
-        )
-        reply("Opening TradingView charts.")
-    }
-
     fun openMarketing() {
         showWorkspace(
             "MARKETING WORKSPACE",
@@ -1568,11 +1560,6 @@ fun IsaacApp() {
 
                 appName.contains("camera", true) ->
                     return openCamera()
-
-                appName.contains("tradingview", true) -> {
-                    openTradingView()
-                    return true
-                }
 
                 appName.contains("youtube", true) -> {
                     val openedApp = installedAppOpener?.invoke("YouTube") ?: false
@@ -2938,9 +2925,7 @@ fun IsaacApp() {
             "whatsapp business", "open business wa", "business wa",
             "open google keep", "google keep", "open google notes", "google notes",
             "open camera", "camera", "open chrome", "chrome",
-            "open google", "google", "open settings", "settings",
-            "open tradingview"
-        )
+            "open google", "google", "open settings", "settings"        )
         if (value in directCommands) return false
 
         val goalVerb = Regex(
@@ -2990,7 +2975,7 @@ fun IsaacApp() {
 
         val builtInWorkspaceTargets = listOf(
             "working space", "message reader", "messages", "living room",
-            "trading", "trading desk", "history", "updates", "news",
+            "history", "updates", "news",
             "settings", "device care", "home workspace", "isaac"
         )
         val requestsAppLaunch = Regex("\\b(open|launch|start)\\b").containsMatchIn(lower) &&
@@ -3304,13 +3289,6 @@ fun IsaacApp() {
                 return
             }
 
-            lower.contains("explain trading") -> {
-                setRoomAction("TEACHING")
-                openTradingView()
-                input = ""
-                return
-            }
-
             lower.contains("joke") -> {
                 setRoomAction("LAUGHING")
                 askIsaacAI("Tell me a short, clean joke.")
@@ -3429,12 +3407,6 @@ fun IsaacApp() {
                 lower == "setting" ||
                 lower == "open settings" ->
                 openSettings()
-
-            lower.contains("tradingview") ||
-                lower.contains("trading view") ||
-                lower == "open chart" ||
-                lower == "show chart" ->
-                openTradingView()
 
             lower.contains("marketing") ||
                 lower.contains("advertisement") ||
@@ -4848,7 +4820,6 @@ fun IsaacApp() {
                 },
                 DockShortcut("whatsapp", "💬", "WhatsApp") { openWhatsApp() },
                 DockShortcut("marketing", "📢", "Marketing") { openMarketing() },
-                DockShortcut("tradingview", "📈", "TradingView") { openTradingView() },
                 DockShortcut("chrome", "🌐", "Chrome") { openChrome() },
                 DockShortcut("google", "G", "Google") { openGoogle() }
             )
@@ -4974,14 +4945,6 @@ fun IsaacApp() {
                     color = Gold,
                     modifier = Modifier.clickable {
                         workspace = "HOME"
-                    }
-                )
-
-                Text(
-                    "Chart",
-                    color = Gold,
-                    modifier = Modifier.clickable {
-                        openTradingView()
                     }
                 )
 
