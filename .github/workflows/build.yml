@@ -48,13 +48,26 @@ jobs:
           uv sync --all-groups
           npm install --no-save --no-package-lock wrangler@4.175.0
           uv run pywrangler sync --force
-          # Remove broker, trading, calendar and legacy backend credentials.
-          # The assistant's ISAAC_DIAGNOSTIC_TOKEN and GROQ_KEY are retained.
-          for secret_name in EXN_API_KEY EXN_PRIVATE_KEY EXN_ACCOUNT_ID EXN_DEMO_ACCOUNT_ID ISAAC_BACKEND_BEARER_TOKEN ECONOMIC_CALENDAR_URL ECONOMIC_CALENDAR_TOKEN ECONOMIC_CALENDAR_SOURCE; do
-            npx wrangler secret delete "$secret_name" --force --config wrangler.jsonc || true
-          done
-          printf '%s' "$GROQ_KEY" | npx wrangler secret put GROQ_KEY --config wrangler.jsonc
+          # Deploy the assistant-only code and delete retired broker credentials.
+          # ISAAC_DIAGNOSTIC_TOKEN is intentionally retained for assistant authentication.
           uv run pywrangler deploy --config wrangler.jsonc
+          python - <<'PY'
+          import json, os
+          payload = {
+              "GROQ_KEY": os.environ["GROQ_KEY"],
+              "EXN_API_KEY": None,
+              "EXN_PRIVATE_KEY": None,
+              "EXN_ACCOUNT_ID": None,
+              "EXN_DEMO_ACCOUNT_ID": None,
+              "ISAAC_BACKEND_BEARER_TOKEN": None,
+              "ECONOMIC_CALENDAR_URL": None,
+              "ECONOMIC_CALENDAR_TOKEN": None,
+              "ECONOMIC_CALENDAR_SOURCE": None,
+          }
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "assistant-secrets.json"), "w", encoding="utf-8") as f:
+              json.dump(payload, f)
+          PY
+          npx wrangler secret bulk "$RUNNER_TEMP/assistant-secrets.json" --config wrangler.jsonc
           HEALTH_URL="https://isaac-exness-diagnostics.mutebiisaac333.workers.dev/health"
           for attempt in $(seq 1 12); do
             if curl --fail --silent --show-error --max-time 15 "$HEALTH_URL?verify=${GITHUB_SHA}-${attempt}" -H 'Cache-Control: no-cache' -o "$RUNNER_TEMP/assistant-health.json"; then
