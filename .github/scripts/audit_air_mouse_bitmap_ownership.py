@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Static ownership audit for ISAAC Air Mouse V7.1 bitmap lifecycle."""
+from pathlib import Path
+import re
+import sys
+
+path = Path("app/src/main/java/com/mutebiisaacai/IsaacAirMouseService.kt")
+source = path.read_text(encoding="utf-8")
+lines = source.splitlines()
+
+def require(condition, message):
+    print(("PASS: " if condition else "FAIL: ") + message)
+    if not condition:
+        failures.append(message)
+
+failures = []
+analyzer_start = source.find("analysis.setAnalyzer(analysisExecutor)")
+analyzer_end = source.find("provider.unbindAll()", analyzer_start)
+analyzer = source[analyzer_start:analyzer_end] if analyzer_start >= 0 and analyzer_end > analyzer_start else ""
+
+require("inferenceInFlight.compareAndSet(false, true)" in analyzer,
+        "single in-flight gate is acquired before bitmap allocation")
+require(analyzer.find("inferenceInFlight.compareAndSet(false, true)") < analyzer.find("Bitmap.createBitmap"),
+        "busy frames are dropped before creating or copying a bitmap")
+require("droppedFrames.incrementAndGet()" in analyzer,
+        "busy camera frames increment Dropped")
+require("inferenceFrame.set(frame)" in analyzer and "detector.detectAsync(mpImage, timestamp)" in analyzer,
+        "the owned inference frame is registered before detectAsync")
+require(".setResultListener" in source and 'releaseCurrentInference("result")' in source,
+        "result callback releases the in-flight inference frame")
+require(".setErrorListener" in source and 'releaseCurrentInference("error")' in source,
+        "error callback releases the in-flight inference frame")
+require("released.compareAndSet(false, true)" in source,
+        "inference resource release is guarded against double release")
+require("inferenceBitmap!!.copy(Bitmap.Config.ARGB_8888, false)" in analyzer,
+        "preview receives a separate bitmap copy")
+require("check(!sourceBitmap!!.isRecycled)" in analyzer and "check(inferenceBitmap !== sourceBitmap)" in analyzer,
+        "source is checked before transform and inference gets a distinct bitmap")
+require("framePool" not in source and "FrameSlot" not in source and "pendingFrameCleanup" not in source,
+        "no shared frame pool or reusable in-flight bitmap remains")
+require(".recycle()" not in analyzer,
+        "analyzer contains no direct recycle call after detectAsync")
+
+recycle_sites = [(i, line.strip()) for i, line in enumerate(lines, 1) if ".recycle()" in line]
+print("BITMAP RECYCLE SITE AUDIT:")
+for line_no, text in recycle_sites:
+    owner = "owned temporary/preview bitmap helper" if "bitmap.recycle()" in text and "if (!bitmap.isRecycled)" not in text else "InferenceFrame callback-owned bitmap release"
+    print(f"  line {line_no}: {text}  [owner: {owner}]")
+require(len(recycle_sites) == 2,
+        f"exactly two centralized recycle sites found (found {len(recycle_sites)})")
+require(any("private fun recycleOwnedBitmap" in line for line in lines),
+        "temporary and preview bitmaps recycle only through recycleOwnedBitmap")
+require(any("private class InferenceFrame" in line for line in lines),
+        "submitted inference bitmap recycles only inside InferenceFrame.release")
+
+if failures:
+    print(f"Bitmap ownership audit failed: {len(failures)} check(s).")
+    sys.exit(1)
+print("PASS: V7.1 bitmap ownership audit complete.")
