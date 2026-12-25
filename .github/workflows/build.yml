@@ -329,6 +329,11 @@ jobs:
             fi
           done
 
+      - name: Audit V7.1 Air Mouse bitmap ownership
+        run: |
+          set -euo pipefail
+          python .github/scripts/audit_air_mouse_bitmap_ownership.py
+
       - name: Verify Air Mouse Rescue Mode and packaged model
         run: |
           set -euo pipefail
