@@ -238,8 +238,13 @@ class IsaacAirMouseService : LifecycleService() {
             .setMinTrackingConfidence(0.5f)
             .setResultListener { result, _ ->
                 resultsReceived.incrementAndGet()
-                releaseCurrentInference("result")
-                onLandmarks(result)
+                // Keep the single-flight gate held until all shared pointer/gesture
+                // state has been updated. Always release the exact owned frame.
+                try {
+                    onLandmarks(result)
+                } finally {
+                    releaseCurrentInference("result")
+                }
             }
             .setErrorListener { error ->
                 lastError = "${error.javaClass.simpleName}: ${error.message ?: "MediaPipe inference error"}"
@@ -366,8 +371,10 @@ class IsaacAirMouseService : LifecycleService() {
 
     private fun releaseCurrentInference(reason: String) {
         val frame = inferenceFrame.getAndSet(null) ?: return
-        inferenceInFlight.set(false)
+        // Dispose the completed request before allowing the analyzer to submit
+        // another frame; the result/error callback has finished using its image.
         frame.release(reason)
+        inferenceInFlight.set(false)
         publishDiagnostics()
     }
 
