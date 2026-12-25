@@ -322,8 +322,8 @@ class IsaacAirMouseService : LifecycleService() {
                         publishDiagnostics()
                         val frame = installedFrame
                         if (frame != null && inferenceFrame.compareAndSet(frame, null)) {
-                            frame.release("detectAsync exception")
                             inferenceInFlight.set(false)
+                            frame.release("detectAsync exception")
                         } else if (!requestInstalled) inferenceInFlight.set(false)
                     } finally {
                         sourceBitmap?.let { recycleOwnedBitmap(it, "unsent source") }
@@ -367,8 +367,8 @@ class IsaacAirMouseService : LifecycleService() {
 
     private fun releaseCurrentInference(reason: String) {
         val frame = inferenceFrame.getAndSet(null) ?: return
-        frame.release(reason)
         inferenceInFlight.set(false)
+        frame.release(reason)
         publishDiagnostics()
     }
 
