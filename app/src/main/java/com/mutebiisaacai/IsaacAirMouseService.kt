@@ -115,6 +115,14 @@ class IsaacAirMouseService : LifecycleService() {
     private val inferenceFrame = AtomicReference<InferenceFrame?>(null)
     private var lastDiagnosticsAt = 0L
     private var lastPreviewAt = 0L
+    private val inferenceStartedAtNs = AtomicLong(0L)
+    @Volatile private var inferMs = -1L
+    @Volatile private var inputWidth = 0
+    @Volatile private var inputHeight = 0
+    @Volatile private var appliedRotationDegrees = 0
+    @Volatile private var finalBitmapWidth = 0
+    @Volatile private var finalBitmapHeight = 0
+    @Volatile private var handConfidenceText = "n/a"
     private var previewHiddenForLowFps = false
     private var lastHandSeenAt = 0L
     private var noHandSince = 0L
@@ -233,11 +241,14 @@ class IsaacAirMouseService : LifecycleService() {
             .setBaseOptions(base)
             .setRunningMode(RunningMode.LIVE_STREAM)
             .setNumHands(1)
-            .setMinHandDetectionConfidence(0.5f)
-            .setMinHandPresenceConfidence(0.5f)
-            .setMinTrackingConfidence(0.5f)
+            .setMinHandDetectionConfidence(0.3f)
+            .setMinHandPresenceConfidence(0.3f)
+            .setMinTrackingConfidence(0.3f)
             .setResultListener { result, _ ->
                 resultsReceived.incrementAndGet()
+                val startedAt = inferenceStartedAtNs.getAndSet(0L)
+                inferMs = if (startedAt > 0L) (SystemClock.elapsedRealtimeNanos() - startedAt) / 1_000_000L else -1L
+                handConfidenceText = result.handedness().firstOrNull()?.firstOrNull()?.score()?.let { "%.2f".format(it) } ?: "none"
                 // Keep the single-flight gate held until all shared pointer/gesture
                 // state has been updated. Always release the exact owned frame.
                 try {
@@ -262,7 +273,7 @@ class IsaacAirMouseService : LifecycleService() {
                 val provider = future.get()
                 cameraProvider = provider
                 val analysis = ImageAnalysis.Builder()
-                    .setTargetResolution(android.util.Size(480, 360))
+                    .setTargetResolution(android.util.Size(320, 240))
                     .setTargetRotation(Surface.ROTATION_0)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -283,6 +294,9 @@ class IsaacAirMouseService : LifecycleService() {
                         copyRgbaFrame(proxy, sourceBitmap!!)
                         check(!sourceBitmap!!.isRecycled) { "Source bitmap recycled before transform" }
                         val rotation = proxy.imageInfo.rotationDegrees
+                        inputWidth = proxy.width
+                        inputHeight = proxy.height
+                        appliedRotationDegrees = rotation
                         val swapped = rotation == 90 || rotation == 270
                         val outWidth = if (swapped) proxy.height else proxy.width
                         val outHeight = if (swapped) proxy.width else proxy.height
@@ -294,14 +308,19 @@ class IsaacAirMouseService : LifecycleService() {
                         }
                         inferenceBitmap = Bitmap.createBitmap(sourceBitmap!!, 0, 0, proxy.width, proxy.height, matrix, true)
                         check(inferenceBitmap !== sourceBitmap) { "Transform must create a separately owned inference bitmap" }
+                        // Keep the rotated image upright and preserve its aspect ratio.
+                        // A 320x240 landscape sensor frame rotated by 90/270 becomes 240x320 portrait.
+                        finalBitmapWidth = inferenceBitmap!!.width
+                        finalBitmapHeight = inferenceBitmap!!.height
+                        Log.i(TAG, "Rescue frame input=${proxy.width}x${proxy.height} rotation=${rotation}deg final=${inferenceBitmap!!.width}x${inferenceBitmap!!.height}; inference and preview share this upright orientation")
                         recycleOwnedBitmap(sourceBitmap!!, "source after transform; never sent")
                         sourceBitmap = null
                         val timestamp = max(SystemClock.uptimeMillis(), lastTimestamp + 1L)
                         lastTimestamp = timestamp
                         val mpImage = BitmapImageBuilder(inferenceBitmap!!).build()
-                        if (timestamp - lastPreviewAt >= 100L) {
+                        if (timestamp - lastPreviewAt >= 250L) {
                             lastPreviewAt = timestamp
-                            publishPreviewFrame(inferenceBitmap!!.copy(Bitmap.Config.ARGB_8888, false))
+                            publishPreviewFrame(createPreviewThumbnail(inferenceBitmap!!))
                         }
                         val detector = landmarker
                         if (detector == null) {
@@ -317,6 +336,7 @@ class IsaacAirMouseService : LifecycleService() {
                         inferenceFrame.set(frame)
                         requestInstalled = true
                         publishDiagnostics()
+                        inferenceStartedAtNs.set(SystemClock.elapsedRealtimeNanos())
                         detector.detectAsync(mpImage, timestamp)
                         framesSent.incrementAndGet()
                         publishDiagnostics()
@@ -620,8 +640,21 @@ class IsaacAirMouseService : LifecycleService() {
             "CPU", if (modelReady) "LOADED" else "FAILED",
             Build.SUPPORTED_ABIS.firstOrNull() ?: Build.CPU_ABI,
             framesIn.get(), framesSent.get(), resultsReceived.get(), fps, detectedHands, lastError,
-            droppedFrames.get(), inferenceInFlight.get()
+            droppedFrames.get(), inferenceInFlight.get(), inferMs,
+            inputWidth, inputHeight, appliedRotationDegrees, finalBitmapWidth, finalBitmapHeight, handConfidenceText
         )
+    }
+
+    private fun createPreviewThumbnail(source: Bitmap): Bitmap {
+        // Preview is a small, separately owned thumbnail; never clone the full inference frame.
+        val maxWidth = 180
+        val maxHeight = 240
+        val scale = min(maxWidth.toFloat() / source.width, maxHeight.toFloat() / source.height)
+        val width = max(1, (source.width * scale).toInt())
+        val height = max(1, (source.height * scale).toInt())
+        val thumbnail = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        Canvas(thumbnail).drawBitmap(source, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+        return thumbnail
     }
 
     private fun publishPreviewFrame(bitmap: Bitmap) {
@@ -871,6 +904,13 @@ class IsaacAirMouseService : LifecycleService() {
         private var diagLastError = "none"
         private var diagDropped = 0L
         private var diagInFlight = false
+        private var diagInferMs = -1L
+        private var diagInputWidth = 0
+        private var diagInputHeight = 0
+        private var diagRotation = 0
+        private var diagFinalWidth = 0
+        private var diagFinalHeight = 0
+        private var diagConfidence = "n/a"
         private var windowParams: WindowManager.LayoutParams? = null
         private var downRawX = 0f; private var downRawY = 0f
         private var downWindowX = 0; private var downWindowY = 0
@@ -884,7 +924,7 @@ class IsaacAirMouseService : LifecycleService() {
             postInvalidate()
         }
         fun hideForLowFps() { visibility = GONE }
-        fun setDiagnostics(delegate: String, model: String, abi: String, input: Long, sent: Long, results: Long, rate: Float, handCount: Int, error: String, dropped: Long, inFlight: Boolean) {
+        fun setDiagnostics(delegate: String, model: String, abi: String, input: Long, sent: Long, results: Long, rate: Float, handCount: Int, error: String, dropped: Long, inFlight: Boolean, infer: Long, inputW: Int, inputH: Int, rotation: Int, finalW: Int, finalH: Int, confidence: String) {
             // All view state is changed on the main thread; camera and inference
             // callbacks may call publishDiagnostics from background executors.
             post {
@@ -892,6 +932,9 @@ class IsaacAirMouseService : LifecycleService() {
                 diagFramesIn = input; diagSent = sent; diagResults = results
                 diagFps = rate; diagHands = handCount; diagLastError = error.take(54)
                 diagDropped = dropped; diagInFlight = inFlight
+                diagInferMs = infer; diagInputWidth = inputW; diagInputHeight = inputH
+                diagRotation = rotation; diagFinalWidth = finalW; diagFinalHeight = finalH
+                diagConfidence = confidence
                 invalidate()
             }
         }
@@ -940,14 +983,16 @@ class IsaacAirMouseService : LifecycleService() {
             text.textSize = 8f * density
             val stateLabel = if (twoPointerOn) "TWO_POINTER" else if (scrollOn) "SCROLL" else if (pinchOn) "CLICK_DRAG" else "MOVE"
             val diagnosticLines = arrayOf(
-                "Delegate $diagDelegate | Model $diagModel | ABI $diagAbi",
-                "FramesIn $diagFramesIn | Sent $diagSent | Results $diagResults",
-                "Dropped $diagDropped | InFlight ${if (diagInFlight) "YES" else "NO"}",
-                "FPS %.1f | Hands %d | State %s".format(diagFps, diagHands, stateLabel),
+                "CPU $diagDelegate | Model $diagModel | ABI $diagAbi",
+                "In $diagInputWidth x $diagInputHeight | Rot ${diagRotation}deg | Out $diagFinalWidth x $diagFinalHeight",
+                "Sent $diagSent | Results $diagResults | Drop $diagDropped",
+                "FPS %.1f | Hands %d | InferMs %s".format(diagFps, diagHands, if (diagInferMs >= 0L) diagInferMs.toString() else "--"),
+                "Hand confidence $diagConfidence | InFlight ${if (diagInFlight) "YES" else "NO"}",
+                "State $stateLabel | FramesIn $diagFramesIn",
                 "LastError: $diagLastError"
             )
             diagnosticLines.forEachIndexed { index, value ->
-                canvas.drawText(value, 5f * density, h - (114f - index * 16f) * density, text)
+                canvas.drawText(value, 5f * density, h - (122f - index * 14f) * density, text)
             }
             canvas.drawText("Pinch ${if (pinchOn) "ON" else "OFF"} | Scroll ${if (scrollOn) "ON" else "OFF"}",
                 5f * density, h - 8f * density, text)
