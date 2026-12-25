@@ -106,7 +106,7 @@ class IsaacAirMouseService : LifecycleService() {
     private var fpsFrames = 0
     private var fpsWindowStart = 0L
     private var modelReady = false
-    @Volatile private var lastError = "none"
+    @Volatile private var lastError = "NONE"
     @Volatile private var detectedHands = 0
     private val framesIn = AtomicLong(0L)
     private val framesSent = AtomicLong(0L)
@@ -219,7 +219,7 @@ class IsaacAirMouseService : LifecycleService() {
             val cpu = BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(Delegate.CPU).build()
             landmarker = HandLandmarker.createFromOptions(this, options(cpu))
             modelReady = true
-            lastError = "none"
+            lastError = "NONE"
             Log.i(TAG, "MediaPipe delegate: CPU (Rescue Mode)")
         } catch (error: Exception) {
             landmarker = null
@@ -312,9 +312,10 @@ class IsaacAirMouseService : LifecycleService() {
                         installedFrame = frame
                         inferenceFrame.set(frame)
                         requestInstalled = true
-                        framesSent.incrementAndGet()
                         publishDiagnostics()
                         detector.detectAsync(mpImage, timestamp)
+                        framesSent.incrementAndGet()
+                        publishDiagnostics()
                     } catch (error: Exception) {
                         lastError = "${error.javaClass.simpleName}: ${error.message ?: "camera frame processing failed"}"
                         Log.e(TAG, "Air Mouse inference submission failed", error)
