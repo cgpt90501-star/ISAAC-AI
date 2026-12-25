@@ -913,10 +913,14 @@ class IsaacAirMouseService : LifecycleService() {
         }
         fun hideForLowFps() { visibility = GONE }
         fun setDiagnostics(delegate: String, model: String, abi: String, input: Long, sent: Long, results: Long, rate: Float, handCount: Int, error: String) {
-            diagDelegate = delegate; diagModel = model; diagAbi = abi
-            diagFramesIn = input; diagSent = sent; diagResults = results
-            diagFps = rate; diagHands = handCount; diagLastError = error.take(54)
-            postInvalidate()
+            // All view state is changed on the main thread; camera and inference
+            // callbacks may call publishDiagnostics from background executors.
+            post {
+                diagDelegate = delegate; diagModel = model; diagAbi = abi
+                diagFramesIn = input; diagSent = sent; diagResults = results
+                diagFps = rate; diagHands = handCount; diagLastError = error.take(54)
+                invalidate()
+            }
         }
         fun setTracking(points: List<List<Pair<Float, Float>>>, rate: Float, pinch: Boolean, scroll: Boolean, twoPointer: Boolean = false) {
             hands = points; currentFps = rate; pinchOn = pinch; scrollOn = scroll; twoPointerOn = twoPointer; postInvalidate()
