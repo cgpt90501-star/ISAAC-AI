@@ -380,9 +380,10 @@ class IsaacAirMouseService : LifecycleService() {
         require(pixelStride >= 4) { "RGBA_8888 pixelStride is invalid: $pixelStride" }
         require(rowStride >= slot.source.width * pixelStride) { "RGBA_8888 rowStride is invalid: $rowStride" }
         val pixels = slot.pixels
+        val bufferStart = buffer.position()
         val bufferLimit = buffer.limit()
         for (y in 0 until slot.source.height) {
-            val row = y * rowStride
+            val row = bufferStart + y * rowStride
             val out = y * slot.source.width
             for (x in 0 until slot.source.width) {
                 val offset = row + x * pixelStride
