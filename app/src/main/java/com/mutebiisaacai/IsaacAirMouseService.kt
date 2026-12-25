@@ -52,7 +52,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -534,13 +533,9 @@ class IsaacAirMouseService : LifecycleService() {
                 }
             }
 
-            val rawAngle = Math.toDegrees(atan2(index.x() - wrist.x(), wrist.y() - index.y()).toDouble()).toFloat()
-            if (!state.angleInitialized) { state.pointerAngle = rawAngle; state.angleInitialized = true }
-            else {
-                var angleDelta = (rawAngle - state.pointerAngle + 540f) % 360f - 180f
-                state.pointerAngle += angleDelta * 0.25f
-            }
-            val angle = state.pointerAngle
+            // Keep a conventional desktop arrow fixed upright; rotating it with the
+            // user's wrist moves the visual click tip and clips the glyph near edges.
+            val angle = 0f
             val moved = hypot(state.cursorX - state.lastCursorX, state.cursorY - state.lastCursorY)
             if (scroll) {
                 if (!wasScrolling) {
@@ -731,8 +726,6 @@ class IsaacAirMouseService : LifecycleService() {
         var pinchStartX = 0f; var pinchStartY = 0f
         var pinchAnchorNx = 0f; var pinchAnchorNy = 0f
         var lastStrokeUpdateAt = 0L
-        var angleInitialized = false
-        var pointerAngle = 0f
         var stillWindowX = 0f; var stillWindowY = 0f
         var stillWindowFrames = 0
         var stillLocked = false
