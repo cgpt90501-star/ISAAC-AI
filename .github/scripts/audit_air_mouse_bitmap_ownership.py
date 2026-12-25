@@ -39,8 +39,12 @@ require(".setErrorListener" in source and 'releaseCurrentInference("error")' in 
         "error callback releases the in-flight inference frame")
 require("released.compareAndSet(false, true)" in source,
         "inference resource release is guarded against double release")
-require("inferenceBitmap!!.copy(Bitmap.Config.ARGB_8888, false)" in analyzer,
-        "preview receives a separate bitmap copy")
+require("createPreviewThumbnail(inferenceBitmap!!)" in analyzer and "inferenceBitmap!!.copy(Bitmap.Config.ARGB_8888, false)" not in analyzer,
+        "preview receives a throttled, separately owned thumbnail rather than a full-frame clone")
+require("timestamp - lastPreviewAt >= 250L" in analyzer,
+        "preview generation is throttled independently from inference rate")
+require("private fun createPreviewThumbnail" in source and "maxWidth = 180" in source and "maxHeight = 240" in source,
+        "preview thumbnail is bounded to 180x240 while preserving source aspect ratio")
 require("check(!sourceBitmap!!.isRecycled)" in analyzer and "check(inferenceBitmap !== sourceBitmap)" in analyzer,
         "source is checked before transform and inference gets a distinct bitmap")
 require("framePool" not in source and "FrameSlot" not in source and "pendingFrameCleanup" not in source,
