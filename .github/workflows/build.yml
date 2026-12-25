@@ -3,9 +3,9 @@ name: ISAAC-AI Android Build
 
 on:
   push:
-    branches: [ main, isaac-reliable-agent-dev-2026-12-09 ]
+    branches: [ main, isaac-reliable-agent-dev-2026-12-09, air-mouse-v7-2-performance-hands0 ]
   pull_request:
-    branches: [ main, isaac-reliable-agent-dev-2026-12-09 ]
+    branches: [ main, isaac-reliable-agent-dev-2026-12-09, air-mouse-v7-2-performance-hands0 ]
   workflow_dispatch:
 
 concurrency:
@@ -329,6 +329,11 @@ jobs:
             fi
           done
 
+      - name: Audit V7.1 Air Mouse bitmap ownership
+        run: |
+          set -euo pipefail
+          python .github/scripts/audit_air_mouse_bitmap_ownership.py
+
       - name: Verify Air Mouse Rescue Mode and packaged model
         run: |
           set -euo pipefail
@@ -338,7 +343,10 @@ jobs:
           checks = {
               'CPU-only; no GPU delegate': 'Delegate.GPU' not in source and 'setDelegate(Delegate.CPU)' in source,
               'one-hand inference': '.setNumHands(1)' in source,
-              '480x360 target resolution': 'Size(480, 360)' in source,
+              'Rescue detection thresholds 0.3': all(x in source for x in ['.setMinHandDetectionConfidence(0.3f)', '.setMinHandPresenceConfidence(0.3f)', '.setMinTrackingConfidence(0.3f)']),
+              'orientation and final dimensions are logged': 'rotation=${rotation}deg final=' in source,
+              'inference timing and confidence diagnostics': 'inferMs' in source and 'handConfidenceText' in source,
+              '320x240 Rescue Mode camera target': 'Size(320, 240)' in source,
               'RGBA_8888 camera frames': 'OUTPUT_IMAGE_FORMAT_RGBA_8888' in source,
               'rowStride and pixelStride respected': 'plane.rowStride' in source and 'plane.pixelStride' in source and 'y * rowStride' in source and 'x * pixelStride' in source,
               'ImageProxy closed in finally': 'finally {' in source and 'proxy.close()' in source,
