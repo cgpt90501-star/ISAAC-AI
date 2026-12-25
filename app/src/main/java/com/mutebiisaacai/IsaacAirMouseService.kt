@@ -891,6 +891,15 @@ class IsaacAirMouseService : LifecycleService() {
         private var pinchOn = false
         private var scrollOn = false
         private var twoPointerOn = false
+        private var diagDelegate = "CPU"
+        private var diagModel = "LOADING"
+        private var diagAbi = "unknown"
+        private var diagFramesIn = 0L
+        private var diagSent = 0L
+        private var diagResults = 0L
+        private var diagFps = 0f
+        private var diagHands = 0
+        private var diagLastError = "none"
         private var windowParams: WindowManager.LayoutParams? = null
         private var downRawX = 0f; private var downRawY = 0f
         private var downWindowX = 0; private var downWindowY = 0
@@ -904,6 +913,12 @@ class IsaacAirMouseService : LifecycleService() {
             postInvalidate()
         }
         fun hideForLowFps() { visibility = GONE }
+        fun setDiagnostics(delegate: String, model: String, abi: String, input: Long, sent: Long, results: Long, rate: Float, handCount: Int, error: String) {
+            diagDelegate = delegate; diagModel = model; diagAbi = abi
+            diagFramesIn = input; diagSent = sent; diagResults = results
+            diagFps = rate; diagHands = handCount; diagLastError = error.take(54)
+            postInvalidate()
+        }
         fun setTracking(points: List<List<Pair<Float, Float>>>, rate: Float, pinch: Boolean, scroll: Boolean, twoPointer: Boolean = false) {
             hands = points; currentFps = rate; pinchOn = pinch; scrollOn = scroll; twoPointerOn = twoPointer; postInvalidate()
         }
@@ -916,7 +931,7 @@ class IsaacAirMouseService : LifecycleService() {
             canvas.drawText("AIR MOUSE", 7f * density, 15f * density, text)
             closeRect.set(w - 25f * density, 2f * density, w - 2f * density, 23f * density)
             text.color = Color.RED; canvas.drawText("X", w - 17f * density, 16f * density, text); text.color = Color.WHITE
-            val imageRect = RectF(5f * density, 27f * density, w - 5f * density, h - 32f * density)
+            val imageRect = RectF(5f * density, 27f * density, w - 5f * density, h - 132f * density)
             frame?.let { bmp ->
                 val scale = max(imageRect.width() / bmp.width, imageRect.height() / bmp.height)
                 val dw = bmp.width * scale; val dh = bmp.height * scale
@@ -946,10 +961,19 @@ class IsaacAirMouseService : LifecycleService() {
                 }
                 canvas.restore()
             }
-            text.textSize = 9f * density
+            text.textSize = 8f * density
             val stateLabel = if (twoPointerOn) "TWO_POINTER" else if (scrollOn) "SCROLL" else if (pinchOn) "CLICK_DRAG" else "MOVE"
-            canvas.drawText("FPS %.0f  Hands %d  State %s  Pinch %s  Scroll %s".format(currentFps, hands.size, stateLabel, if (pinchOn) "ON" else "OFF", if (scrollOn) "ON" else "OFF"),
-                5f * density, h - 10f * density, text)
+            val diagnosticLines = arrayOf(
+                "Delegate $diagDelegate | Model $diagModel | ABI $diagAbi",
+                "FramesIn $diagFramesIn | Sent $diagSent | Results $diagResults",
+                "FPS %.1f | Hands %d | State %s".format(diagFps, diagHands, stateLabel),
+                "LastError: $diagLastError"
+            )
+            diagnosticLines.forEachIndexed { index, value ->
+                canvas.drawText(value, 5f * density, h - (96f - index * 18f) * density, text)
+            }
+            canvas.drawText("Pinch ${if (pinchOn) "ON" else "OFF"} | Scroll ${if (scrollOn) "ON" else "OFF"}",
+                5f * density, h - 8f * density, text)
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
