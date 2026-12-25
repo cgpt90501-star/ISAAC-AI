@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "isaac-exness-diagnostics",
+  "main": "worker.py",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": [
+    "python_workers",
+    "python_process_pth_files"
+  ],
+  "workers_dev": true,
+  "keep_vars": false,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  }
+}
