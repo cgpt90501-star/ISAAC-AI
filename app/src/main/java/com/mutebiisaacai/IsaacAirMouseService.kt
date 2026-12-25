@@ -48,6 +48,7 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.abs
@@ -63,6 +64,21 @@ import kotlin.math.min
 class IsaacAirMouseService : LifecycleService() {
     private lateinit var analysisExecutor: ExecutorService
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Keep at most one UI render queued. If inference outruns the UI thread,
+    // newer pointer states replace older ones instead of building a backlog.
+    private val uiRenderPending = AtomicBoolean(false)
+    @Volatile private var latestUiSnapshot: UiSnapshot? = null
+    private val uiRenderRunnable = Runnable {
+        val snapshot = latestUiSnapshot
+        if (running && snapshot != null) {
+            pointerOverlay?.update(snapshot.pointers)
+            if (!previewHiddenForLowFps) {
+                debugOverlay?.setTracking(snapshot.hands, snapshot.fps, snapshot.pinch, snapshot.scroll, snapshot.multi)
+            }
+        }
+        uiRenderPending.set(false)
+        if (latestUiSnapshot !== snapshot) scheduleUiRender()
+    }
     private var landmarker: HandLandmarker? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var pointerOverlay: PointerOverlay? = null
@@ -357,13 +373,13 @@ class IsaacAirMouseService : LifecycleService() {
             if (now - noHandSince > HAND_LOST_MS && !handLossHandled) {
                 handLossHandled = true
                 AirMouseAccessibilityService.cancelActive()
-                mainHandler.post { pointerOverlay?.update(emptyList()) }
+                publishUiSnapshot(UiSnapshot(emptyList(), emptyList(), fps, false, false, false))
                 handStates.clear()
                 filters.clear()
                 multiGestureActive = false
                 lastHandSeenAt = 0L
             }
-            if (!previewHiddenForLowFps) mainHandler.post { debugOverlay?.setTracking(emptyList(), fps, false, false) }
+            if (!previewHiddenForLowFps) publishUiSnapshot(UiSnapshot(emptyList(), emptyList(), fps, false, false, false))
             return
         }
 
@@ -560,13 +576,18 @@ class IsaacAirMouseService : LifecycleService() {
             handStates.values.forEach { it.lastMultiX = Float.NaN; it.lastMultiY = Float.NaN }
         }
 
-        mainHandler.post {
-            if (!running) return@post
-            pointerOverlay?.update(output)
-            if (!previewHiddenForLowFps) debugOverlay?.setTracking(debugHands, fps, anyPinch, anyScroll, multiGestureActive)
-        }
+        publishUiSnapshot(UiSnapshot(output.toList(), debugHands.toList(), fps, anyPinch, anyScroll, multiGestureActive))
         // A lost second hand is removed immediately; a lost first hand cancels held actions.
         handStates.keys.filter { it >= hands.size }.toList().forEach { handStates.remove(it); filters.remove(it) }
+    }
+
+    private fun publishUiSnapshot(snapshot: UiSnapshot) {
+        latestUiSnapshot = snapshot
+        scheduleUiRender()
+    }
+
+    private fun scheduleUiRender() {
+        if (uiRenderPending.compareAndSet(false, true)) mainHandler.post(uiRenderRunnable)
     }
 
     private fun updateFps(now: Long) {
@@ -659,6 +680,15 @@ class IsaacAirMouseService : LifecycleService() {
             if (!upright.isRecycled) upright.recycle()
         }
     }
+
+    private data class UiSnapshot(
+        val pointers: List<PointerState>,
+        val hands: List<List<Pair<Float, Float>>>,
+        val fps: Float,
+        val pinch: Boolean,
+        val scroll: Boolean,
+        val multi: Boolean
+    )
 
     private data class PointerState(
         val x: Float, val y: Float, val angle: Float,
