@@ -688,7 +688,7 @@ fun IsaacApp() {
     ): String {
         val bearerToken = IsaacDiagnosticTokenVault(context).read()
             ?: throw IllegalStateException(
-                "Generate or save the single ISAAC Worker access token before using the assistant."
+                "Save the assistant access token before using ISAAC."
             )
         val trustedClient = IsaacTrustedBackendClient(bearerToken = bearerToken)
         var lastError: Exception? = null
