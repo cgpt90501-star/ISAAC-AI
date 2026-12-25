@@ -70,6 +70,7 @@ jobs:
 
   build:
     needs: assistant-service-deploy
+    if: ${{ always() && (needs.assistant-service-deploy.result == 'success' || needs.assistant-service-deploy.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
