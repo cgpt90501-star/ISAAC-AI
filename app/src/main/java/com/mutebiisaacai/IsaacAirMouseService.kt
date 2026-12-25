@@ -224,27 +224,27 @@ class IsaacAirMouseService : LifecycleService() {
     }
 
     private fun createLandmarker() {
-        val gpu = try {
-            BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(Delegate.GPU).build()
-        } catch (_: Exception) { null }
-        if (gpu != null) {
-            try {
-                landmarker = HandLandmarker.createFromOptions(this, options(gpu))
-                modelReady = true
-                Log.i(TAG, "MediaPipe delegate: GPU")
-                return
-            } catch (error: Exception) {
-                Log.w(TAG, "GPU delegate unavailable; falling back to CPU", error)
-                landmarker = null
-            }
-        }
+        // Prefer CPU on low-memory/older Android phones. Some mobile GPU drivers
+        // allow delegate creation but then stall LIVE_STREAM inference, leaving
+        // the preview on its last frame with FPS and hand counts stuck at zero.
+        // CPU is the compatibility-first baseline; GPU is only an initialization fallback.
         try {
             val cpu = BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(Delegate.CPU).build()
             landmarker = HandLandmarker.createFromOptions(this, options(cpu))
             modelReady = true
-            Log.i(TAG, "MediaPipe delegate: CPU")
+            Log.i(TAG, "MediaPipe delegate: CPU (compatibility-first)")
+            return
         } catch (error: Exception) {
-            Log.e(TAG, "Unable to initialize MediaPipe Hand Landmarker", error)
+            Log.w(TAG, "CPU delegate initialization failed; trying GPU fallback", error)
+            landmarker = null
+        }
+        try {
+            val gpu = BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(Delegate.GPU).build()
+            landmarker = HandLandmarker.createFromOptions(this, options(gpu))
+            modelReady = true
+            Log.i(TAG, "MediaPipe delegate: GPU fallback")
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to initialize MediaPipe Hand Landmarker with CPU or GPU", error)
             modelReady = false
         }
     }
@@ -316,6 +316,7 @@ class IsaacAirMouseService : LifecycleService() {
                         if (detector != null) {
                             try { detector.detectAsync(mpImage, timestamp) }
                             catch (error: Exception) {
+                                Log.e(TAG, "MediaPipe detectAsync rejected frame at $timestamp", error)
                                 pendingFrameCleanup.remove(timestamp)?.let { (image, frame) ->
                                     try { image.close() } catch (_: Exception) {}
                                     framePool.offer(frame)
