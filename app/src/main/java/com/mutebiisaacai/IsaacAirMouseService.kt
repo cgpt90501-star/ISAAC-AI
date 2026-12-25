@@ -50,6 +50,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.abs
@@ -107,6 +108,12 @@ class IsaacAirMouseService : LifecycleService() {
     private var fpsFrames = 0
     private var fpsWindowStart = 0L
     private var modelReady = false
+    @Volatile private var lastError = "none"
+    @Volatile private var detectedHands = 0
+    private val framesIn = AtomicLong(0L)
+    private val framesSent = AtomicLong(0L)
+    private val resultsReceived = AtomicLong(0L)
+    private var lastDiagnosticsAt = 0L
     private var lastPreviewAt = 0L
     private var previewHiddenForLowFps = false
     private var lastHandSeenAt = 0L
@@ -224,36 +231,26 @@ class IsaacAirMouseService : LifecycleService() {
     }
 
     private fun createLandmarker() {
-        // Prefer CPU on low-memory/older Android phones. Some mobile GPU drivers
-        // allow delegate creation but then stall LIVE_STREAM inference, leaving
-        // the preview on its last frame with FPS and hand counts stuck at zero.
-        // CPU is the compatibility-first baseline; GPU is only an initialization fallback.
+        // Rescue Mode is deliberately CPU-only. GPU is never attempted.
         try {
             val cpu = BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(Delegate.CPU).build()
             landmarker = HandLandmarker.createFromOptions(this, options(cpu))
             modelReady = true
-            Log.i(TAG, "MediaPipe delegate: CPU (compatibility-first)")
-            return
+            lastError = "none"
+            Log.i(TAG, "MediaPipe delegate: CPU (Rescue Mode)")
         } catch (error: Exception) {
-            Log.w(TAG, "CPU delegate initialization failed; trying GPU fallback", error)
             landmarker = null
-        }
-        try {
-            val gpu = BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(Delegate.GPU).build()
-            landmarker = HandLandmarker.createFromOptions(this, options(gpu))
-            modelReady = true
-            Log.i(TAG, "MediaPipe delegate: GPU fallback")
-        } catch (error: Exception) {
-            Log.e(TAG, "Unable to initialize MediaPipe Hand Landmarker with CPU or GPU", error)
             modelReady = false
+            lastError = "${error.javaClass.simpleName}: ${error.message ?: "CPU model initialization failed"}"
+            Log.e(TAG, "Unable to initialize CPU-only MediaPipe Hand Landmarker", error)
         }
+        publishDiagnostics()
     }
-
     private fun options(base: BaseOptions): HandLandmarker.HandLandmarkerOptions =
         HandLandmarker.HandLandmarkerOptions.builder()
             .setBaseOptions(base)
             .setRunningMode(RunningMode.LIVE_STREAM)
-            .setNumHands(2)
+            .setNumHands(1)
             .setMinHandDetectionConfidence(0.5f)
             .setMinHandPresenceConfidence(0.5f)
             .setMinTrackingConfidence(0.5f)
