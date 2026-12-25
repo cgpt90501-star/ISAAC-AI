@@ -255,6 +255,7 @@ class IsaacAirMouseService : LifecycleService() {
             .setMinHandPresenceConfidence(0.5f)
             .setMinTrackingConfidence(0.5f)
             .setResultListener { result, _ ->
+                resultsReceived.incrementAndGet()
                 val resultTimestamp: Long = result.timestampMs()
                 val frameResources: Pair<MPImage, FrameSlot>? = pendingFrameCleanup.remove(resultTimestamp)
                 if (frameResources != null) {
@@ -264,7 +265,9 @@ class IsaacAirMouseService : LifecycleService() {
                 onLandmarks(result)
             }
             .setErrorListener { error ->
+                lastError = "${error.javaClass.simpleName}: ${error.message ?: "MediaPipe inference error"}"
                 Log.e(TAG, "MediaPipe inference error", error)
+                publishDiagnostics()
                 pendingFrameCleanup.entries.toList().forEach { entry ->
                     if (pendingFrameCleanup.remove(entry.key, entry.value)) {
                         try { entry.value.first.close() } catch (_: Exception) {}
@@ -282,7 +285,7 @@ class IsaacAirMouseService : LifecycleService() {
                 val provider = future.get()
                 cameraProvider = provider
                 val analysis = ImageAnalysis.Builder()
-                    .setTargetResolution(android.util.Size(640, 480))
+                    .setTargetResolution(android.util.Size(480, 360))
                     .setTargetRotation(Surface.ROTATION_0)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -291,6 +294,7 @@ class IsaacAirMouseService : LifecycleService() {
                     var acquired: FrameSlot? = null
                     var submittedTimestamp = 0L
                     try {
+                        framesIn.incrementAndGet()
                         val rotation = proxy.imageInfo.rotationDegrees
                         ensureFramePool(proxy.width, proxy.height, rotation)
                         val slot = framePool.poll() ?: return@setAnalyzer
@@ -304,6 +308,10 @@ class IsaacAirMouseService : LifecycleService() {
                         val mpImage = BitmapImageBuilder(slot.upright).build()
                         pendingFrameCleanup[timestamp] = mpImage to slot
                         acquired = null
+                        if (timestamp - lastDiagnosticsAt >= 250L) {
+                            lastDiagnosticsAt = timestamp
+                            publishDiagnostics()
+                        }
                         if (timestamp - lastPreviewAt >= 100L) {
                             lastPreviewAt = timestamp
                             val previewCopy = slot.upright.copy(Bitmap.Config.ARGB_8888, false)
@@ -311,9 +319,14 @@ class IsaacAirMouseService : LifecycleService() {
                         }
                         val detector = landmarker
                         if (detector != null) {
-                            try { detector.detectAsync(mpImage, timestamp) }
+                            try {
+                                framesSent.incrementAndGet()
+                                detector.detectAsync(mpImage, timestamp)
+                            }
                             catch (error: Exception) {
+                                lastError = "${error.javaClass.simpleName}: ${error.message ?: "detectAsync rejected frame"}"
                                 Log.e(TAG, "MediaPipe detectAsync rejected frame at $timestamp", error)
+                                publishDiagnostics()
                                 pendingFrameCleanup.remove(timestamp)?.let { (image, frame) ->
                                     try { image.close() } catch (_: Exception) {}
                                     framePool.offer(frame)
@@ -325,7 +338,10 @@ class IsaacAirMouseService : LifecycleService() {
                                 framePool.offer(frame)
                             }
                         }
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                        lastError = "${error.javaClass.simpleName}: ${error.message ?: "camera frame processing failed"}"
+                        Log.e(TAG, "Air Mouse camera frame processing failed", error)
+                        publishDiagnostics()
                         if (submittedTimestamp != 0L) {
                             pendingFrameCleanup.remove(submittedTimestamp)?.let { (image, frame) ->
                                 try { image.close() } catch (_: Exception) {}
@@ -361,12 +377,16 @@ class IsaacAirMouseService : LifecycleService() {
         val buffer = plane.buffer.duplicate()
         val rowStride = plane.rowStride
         val pixelStride = plane.pixelStride
+        require(pixelStride >= 4) { "RGBA_8888 pixelStride is invalid: $pixelStride" }
+        require(rowStride >= slot.source.width * pixelStride) { "RGBA_8888 rowStride is invalid: $rowStride" }
         val pixels = slot.pixels
+        val bufferLimit = buffer.limit()
         for (y in 0 until slot.source.height) {
             val row = y * rowStride
             val out = y * slot.source.width
             for (x in 0 until slot.source.width) {
                 val offset = row + x * pixelStride
+                require(offset + 3 < bufferLimit) { "RGBA_8888 plane buffer is shorter than rowStride/pixelStride describe" }
                 val r = buffer.get(offset).toInt() and 0xff
                 val g = buffer.get(offset + 1).toInt() and 0xff
                 val b = buffer.get(offset + 2).toInt() and 0xff
@@ -384,6 +404,8 @@ class IsaacAirMouseService : LifecycleService() {
         // throughput, not the number of frames that happened to contain a hand.
         updateFps(now)
         val hands = result.landmarks()
+        detectedHands = hands.size
+        publishDiagnostics()
         if (hands.isEmpty()) {
             if (noHandSince == 0L) noHandSince = now
             if (now - noHandSince > HAND_LOST_MS && !handLossHandled) {
@@ -597,6 +619,14 @@ class IsaacAirMouseService : LifecycleService() {
         handStates.keys.filter { it >= hands.size }.toList().forEach { handStates.remove(it); filters.remove(it) }
     }
 
+    private fun publishDiagnostics() {
+        debugOverlay?.setDiagnostics(
+            "CPU", if (modelReady) "LOADED" else "FAILED",
+            Build.SUPPORTED_ABIS.firstOrNull() ?: Build.CPU_ABI,
+            framesIn.get(), framesSent.get(), resultsReceived.get(), fps, detectedHands, lastError
+        )
+    }
+
     private fun publishPreviewFrame(bitmap: Bitmap) {
         pendingPreviewFrame.getAndSet(bitmap)?.let { old ->
             if (old !== bitmap && !old.isRecycled) old.recycle()
@@ -645,7 +675,7 @@ class IsaacAirMouseService : LifecycleService() {
             pointerOverlay = cursor
             val debug = DebugOverlay(this)
             val debugParams = WindowManager.LayoutParams(
-                dp(160), dp(220), type,
+                dp(250), dp(370), type,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
