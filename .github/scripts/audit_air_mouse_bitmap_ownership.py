@@ -41,6 +41,15 @@ require("framePool" not in source and "FrameSlot" not in source and "pendingFram
 require(".recycle()" not in analyzer,
         "analyzer contains no direct recycle call after detectAsync")
 
+no_hand_start = source.find("if (hands.isEmpty())")
+no_hand_end = source.find("noHandSince = 0L", no_hand_start)
+no_hand_branch = source[no_hand_start:no_hand_end] if no_hand_start >= 0 and no_hand_end > no_hand_start else ""
+require("publishUiSnapshot(UiSnapshot(emptyList()" in no_hand_branch and
+        "HAND_LOST_MS" in no_hand_branch and
+        no_hand_branch.find("publishUiSnapshot(UiSnapshot(emptyList()") >
+        no_hand_branch.find("if (now - noHandSince > HAND_LOST_MS"),
+        "pointer remains visible during brief missed detections and hides only after the 300ms loss timeout")
+
 recycle_sites = [(i, line.strip()) for i, line in enumerate(lines, 1) if ".recycle()" in line]
 print("BITMAP RECYCLE SITE AUDIT:")
 for line_no, text in recycle_sites:
