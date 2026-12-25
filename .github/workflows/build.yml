@@ -308,6 +308,38 @@ jobs:
             fi
           done
 
+      - name: Verify Air Mouse Rescue Mode and packaged model
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          source = Path('app/src/main/java/com/mutebiisaacai/IsaacAirMouseService.kt').read_text()
+          checks = {
+              'CPU-only; no GPU delegate': 'Delegate.GPU' not in source and 'setDelegate(Delegate.CPU)' in source,
+              'one-hand inference': '.setNumHands(1)' in source,
+              '480x360 target resolution': 'Size(480, 360)' in source,
+              'RGBA_8888 camera frames': 'OUTPUT_IMAGE_FORMAT_RGBA_8888' in source,
+              'rowStride and pixelStride respected': 'plane.rowStride' in source and 'plane.pixelStride' in source and 'y * rowStride' in source and 'x * pixelStride' in source,
+              'ImageProxy closed in finally': 'finally {' in source and 'proxy.close()' in source,
+              'strictly increasing timestamps': 'max(SystemClock.uptimeMillis(), lastTimestamp + 1L)' in source,
+          }
+          for name, passed in checks.items():
+              print(('PASS' if passed else 'FAIL') + ': ' + name)
+          if not all(checks.values()):
+              raise SystemExit('Air Mouse Rescue Mode contract verification failed.')
+          PY
+          MODEL='app/src/main/assets/hand_landmarker.task'
+          APK='app/build/outputs/apk/debug/app-debug.apk'
+          test -s "$MODEL"
+          MODEL_BYTES="$(wc -c < "$MODEL" | tr -d ' ')"
+          echo "PASS: model source test -s; size=${MODEL_BYTES} bytes"
+          test -s "$APK"
+          ZIP_LINE="$(unzip -l "$APK" | awk '$4 ~ /assets\/hand_landmarker\.task$/ {print $1 " " $4; found=1} END {if (!found) exit 1}')"
+          echo "APK model entry (bytes path): $ZIP_LINE"
+          APK_MODEL_BYTES="$(printf '%s\n' "$ZIP_LINE" | awk '{print $1}')"
+          test "$APK_MODEL_BYTES" -gt 1000000
+          echo "PASS: unzip -l APK contains hand_landmarker.task; size=${APK_MODEL_BYTES} bytes"
+
       - name: Upload debug APK for phone installation
         if: success()
         uses: actions/upload-artifact@v4
