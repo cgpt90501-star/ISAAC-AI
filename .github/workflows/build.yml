@@ -1,5 +1,5 @@
 
-name: System Connector
+name: ISAAC-AI Android Build
 
 on:
   push:
