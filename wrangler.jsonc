@@ -12,5 +12,15 @@
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
-  }
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["IsaacExecutionJournal"]
+    },
+    {
+      "tag": "v2",
+      "deleted_classes": ["IsaacExecutionJournal"]
+    }
+  ]
 }
