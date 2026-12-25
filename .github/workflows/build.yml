@@ -3,9 +3,9 @@ name: ISAAC-AI Android Build
 
 on:
   push:
-    branches: [ main, isaac-reliable-agent-dev-2026-12-09 ]
+    branches: [ main, isaac-reliable-agent-dev-2026-12-09, air-mouse-v7-2-performance-hands0 ]
   pull_request:
-    branches: [ main, isaac-reliable-agent-dev-2026-12-09 ]
+    branches: [ main, isaac-reliable-agent-dev-2026-12-09, air-mouse-v7-2-performance-hands0 ]
   workflow_dispatch:
 
 concurrency:
