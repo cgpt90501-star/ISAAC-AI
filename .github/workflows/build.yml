@@ -334,9 +334,9 @@ jobs:
           MODEL_BYTES="$(wc -c < "$MODEL" | tr -d ' ')"
           echo "PASS: model source test -s; size=${MODEL_BYTES} bytes"
           test -s "$APK"
-          ZIP_LINE="$(unzip -l "$APK" | awk '$4 ~ /assets\/hand_landmarker\.task$/ {print $1 " " $4; found=1} END {if (!found) exit 1}')"
-          echo "APK model entry (bytes path): $ZIP_LINE"
-          APK_MODEL_BYTES="$(printf '%s\n' "$ZIP_LINE" | awk '{print $1}')"
+          MODEL_ENTRY="$(unzip -l "$APK" | grep 'assets/hand_landmarker.task')"
+          echo "APK model entry (unzip -l | grep): $MODEL_ENTRY"
+          APK_MODEL_BYTES="$(printf '%s\n' "$MODEL_ENTRY" | awk '{print $1}')"
           test "$APK_MODEL_BYTES" -gt 1000000
           echo "PASS: unzip -l APK contains hand_landmarker.task; size=${APK_MODEL_BYTES} bytes"
 
