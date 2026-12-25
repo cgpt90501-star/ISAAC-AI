@@ -26,6 +26,13 @@ require("droppedFrames.incrementAndGet()" in analyzer,
         "busy camera frames increment Dropped")
 require("inferenceFrame.set(frame)" in analyzer and "detector.detectAsync(mpImage, timestamp)" in analyzer,
         "the owned inference frame is registered before detectAsync")
+result_listener_start = source.find(".setResultListener")
+result_listener_end = source.find(".setErrorListener", result_listener_start)
+result_listener = source[result_listener_start:result_listener_end] if result_listener_start >= 0 and result_listener_end > result_listener_start else ""
+require("try {" in result_listener and "onLandmarks(result)" in result_listener and
+        result_listener.find("onLandmarks(result)") < result_listener.find('releaseCurrentInference("result")') and
+        "finally" in result_listener,
+        "landmark processing completes before the result callback releases its in-flight frame in finally")
 require(".setResultListener" in source and 'releaseCurrentInference("result")' in source,
         "result callback releases the in-flight inference frame")
 require(".setErrorListener" in source and 'releaseCurrentInference("error")' in source,
