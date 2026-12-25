@@ -152,7 +152,10 @@ class IsaacAirMouseService : LifecycleService() {
         }
         analysisExecutor.execute {
             createLandmarker()
-            mainHandler.post { if (running && modelReady) startCamera() else { try { landmarker?.close() } catch (_: Exception) {}; landmarker = null; stopSelf() } }
+            mainHandler.post {
+                if (running) startCamera()
+                else { try { landmarker?.close() } catch (_: Exception) {}; landmarker = null; stopSelf() }
+            }
         }
     }
 
